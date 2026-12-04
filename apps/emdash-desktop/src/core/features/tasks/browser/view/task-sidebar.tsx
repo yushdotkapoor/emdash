@@ -1,7 +1,7 @@
 import { observer } from 'mobx-react-lite';
 import { SidebarConversationsList } from '@core/features/conversations/contributions/browser/sidebar-conversations-list';
 import { EditorFileTree } from '@core/features/editor/contributions/browser/editor-file-tree';
-import { ProjectAgentTeamTab } from '@core/features/project-agent/contributions/browser/project-agent-surfaces';
+import { ProjectAgentTeamTab } from '@core/features/project-agent/contributions/browser/project-agent-team-surfaces';
 import { ChangesPanel } from '@core/features/source-control/contributions/browser/changes-panel';
 import { useTaskComposition } from '@core/features/workbench/api/browser/task-composition-context';
 

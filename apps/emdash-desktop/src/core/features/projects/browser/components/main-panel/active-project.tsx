@@ -1,7 +1,7 @@
 import { getPillTabId, PillTabs, type PillTab } from '@emdash/ui/react/patterns';
 import { GitPullRequest, ListTodo, PanelsTopLeft, Settings as SettingsIcon } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
-import { ProjectAgentCreateButton } from '@core/features/project-agent/contributions/browser/project-agent-surfaces';
+import { ProjectAgentCreateButton } from '@core/features/project-agent/contributions/browser/project-agent-create-button';
 import {
   asAvailableProject,
   getProjectStore,

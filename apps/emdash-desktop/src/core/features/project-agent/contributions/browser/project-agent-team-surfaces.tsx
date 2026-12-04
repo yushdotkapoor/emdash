@@ -1,42 +1,22 @@
-import { Button, ToggleGroup, Tooltip } from '@emdash/ui/react/primitives';
-import { Bot, Users } from 'lucide-react';
+import { ToggleGroup, Tooltip } from '@emdash/ui/react/primitives';
+import { Users } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
 import type { ReactNode } from 'react';
 import { useProjectAgentsEnabled } from '@core/features/project-agent/api/browser/use-project-agents-enabled';
 import { getTaskStore } from '@core/features/tasks/api/browser/task-state/task-selectors';
-import { useOpenModal } from '@core/manifests/browser/modal-api';
 import { TeamPanel } from '../../browser/team-panel';
 
 /**
- * The Project Agent surfaces other slices mount. Each one renders nothing while the
- * "Project Agents" app setting is off (spec 5.15), so hosts mount them unconditionally.
+ * The Team surfaces the task view mounts. Each shows only on a Project Agent's task and
+ * while the "Project Agents" app setting is on (spec 5.15).
  */
-
-/** "New Project Agent" for the project view header. */
-export function ProjectAgentCreateButton({ projectId }: { projectId: string }) {
-  const enabled = useProjectAgentsEnabled();
-  const openCreate = useOpenModal('createProjectAgentModal');
-  if (!enabled) return null;
-  return (
-    <Button
-      type="button"
-      variant="secondary"
-      size="sm"
-      aria-label="New Project Agent"
-      onClick={() => void openCreate({ projectId })}
-    >
-      <Bot aria-hidden className="size-3.5" />
-      New Project Agent
-    </Button>
-  );
-}
 
 function useIsProjectAgentTask(projectId: string, taskId: string): boolean {
   const enabled = useProjectAgentsEnabled();
   return enabled && getTaskStore(projectId, taskId)?.data.type === 'project-agent';
 }
 
-/** The "Team" item of the task titlebar's sidebar toggle group; only on a Project Agent's task. */
+/** The "Team" item of the task titlebar's sidebar toggle group. */
 export const ProjectAgentTeamToggle = observer(function ProjectAgentTeamToggle({
   projectId,
   taskId,

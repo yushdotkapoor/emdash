@@ -38,9 +38,6 @@ vi.mock('@core/primitives/navigation/browser/navigation-hooks', () => ({
 vi.mock('@core/features/agents/api/browser/use-agents', () => ({
   useAgents: () => ({ data: mocks.agents }),
 }));
-vi.mock('@core/features/tasks/api/browser/task-state/task-selectors', () => ({
-  getTaskStore: () => undefined,
-}));
 vi.mock('@core/features/projects/api/browser/stores/project-selectors', () => ({
   getProjectSshConnectionId: () => undefined,
 }));
@@ -51,7 +48,7 @@ vi.mock('@core/features/conversations/api/browser/provider-preferences', () => (
   }),
 }));
 
-import { ProjectAgentCreateButton } from '../contributions/browser/project-agent-surfaces';
+import { ProjectAgentCreateButton } from '../contributions/browser/project-agent-create-button';
 import { CreateProjectAgentModal } from './create-project-agent-modal';
 
 let container: HTMLDivElement;

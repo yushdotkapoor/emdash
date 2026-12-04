@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
 import { ConnectionStatusDot } from '@core/features/machines/contributions/browser/connection-status-dot';
-import { ProjectAgentTeamToggle } from '@core/features/project-agent/contributions/browser/project-agent-surfaces';
+import { ProjectAgentTeamToggle } from '@core/features/project-agent/contributions/browser/project-agent-team-surfaces';
 import {
   asAvailableProject,
   getProjectStore,
