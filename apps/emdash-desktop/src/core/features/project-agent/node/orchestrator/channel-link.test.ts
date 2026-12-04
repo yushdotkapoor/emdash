@@ -65,7 +65,10 @@ describe('ChannelLink', () => {
     await channel.waitForResponse(second.callId);
     expect(order).toEqual(['slow', 'fast']);
     expect(channel.responses.map((entry) => entry.callId)).toEqual([first.callId, second.callId]);
-    expect(channel.responseTo(first.callId)).toEqual({ ok: true, result: 'first' });
+    expect(channel.responseTo(first.callId)).toEqual({
+      ok: true,
+      result: 'first',
+    });
   });
 
   it('answers a redelivered call from the record without running the handler again', async () => {
@@ -150,10 +153,50 @@ describe('ChannelLink', () => {
     expect(writes).toHaveBeenCalledTimes(1);
   });
 
+  it('answers a call whose answer was lost when the queue next changes, without a restart', async () => {
+    const handler = vi.fn(async () => ok({ stored: true }));
+    channel.failRespond = true;
+    const created = await link({
+      report_findings: handler,
+      list_rules: async () => ok([]),
+    });
+    const lost = channel.pushCall('conv-pa1', 'report_findings', {}, 'acknowledge');
+    await waitFor(() => handler.mock.calls.length === 1);
+    await created.idle();
+    channel.failRespond = false;
+    const next = channel.pushCall('conv-pa1', 'list_rules', {});
+    await channel.waitForResponse(next.callId);
+    expect(await channel.waitForResponse(lost.callId)).toEqual({
+      ok: true,
+      result: { stored: true },
+    });
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives up on a call whose handler keeps throwing', async () => {
+    const handler = vi.fn(async () => {
+      throw new Error('boom');
+    });
+    const created = await link({
+      report_findings: handler,
+      list_rules: async () => ok([]),
+    });
+    channel.pushCall('conv-pa1', 'report_findings', {}, 'acknowledge');
+    for (let round = 0; round < 8; round += 1) {
+      const next = channel.pushCall('conv-pa1', 'list_rules', {});
+      await channel.waitForResponse(next.callId);
+      await created.idle();
+    }
+    expect(handler.mock.calls.length).toBeLessThanOrEqual(5);
+    expect(snapshot(channel.pending).value).toHaveLength(1);
+  });
+
   it('registers a conversation and returns its tool-server entry', async () => {
     const created = await link({});
     const server = await created.ensureRegistered('conv-pa1', 'manager', 'Release manager');
     expect(server).toMatchObject({ name: 'emdash', trusted: true });
-    expect(channel.registered.get('conv-pa1')).toMatchObject({ toolset: 'manager' });
+    expect(channel.registered.get('conv-pa1')).toMatchObject({
+      toolset: 'manager',
+    });
   });
 });

@@ -60,8 +60,8 @@ function isOutcome(value: unknown): value is RespondOutcome {
  */
 export class ChannelLink {
   private readonly lanes = new Map<string, Promise<void>>();
-  /** Calls this link has taken up: `true` once they are settled (or given up on). */
-  private readonly seen = new Map<string, boolean>();
+  /** Calls this link has taken up, and how often. */
+  private readonly seen = new Map<string, { settled: boolean; attempts: number }>();
   private sessions: ChannelSession[] = [];
   private started: Promise<void> | undefined;
 
@@ -138,12 +138,16 @@ export class ChannelLink {
 
   private onPending(calls: ChannelCall[]): void {
     const present = new Set(calls.map((call) => call.callId));
-    for (const [callId, settled] of this.seen) {
-      if (settled && !present.has(callId)) this.seen.delete(callId);
+    for (const [callId, taken] of this.seen) {
+      if (taken.settled && !present.has(callId)) this.seen.delete(callId);
     }
     for (const call of [...calls].sort((a, b) => a.seq - b.seq)) {
-      if (this.seen.has(call.callId)) continue;
-      this.seen.set(call.callId, false);
+      const taken = this.seen.get(call.callId);
+      // Still queued after it was settled: its answer was lost or its handler threw. It is
+      // taken up again, a bounded number of times; the record of applied calls keeps that safe.
+      if (taken && (!taken.settled || taken.attempts >= 5)) continue;
+      const entry = { settled: false, attempts: (taken?.attempts ?? 0) + 1 };
+      this.seen.set(call.callId, entry);
       const previous = this.lanes.get(call.conversationId) ?? Promise.resolve();
       const lane = previous
         .then(() => this.process(call))
@@ -155,7 +159,7 @@ export class ChannelLink {
           });
         })
         .finally(() => {
-          this.seen.set(call.callId, true);
+          entry.settled = true;
           if (this.lanes.get(call.conversationId) === lane) {
             this.lanes.delete(call.conversationId);
           }

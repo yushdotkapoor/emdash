@@ -1,0 +1,513 @@
+import { randomUUID } from 'node:crypto';
+import {
+  acpApiContract,
+  type SessionConfigState,
+  type SessionState,
+} from '@emdash/core/runtimes/acp/api';
+import type { ReportFindingsInput } from '@emdash/core/runtimes/agent-channel/api';
+import { err, ok, type Result } from '@emdash/shared';
+import { createScope, KeyedMutex, type Scope } from '@emdash/shared/concurrency';
+import { observe, remote } from '@emdash/wire/state';
+import type { AgentStatus } from '@core/primitives/agents/api/agent-events';
+import { composeFindingNotice } from '@core/primitives/project-agent/api/prompts';
+import type { Finding, ProjectAgent, Worker } from '@core/primitives/project-agent/api/types';
+import { isTerminalWorkerStatus } from '@core/primitives/project-agent/api/worker-state';
+import { getAgent } from '../repo/agents-repo';
+import { insertFinding } from '../repo/findings-repo';
+import { getWorker, updateWorker } from '../repo/workers-repo';
+import {
+  errorMessage,
+  toolFailure,
+  type Failure,
+  type HostClient,
+  type TeamRuntime,
+  type ToolContext,
+  type ToolResult,
+} from './ports';
+import { describeAcpError } from './spawner';
+import { applyWorkerEvent } from './worker-updates';
+
+export const REMINDER_TEXT =
+  'You ended your turn without calling report_findings. Call report_findings now with a summary, an outcome (done, blocked, failed or needs-decision) and evidence for what you did or found. If you already reported everything, report once more with a one-line summary.';
+
+export const NO_OUTPUT_SUMMARY = 'Worker ended without output';
+
+const DEFAULT_MODEL_CHECK_TIMEOUT_MS = 5_000;
+
+/** Spec 5.6: nothing is running, nothing is queued and nobody is being asked. */
+export function isTurnFinished(state: SessionState): boolean {
+  return (
+    !state.isGenerating && state.queuedPrompts.length === 0 && state.pendingPermissions.length === 0
+  );
+}
+
+function isBusy(state: SessionState): boolean {
+  return state.isGenerating || state.activeTurnId !== null;
+}
+
+type WorkerWatch = {
+  workerId: string;
+  conversationId: string;
+  scope: Scope;
+  /** Prompts the orchestrator sent that have not been seen to finish yet. */
+  assigned: Set<string>;
+  /** True until the first prompt of a fresh session (the brief) was seen to finish. */
+  briefPending: boolean;
+  /** True once the worker was reminded to report and has not reported since. */
+  reminded: boolean;
+  busySeen: boolean;
+  lastSeq: number | null;
+  /** A re-attached watch judges the first state it sees, as it missed what led to it. */
+  judgeFirstState: boolean;
+  first: boolean;
+  modelOptionId: string | null;
+  model: string | null;
+  modelWaiters: Array<() => void>;
+  chain: Promise<void>;
+};
+
+type AgentWatch = { scope: Scope };
+
+/** The model option of a session's config, when the provider reports one. */
+function modelOption(config: SessionConfigState): { id: string; value: string } | null {
+  const option = config.options?.find((entry) => entry.category === 'model');
+  if (!option || typeof option.currentValue !== 'string') return null;
+  return { id: option.id, value: option.currentValue };
+}
+
+function ownStatusOf(state: SessionState): AgentStatus | null {
+  if (state.pendingPermissions.length > 0) return 'awaiting-input';
+  if (isBusy(state) || state.queuedPrompts.length > 0) return 'working';
+  if (state.lastTurnErrored) return 'error';
+  return null;
+}
+
+/**
+ * Watches the sessions of a team (spec 5.6, 5.8, 5.9): it drives each worker's status from
+ * its session state, collects findings, and wakes the Project Agent. Which turns owe a
+ * report is known only in memory, so it starts over when the desktop restarts.
+ */
+export function createSessionObserver(runtime: TeamRuntime) {
+  const { deps } = runtime;
+  const { db } = deps.service;
+  const workers = new Map<string, WorkerWatch>();
+  const agents = new Map<string, AgentWatch>();
+  const lanes = new KeyedMutex();
+  const pending = new Set<Promise<void>>();
+
+  function track(work: Promise<void>): void {
+    pending.add(work);
+    void work.finally(() => pending.delete(work));
+  }
+
+  // -------------------------------------------------------------------------
+  // Delivery
+  // -------------------------------------------------------------------------
+
+  /**
+   * Sends a prompt to a conversation, starting or waking its session the way the renderer
+   * does: the conversations slice builds the ACP input, then attach, start, send.
+   */
+  function deliver(
+    projectId: string,
+    conversationId: string,
+    text: string,
+    promptId: string = randomUUID()
+  ): Promise<Result<void, Failure>> {
+    return lanes.runExclusive(conversationId, async () => {
+      try {
+        const access = await runtime.access(projectId);
+        if (!access.success) return err({ message: access.error.message });
+        const { acp } = access.data.client;
+        const start = await deps.conversations.resolveStart(conversationId);
+        if (!start.success) return err(start.error);
+        const attached = await acp.attach(start.data);
+        if (!attached.success) return err({ message: describeAcpError(attached.error) });
+        const started = await acp.startSession(
+          { ...start.data, mode: attached.data.sessionId ? 'resume' : 'fresh' },
+          { timeoutMs: 0 }
+        );
+        if (!started.success) return err({ message: describeAcpError(started.error) });
+        const sent = await acp.sendPrompt({ conversationId, promptId, prompt: { text } });
+        if (!sent.success) return err({ message: describeAcpError(sent.error) });
+        return ok<void>(undefined);
+      } catch (error) {
+        return err({ message: errorMessage(error) });
+      }
+    });
+  }
+
+  /** Sends a worker a prompt that owes a report, and counts it as an assignment. */
+  async function sendAssigned(worker: Worker, text: string): Promise<Result<void, Failure>> {
+    const promptId = randomUUID();
+    recordAssignment(worker.id, promptId);
+    const sent = await deliver(worker.projectId, worker.conversationId, text, promptId);
+    if (!sent.success) {
+      workers.get(worker.id)?.assigned.delete(promptId);
+      return sent;
+    }
+    // A worker that had reported is at work again (spec 5.6).
+    applyWorkerEvent(deps, worker.id, 'turn-started');
+    return sent;
+  }
+
+  /** Wakes a Project Agent with a prompt. Returns false when it could not be delivered. */
+  async function notifyProjectAgent(agent: ProjectAgent, text: string): Promise<boolean> {
+    const sent = await deliver(agent.projectId, agent.conversationId, text);
+    if (!sent.success) {
+      deps.logger.warn('Project Agent: could not deliver a notice', {
+        projectAgentId: agent.id,
+        error: sent.error.message,
+      });
+      deps.service.addWarning(
+        agent.projectId,
+        `${agent.name} could not be told about a change in its team: ${sent.error.message}`
+      );
+    }
+    return sent.success;
+  }
+
+  function recordAssignment(workerId: string, promptId: string): void {
+    workers.get(workerId)?.assigned.add(promptId);
+  }
+
+  // -------------------------------------------------------------------------
+  // Findings
+  // -------------------------------------------------------------------------
+
+  /** Stores a finding with the worker's transition, then wakes the Project Agent. */
+  async function storeFinding(
+    worker: Worker,
+    finding: Finding,
+    dedupeKey: string,
+    commit: (writes: () => void) => boolean
+  ): Promise<boolean> {
+    let stored = false;
+    commit(() => {
+      stored = insertFinding(db, finding, dedupeKey);
+      if (stored) applyWorkerEvent(deps, worker.id, 'finding-stored');
+    });
+    if (!stored) return false;
+    deps.service.pokeTeam(worker.projectId);
+    const watch = workers.get(worker.id);
+    if (watch) watch.reminded = false;
+    const agent = getAgent(db, worker.projectAgentId);
+    if (agent) await notifyProjectAgent(agent, composeFindingNotice(worker, finding));
+    return true;
+  }
+
+  /** The `report_findings` tool. */
+  async function reportFindings(ctx: ToolContext, input: ReportFindingsInput): Promise<ToolResult> {
+    const { worker } = ctx;
+    if (!worker) return err(toolFailure('not-allowed', 'Only a worker reports findings.'));
+    const result = ok({ accepted: true });
+    await storeFinding(
+      worker,
+      {
+        id: deps.newId(),
+        workerId: worker.id,
+        summary: input.summary,
+        outcome: input.outcome,
+        evidence: input.evidence,
+        openQuestions: input.openQuestions ?? [],
+        artifacts: input.artifacts ?? {},
+        source: 'reported',
+        createdAt: deps.now(),
+      },
+      ctx.call.callId,
+      (writes) => ctx.commit(result, writes)
+    );
+    return result;
+  }
+
+  /** Stores the worker's last message as its finding, when it would not report (spec 5.6). */
+  async function captureFinding(worker: Worker, watch: WorkerWatch): Promise<void> {
+    let text = '';
+    try {
+      const access = await runtime.access(worker.projectId);
+      if (access.success) {
+        const history = await access.data.client.acp.loadHistory({
+          conversationId: worker.conversationId,
+          limit: 1,
+        });
+        if (history.success && history.data.kind === 'available') {
+          for (const turn of history.data.turns) {
+            for (const item of turn.items) {
+              if (item.kind === 'message' && item.role === 'assistant' && item.text.trim()) {
+                text = item.text.trim();
+              }
+            }
+          }
+        }
+      }
+    } catch (error) {
+      deps.logger.warn("Project Agent: could not read a worker's last message", {
+        workerId: worker.id,
+        error: errorMessage(error),
+      });
+    }
+    await storeFinding(
+      worker,
+      {
+        id: deps.newId(),
+        workerId: worker.id,
+        summary: text || NO_OUTPUT_SUMMARY,
+        outcome: 'needs-decision',
+        evidence: [],
+        openQuestions: [],
+        artifacts: {},
+        source: 'captured',
+        createdAt: deps.now(),
+      },
+      `captured:${worker.id}:${watch.lastSeq ?? 'none'}:${deps.now()}`,
+      (writes) => {
+        db.transaction(() => writes());
+        return true;
+      }
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Worker sessions
+  // -------------------------------------------------------------------------
+
+  async function failWorker(worker: Worker, reason: string): Promise<void> {
+    const failed = applyWorkerEvent(deps, worker.id, 'errored', reason);
+    unwatch(worker.id);
+    if (!failed) return;
+    const agent = getAgent(db, worker.projectAgentId);
+    if (agent) {
+      await notifyProjectAgent(
+        agent,
+        `emdash notice: your worker "${worker.title}" (id ${worker.id}, ${worker.role}) failed: ${reason} Its transcript and worktree are kept. Decide whether to replace it or tell the user.`
+      );
+    }
+  }
+
+  async function onAssignedTurnFinished(watch: WorkerWatch): Promise<void> {
+    const worker = getWorker(db, watch.workerId);
+    if (!worker || isTerminalWorkerStatus(worker.status)) return;
+    if (worker.status === 'reported') {
+      watch.reminded = false;
+      return;
+    }
+    if (!watch.reminded) {
+      watch.reminded = true;
+      const sent = await sendAssigned(worker, REMINDER_TEXT);
+      if (sent.success) return;
+      deps.logger.warn('Project Agent: could not remind a worker to report', {
+        workerId: worker.id,
+        error: sent.error.message,
+      });
+    }
+    await captureFinding(worker, watch);
+  }
+
+  async function onWorkerState(watch: WorkerWatch, state: SessionState): Promise<void> {
+    const worker = getWorker(db, watch.workerId);
+    if (!worker || isTerminalWorkerStatus(worker.status)) {
+      unwatch(watch.workerId);
+      return;
+    }
+    const seq = state.transcript?.lastCommittedTurnSeq ?? null;
+    const first = watch.first;
+    watch.first = false;
+    if (first) watch.lastSeq = seq;
+
+    if (state.lifecycle === 'closed' && state.suspended !== true) {
+      await failWorker(worker, 'The session ended.');
+      return;
+    }
+    if (state.lastTurnErrored && !isBusy(state)) {
+      await failWorker(worker, 'The last turn ended with an error.');
+      return;
+    }
+
+    if (state.pendingPermissions.length > 0) {
+      applyWorkerEvent(deps, worker.id, 'permission-pending');
+    } else if (worker.status === 'awaiting-input') {
+      applyWorkerEvent(deps, worker.id, 'permission-cleared');
+    }
+
+    if (isBusy(state)) {
+      watch.busySeen = true;
+      return;
+    }
+    if (!isTurnFinished(state)) return;
+    const advanced = seq !== null && seq !== watch.lastSeq;
+    const judge = watch.busySeen || advanced || (first && watch.judgeFirstState);
+    watch.busySeen = false;
+    watch.lastSeq = seq;
+    if (!judge) return;
+    // The session is idle with an empty queue: every prompt sent so far has run.
+    const owed = watch.assigned.size > 0 || watch.briefPending || (first && watch.judgeFirstState);
+    watch.assigned.clear();
+    watch.briefPending = false;
+    if (owed) await onAssignedTurnFinished(watch);
+  }
+
+  function onWorkerConfig(watch: WorkerWatch, config: SessionConfigState): void {
+    const option = modelOption(config);
+    if (!option) return;
+    watch.modelOptionId = option.id;
+    if (watch.model !== option.value) {
+      watch.model = option.value;
+      const worker = getWorker(db, watch.workerId);
+      if (worker && worker.effectiveModel !== option.value) {
+        updateWorker(db, worker.id, { effectiveModel: option.value });
+        if (worker.requestedModel !== null && worker.requestedModel !== option.value) {
+          deps.service.addWarning(
+            worker.projectId,
+            `Worker "${worker.title}" was asked to run on ${worker.requestedModel} but runs on ${option.value}. Check the model mapping in the Project Agent settings.`
+          );
+        }
+        deps.service.pokeTeam(worker.projectId);
+      }
+    }
+    for (const resolve of watch.modelWaiters.splice(0)) resolve();
+  }
+
+  /**
+   * Starts watching a worker's session. `resumed` is for a worker that was already at work
+   * (after a reconnect): the state it is found in is judged as the end of an assigned turn.
+   */
+  function watch(worker: Worker, client: HostClient, options: { resumed?: boolean } = {}): void {
+    unwatch(worker.id);
+    const scope = createScope({ label: `project-agent:worker:${worker.id}` });
+    const entry: WorkerWatch = {
+      workerId: worker.id,
+      conversationId: worker.conversationId,
+      scope,
+      assigned: new Set(),
+      briefPending: options.resumed !== true,
+      reminded: false,
+      busySeen: false,
+      lastSeq: null,
+      judgeFirstState: options.resumed === true && worker.status !== 'reported',
+      first: true,
+      modelOptionId: null,
+      model: worker.effectiveModel,
+      modelWaiters: [],
+      chain: Promise.resolve(),
+    };
+    workers.set(worker.id, entry);
+    const session = remote(acpApiContract.session, client.acp.session, { scope })({
+      conversationId: worker.conversationId,
+    });
+    const enqueue = (work: () => Promise<void> | void): void => {
+      entry.chain = entry.chain
+        .then(async () => {
+          if (workers.get(worker.id) === entry) await work();
+        })
+        .catch((error: unknown) => {
+          deps.logger.warn('Project Agent: failed to apply a worker session state', {
+            workerId: worker.id,
+            error: errorMessage(error),
+          });
+        });
+      track(entry.chain);
+    };
+    observe(
+      session.states.state,
+      (snapshot) => {
+        if (snapshot.status === 'loading' || !snapshot.value) return;
+        const state = snapshot.value;
+        enqueue(() => onWorkerState(entry, state));
+      },
+      { scope }
+    );
+    observe(
+      session.states.config,
+      (snapshot) => {
+        if (snapshot.status === 'loading' || !snapshot.value) return;
+        const config = snapshot.value;
+        enqueue(() => onWorkerConfig(entry, config));
+      },
+      { scope }
+    );
+  }
+
+  function unwatch(workerId: string): void {
+    const entry = workers.get(workerId);
+    if (!entry) return;
+    workers.delete(workerId);
+    for (const resolve of entry.modelWaiters.splice(0)) resolve();
+    void entry.scope.dispose();
+  }
+
+  /** The model the worker's session reports, waiting up to the model-check timeout for it. */
+  async function awaitModel(workerId: string): Promise<string | null> {
+    const entry = workers.get(workerId);
+    if (!entry) return null;
+    const timeoutMs = deps.modelCheckTimeoutMs ?? DEFAULT_MODEL_CHECK_TIMEOUT_MS;
+    if (entry.modelOptionId === null && timeoutMs > 0) {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, timeoutMs);
+        entry.modelWaiters.push(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    }
+    return entry.modelOptionId === null ? null : entry.model;
+  }
+
+  // -------------------------------------------------------------------------
+  // The Project Agent's own session
+  // -------------------------------------------------------------------------
+
+  function watchAgent(agent: ProjectAgent, client: HostClient): void {
+    unwatchAgent(agent.id);
+    const scope = createScope({ label: `project-agent:agent:${agent.id}` });
+    agents.set(agent.id, { scope });
+    const session = remote(acpApiContract.session, client.acp.session, { scope })({
+      conversationId: agent.conversationId,
+    });
+    observe(
+      session.states.state,
+      (snapshot) => {
+        if (snapshot.status === 'loading' || !snapshot.value) return;
+        deps.service.setOwnStatus(agent.id, ownStatusOf(snapshot.value));
+      },
+      { scope }
+    );
+  }
+
+  function unwatchAgent(projectAgentId: string): void {
+    const entry = agents.get(projectAgentId);
+    if (!entry) return;
+    agents.delete(projectAgentId);
+    void entry.scope.dispose();
+  }
+
+  return {
+    watch,
+    unwatch,
+    watchAgent,
+    unwatchAgent,
+    isWatching: (workerId: string) => workers.has(workerId),
+    recordAssignment,
+    sendAssigned,
+    notifyProjectAgent,
+    deliver,
+    reportFindings,
+    awaitModel,
+    /** The id of the session's model option, when the provider reported one. */
+    modelOptionId: (workerId: string) => workers.get(workerId)?.modelOptionId ?? null,
+    /** Stops every watch whose worker or agent `matches`; used when a host goes away. */
+    unwatchWhere(matches: (id: string) => boolean): void {
+      for (const id of [...workers.keys()]) if (matches(id)) unwatch(id);
+      for (const id of [...agents.keys()]) if (matches(id)) unwatchAgent(id);
+    },
+    /** Resolves once every state seen so far was applied. */
+    async idle(): Promise<void> {
+      while (pending.size > 0) await Promise.allSettled([...pending]);
+    },
+    dispose(): void {
+      for (const id of [...workers.keys()]) unwatch(id);
+      for (const id of [...agents.keys()]) unwatchAgent(id);
+    },
+  };
+}
+
+export type SessionObserver = ReturnType<typeof createSessionObserver>;

@@ -1,5 +1,8 @@
 import { formatHostRef, isLocalHostRef, type HostRef } from '@emdash/core/primitives/host/api';
-import type { SpawnWorkerInput } from '@emdash/core/runtimes/agent-channel/api';
+import type {
+  ReportFindingsInput,
+  SpawnWorkerInput,
+} from '@emdash/core/runtimes/agent-channel/api';
 import { err, ok, type Result } from '@emdash/shared';
 import { createScope, KeyedMutex, type Scope } from '@emdash/shared/concurrency';
 import { sessionMcpServerProviders } from '@core/features/conversations/api/node/session-mcp-servers';
@@ -12,23 +15,30 @@ import { permissionModeFor } from '@core/primitives/project-agent/api/tiers';
 import type { ProjectAgent, Worker } from '@core/primitives/project-agent/api/types';
 import { buildWorkspaceConfigFromPreset } from '@core/primitives/workspaces/api';
 import type { CreateProjectAgentInput, HostSupport } from '../../api/contract';
-import { deleteAgent, getAgent, getAgentByConversation, insertAgent } from '../repo/agents-repo';
-import { getWorkerByConversation } from '../repo/workers-repo';
+import {
+  deleteAgent,
+  getAgent,
+  getAgentByConversation,
+  insertAgent,
+  listAgents,
+} from '../repo/agents-repo';
+import { getWorker, getWorkerByConversation } from '../repo/workers-repo';
 import { ChannelLink } from './channel-link';
 import { probeChannelSupport } from './channel-support';
 import {
   errorMessage,
+  tool,
   toolFailure,
   type HostClient,
   type OrchestratorDeps,
-  tool,
+  type SessionIdentity,
   type TeamAccess,
   type TeamRuntime,
-  type SessionIdentity,
   type ToolFailure,
   type ToolHandlers,
 } from './ports';
 import { createProcessedCallStore } from './processed-call-store';
+import { createSessionObserver, type SessionObserver } from './session-observer';
 import { createSpawner } from './spawner';
 import { createToolHandlers } from './tool-handlers';
 
@@ -39,6 +49,8 @@ export type HostAttachment = {
   client: HostClient;
   link: ChannelLink;
   scope: Scope;
+  /** The projects whose sessions run on the host, as of the attach. */
+  projectIds: Set<string>;
 };
 
 /** The provider of a Project Agent or worker session must be one the feature is tested with. */
@@ -53,22 +65,32 @@ export function isSupportedProvider(provider: string): boolean {
  */
 export class ProjectAgentOrchestrator {
   private readonly attachments = new Map<string, HostAttachment>();
+  /** What each host answered when it was last asked for its agent channel. */
+  private readonly hostSupport = new Map<string, HostSupport>();
   private readonly hostLocks = new KeyedMutex();
   private readonly inFlight = new Map<string, Promise<void>>();
   private readonly handlers: ToolHandlers;
   private readonly runtime: TeamRuntime;
+  private readonly observer: SessionObserver;
   private readonly spawner: ReturnType<typeof createSpawner>;
   private unregisterProvider: (() => void) | null = null;
   private disposed = false;
 
   constructor(private readonly deps: OrchestratorDeps) {
     this.runtime = { deps, access: (projectId) => this.access(projectId) };
+    this.observer = createSessionObserver(this.runtime);
     this.spawner = createSpawner(this.runtime, {
-      sessionStarted: async () => null,
+      sessionStarted: (worker, client) => {
+        this.observer.watch(worker, client);
+        return this.observer.awaitModel(worker.id);
+      },
     });
     this.handlers = createToolHandlers({
       spawn_worker: tool<SpawnWorkerInput>((ctx, input) =>
         this.spawner.spawn(ctx.projectAgent, input)
+      ),
+      report_findings: tool<ReportFindingsInput>((ctx, input) =>
+        this.observer.reportFindings(ctx, input)
       ),
     });
   }
@@ -99,9 +121,16 @@ export class ProjectAgentOrchestrator {
     this.deps.service.setOrchestrator(null);
     this.unregisterProvider?.();
     this.unregisterProvider = null;
+    this.observer.dispose();
     const attachments = [...this.attachments.values()];
     this.attachments.clear();
     await Promise.all(attachments.map((attachment) => attachment.scope.dispose()));
+  }
+
+  /** Resolves once every tool call and session state seen so far was handled. */
+  async settled(): Promise<void> {
+    for (const attachment of this.attachments.values()) await attachment.link.idle();
+    await this.observer.idle();
   }
 
   // -------------------------------------------------------------------------
@@ -115,22 +144,35 @@ export class ProjectAgentOrchestrator {
 
   detachHost(host: HostRef): void {
     const key = formatHostRef(host);
-    const attachment = this.attachments.get(key);
-    if (attachment) {
-      this.attachments.delete(key);
-      void attachment.scope.dispose();
-    }
+    void this.dropAttachment(key);
     void this.publishSupport(host, 'offline');
+  }
+
+  /** Publishes the host support of a project that was created after its host attached. */
+  async onProjectCreated(projectId: string): Promise<void> {
+    const project = await this.deps.projects.get(projectId);
+    if (!project) return;
+    const key = formatHostRef(project.host);
+    this.attachments.get(key)?.projectIds.add(projectId);
+    this.deps.service.setHostSupport(projectId, this.hostSupport.get(key) ?? 'unknown');
+  }
+
+  private dropAttachment(key: string): Promise<void> {
+    const attachment = this.attachments.get(key);
+    if (!attachment) return Promise.resolve();
+    this.attachments.delete(key);
+    const { db } = this.deps.service;
+    this.observer.unwatchWhere((id) => {
+      const projectId = (getWorker(db, id) ?? getAgent(db, id))?.projectId;
+      return projectId === undefined || attachment.projectIds.has(projectId);
+    });
+    return attachment.scope.dispose();
   }
 
   private async doAttach(host: HostRef): Promise<void> {
     if (this.disposed) return;
     const key = formatHostRef(host);
-    const previous = this.attachments.get(key);
-    if (previous) {
-      this.attachments.delete(key);
-      await previous.scope.dispose();
-    }
+    await this.dropAttachment(key);
     // Spec 5.15: with the feature off the channel is not even asked, so it never starts.
     if (!(await this.deps.settingsEnabled())) {
       await this.publishSupport(host, 'unknown');
@@ -173,13 +215,13 @@ export class ProjectAgentOrchestrator {
       client: client.data,
       link,
       scope,
+      projectIds: new Set(await this.projectsOn(host)),
     };
     this.attachments.set(key, attachment);
     try {
-      await link.start();
+      await this.bringUp(attachment);
     } catch (error) {
-      if (this.attachments.get(key) === attachment) this.attachments.delete(key);
-      await scope.dispose();
+      await this.dropAttachment(key);
       this.deps.logger.warn('Project Agent: could not link the agent channel', {
         host: key,
         error: errorMessage(error),
@@ -188,6 +230,28 @@ export class ProjectAgentOrchestrator {
       return;
     }
     await this.publishSupport(host, 'supported');
+  }
+
+  /** Starts everything that lives as long as a host attachment. */
+  private async bringUp(attachment: HostAttachment): Promise<void> {
+    await attachment.link.start();
+    for (const agent of listAgents(this.deps.service.db)) {
+      if (attachment.projectIds.has(agent.projectId)) {
+        this.observer.watchAgent(agent, attachment.client);
+      }
+    }
+  }
+
+  private async projectsOn(host: HostRef): Promise<string[]> {
+    try {
+      return await this.deps.projects.listOnHost(host);
+    } catch (error) {
+      this.deps.logger.warn('Project Agent: could not list the projects of a host', {
+        host: formatHostRef(host),
+        error: errorMessage(error),
+      });
+      return [];
+    }
   }
 
   /** The host's attachment, attaching it first when it is not (the setting may be new). */
@@ -201,15 +265,9 @@ export class ProjectAgentOrchestrator {
   }
 
   private async publishSupport(host: HostRef, support: HostSupport): Promise<void> {
-    try {
-      for (const projectId of await this.deps.projects.listOnHost(host)) {
-        this.deps.service.setHostSupport(projectId, support);
-      }
-    } catch (error) {
-      this.deps.logger.warn('Project Agent: could not publish host support', {
-        host: formatHostRef(host),
-        error: errorMessage(error),
-      });
+    this.hostSupport.set(formatHostRef(host), support);
+    for (const projectId of await this.projectsOn(host)) {
+      this.deps.service.setHostSupport(projectId, support);
     }
   }
 
@@ -218,8 +276,14 @@ export class ProjectAgentOrchestrator {
     const project = await this.deps.projects.get(projectId);
     if (!project) return err(toolFailure('not-found', 'The project no longer exists.'));
     const attachment = await this.ensureAttached(project.host);
-    if (attachment) return ok({ project, client: attachment.client, link: attachment.link });
-    const support = this.deps.service.teamView(projectId).hostSupport;
+    const key = formatHostRef(project.host);
+    if (attachment) {
+      attachment.projectIds.add(projectId);
+      this.deps.service.setHostSupport(projectId, 'supported');
+      return ok({ project, client: attachment.client, link: attachment.link });
+    }
+    const support = this.hostSupport.get(key) ?? 'unknown';
+    this.deps.service.setHostSupport(projectId, support);
     return support === 'needs-update'
       ? err(
           toolFailure(
@@ -291,7 +355,7 @@ export class ProjectAgentOrchestrator {
         )
       );
     }
-    const { project, link } = access.data;
+    const { project, client, link } = access.data;
     if (!project.repositoryWorkspaceId) {
       return err(
         projectAgentError('invalid', 'The project is not ready yet. Open it and try again.')
@@ -353,6 +417,7 @@ export class ProjectAgentOrchestrator {
       );
     }
     deps.service.pokeTeam(project.id);
+    this.observer.watchAgent(agent, client);
 
     // Best effort from here: the agent exists, and opening its chat provisions and registers
     // again through the normal paths.
