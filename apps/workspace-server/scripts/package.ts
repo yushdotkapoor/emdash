@@ -39,6 +39,7 @@ import {
 
 const expectedEntryBundleNames = [
   'acp-runtime.mjs',
+  'agent-channel-runtime.mjs',
   'agent-config-runtime.mjs',
   'automations-runtime.mjs',
   'file-search-runtime.mjs',

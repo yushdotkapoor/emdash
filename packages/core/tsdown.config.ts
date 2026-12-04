@@ -58,6 +58,8 @@ export default defineConfig({
     'runtimes-acp-node': 'src/runtimes/acp/node/index.ts',
     'runtimes-agent-config-api': 'src/runtimes/agent-config/api/index.ts',
     'runtimes-agent-config-node': 'src/runtimes/agent-config/node/index.ts',
+    'runtimes-agent-channel-api': 'src/runtimes/agent-channel/api/index.ts',
+    'runtimes-agent-channel-node': 'src/runtimes/agent-channel/node/index.ts',
     'runtimes-automations-api': 'src/runtimes/automations/api/index.ts',
     'runtimes-automations-node': 'src/runtimes/automations/node/index.ts',
     'runtimes-conversations-api': 'src/runtimes/conversations/api/index.ts',

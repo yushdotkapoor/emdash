@@ -80,6 +80,7 @@ async function resolveDesktopRuntimeClient(
     conversations: clients.conversations,
     tuiAgents: clients.tuiAgents,
     agentConfig: clients.agentConfig,
+    agentChannel: clients.agentChannel,
     providerUsage: clients.providerUsage,
     terminals: clients.terminals,
     workspaceRegistry: clients.workspaceRegistry,

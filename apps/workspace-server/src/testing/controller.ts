@@ -1,4 +1,5 @@
 import { acpApiContract } from '@emdash/core/runtimes/acp/api';
+import { agentChannelContract } from '@emdash/core/runtimes/agent-channel/api';
 import { agentConfigContract } from '@emdash/core/runtimes/agent-config/api';
 import { automationsContract } from '@emdash/core/runtimes/automations/api';
 import { conversationsContract } from '@emdash/core/runtimes/conversations/api';
@@ -40,6 +41,7 @@ export function createTestRuntimeClients(
   return {
     acp: createDisconnectedClient(acpApiContract),
     providerUsage: createDisconnectedClient(providerUsageContract),
+    agentChannel: createDisconnectedClient(agentChannelContract),
     agentConfig: createDisconnectedClient(agentConfigContract),
     automations: createDisconnectedClient(automationsContract),
     conversations: createDisconnectedClient(conversationsContract),

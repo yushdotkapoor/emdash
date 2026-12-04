@@ -2,6 +2,11 @@ import { mkdir } from 'node:fs/promises';
 import { createJsonFileKeyValueStore } from '@emdash/core/primitives/kv/node';
 import type { AcpApiContract } from '@emdash/core/runtimes/acp/api';
 import { acpWorkerSpec } from '@emdash/core/runtimes/acp/node';
+import {
+  agentChannelContract,
+  type AgentChannelContract,
+} from '@emdash/core/runtimes/agent-channel/api';
+import { agentChannelWorkerSpec } from '@emdash/core/runtimes/agent-channel/node';
 import type { AgentConfigContract } from '@emdash/core/runtimes/agent-config/api';
 import { agentConfigWorkerSpec } from '@emdash/core/runtimes/agent-config/node';
 import type { AutomationsContract } from '@emdash/core/runtimes/automations/api';
@@ -59,6 +64,7 @@ import { workspaceWorkerPath } from './worker-paths';
 
 export type WorkspaceServerRuntimeClients = {
   acp: ContractClient<AcpApiContract>;
+  agentChannel: ContractClient<AgentChannelContract>;
   agentConfig: ContractClient<AgentConfigContract>;
   providerUsage: ContractClient<ProviderUsageContract>;
   automations: ContractClient<AutomationsContract>;
@@ -201,6 +207,14 @@ export async function createWorkspaceServerRuntimeHost(
       },
     })
   );
+  // Optional: a host without a working channel still serves every other runtime.
+  const agentChannelWorker = workerHost.create(
+    ...agentChannelWorkerSpec({
+      executable: workspaceWorkerPath('agent-channel'),
+      env,
+      stateFile: paths.agentChannelStateFile,
+    })
+  );
   const providerUsageWorker = workerHost.create(
     ...providerUsageWorkerSpec({
       pluginRegistry,
@@ -338,6 +352,9 @@ export async function createWorkspaceServerRuntimeHost(
   return {
     runtimes: {
       acp,
+      agentChannel: queuedClient(agentChannelContract, () => agentChannelWorker.ready(), {
+        retryReadinessOnFailure: true,
+      }),
       agentConfig,
       providerUsage: queuedClient(providerUsageContract, () => providerUsageWorker.ready(), {
         retryReadinessOnFailure: true,

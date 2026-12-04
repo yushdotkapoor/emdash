@@ -129,4 +129,51 @@ describe('workspace runtime readiness', () => {
       expect(refreshUsage).toHaveBeenCalledTimes(2);
     }
   );
+
+  it.each(['fails', 'stalls'] as const)(
+    'keeps required runtimes available and recovers after the agent channel %s',
+    async (mode) => {
+      const scope = createScope();
+      const directory = await mkdtemp(join(tmpdir(), 'emdash-channel-workers-'));
+      onTestFinished(async () => {
+        await scope.dispose();
+        await rm(directory, { recursive: true, force: true });
+      });
+      const failure = new Error('Agent channel worker failed to start');
+      const pending = deferred<unknown>();
+      const getSettings = vi.fn(async () => ({
+        success: true,
+        data: { settings: { watcherExclude: [] } },
+      }));
+      const channelReady = vi.fn(() =>
+        mode === 'fails' ? Promise.reject(failure) : pending.promise
+      );
+      mocks.ready.mockImplementation((name) => {
+        if (name === 'agent-channel') return channelReady();
+        return Promise.resolve({ get: getSettings });
+      });
+      const host = await createWorkspaceServerRuntimeHost({
+        scope,
+        socketPath: join(directory, 'server.sock'),
+        shellEnv: { env: {}, current: async () => ({}) } as ShellEnvManager,
+      });
+      await expect(host.runtimes.hostSettings.get()).resolves.toMatchObject({ success: true });
+      expect(channelReady).not.toHaveBeenCalled();
+      const described = host.runtimes.agentChannel.describe();
+      const rejected = expect(described).rejects.toBe(failure);
+      if (mode === 'stalls') {
+        await expect(host.runtimes.hostSettings.get()).resolves.toMatchObject({ success: true });
+        pending.reject(failure);
+      }
+      await rejected;
+      expect(channelReady).toHaveBeenCalledOnce();
+
+      const describe = vi.fn(async () => ({ version: 1, toolsets: ['manager', 'worker'] }));
+      channelReady.mockResolvedValue({ describe });
+      await expect(host.runtimes.agentChannel.describe()).resolves.toMatchObject({ version: 1 });
+      await expect(host.runtimes.agentChannel.describe()).resolves.toMatchObject({ version: 1 });
+      expect(channelReady).toHaveBeenCalledTimes(2);
+      expect(describe).toHaveBeenCalledTimes(2);
+    }
+  );
 });

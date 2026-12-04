@@ -2,6 +2,11 @@ import { join } from 'node:path';
 import { acpApiContract, type AcpApiContract } from '@emdash/core/runtimes/acp/api';
 import { acpWorkerSpec } from '@emdash/core/runtimes/acp/node';
 import {
+  agentChannelContract,
+  type AgentChannelContract,
+} from '@emdash/core/runtimes/agent-channel/api';
+import { agentChannelWorkerSpec } from '@emdash/core/runtimes/agent-channel/node';
+import {
   agentConfigContract,
   type AgentConfigContract,
 } from '@emdash/core/runtimes/agent-config/api';
@@ -121,6 +126,7 @@ export type WorkspaceRegistryRuntimeClient = ContractClient<WorkspaceRegistryCon
 
 export type DesktopRuntimeClients = {
   readonly acp: AcpRuntimeClient;
+  readonly agentChannel: ContractClient<AgentChannelContract>;
   readonly providerUsage: ContractClient<ProviderUsageContract>;
   readonly agentConfig: AgentConfigRuntimeClient;
   readonly automations: AutomationsRuntimeClient;
@@ -293,6 +299,14 @@ function startDesktopWorkersWithHost(
         hostDependencies: hostDependencies.client.resolver,
         userEnv: userShellEnv,
       },
+    })
+  );
+  // Optional: the app starts and every other runtime works without the channel.
+  const agentChannelWorker = host.create(
+    ...agentChannelWorkerSpec({
+      executable: desktopWorkerPath('agent-channel'),
+      env: process.env,
+      stateFile: join(app.getPath('userData'), 'agent-channel.json'),
     })
   );
   const providerUsageWorker = host.create(
@@ -552,6 +566,11 @@ function startDesktopWorkersWithHost(
         retryReadinessOnFailure: true,
       }),
       acp: queuedClient(acpApiContract, () => acpReady),
+      agentChannel: queuedClient(
+        agentChannelContract,
+        () => timedReady('agent-channel', agentChannelWorker.ready()),
+        { retryReadinessOnFailure: true }
+      ),
       agentConfig: queuedClient(agentConfigContract, () => agentConfigReady),
       providerUsage: queuedClient(
         providerUsageContract,

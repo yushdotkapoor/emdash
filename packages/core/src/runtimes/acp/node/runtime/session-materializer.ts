@@ -18,7 +18,11 @@ import type { SessionCellCallbacks } from '#runtimes/acp/node/session/cell-deps'
 import type { IAcpBehavior } from '#services/agent-plugins/api/plugins';
 import type { ConversationHandle } from './conversation-handle';
 import type { ConnectionLeaseState, SessionRecord } from './conversation-types';
-import { registrationsToAcpMcpServers, summarizeAcpMcpServers } from './mcp-servers';
+import {
+  mergeInjectedMcpServers,
+  registrationsToAcpMcpServers,
+  summarizeAcpMcpServers,
+} from './mcp-servers';
 import { routeOwnerId, type PendingNewSession, type SessionRouter } from './session-router';
 import type { AcpRuntimeDeps, AcpStartInput } from './types';
 
@@ -87,7 +91,10 @@ export class SessionMaterializer {
     }
 
     const connection = acquired.value;
-    const mcpServers = await this.resolveSessionMcpServers(input, connection);
+    const { servers: mcpServers, trustedNames } = await this.resolveSessionMcpServers(
+      input,
+      connection
+    );
     const mcpServerSummary = summarizeAcpMcpServers(mcpServers);
     const processOwner = routeOwnerId(connection.key, connection.generation);
     let record: SessionRecord | null = null;
@@ -241,6 +248,7 @@ export class SessionMaterializer {
         );
       }
       record.mcpServers = mcpServerSummary;
+      record.trustedMcpServers = trustedNames;
       record.resumeOutcome = resumeOutcome;
       return { success: true, data: { record, unstarted } };
     } catch (error) {
@@ -399,8 +407,28 @@ export class SessionMaterializer {
     } while (entry.desiredRevision !== revision);
   }
 
-  private async resolveSessionMcpServers(
-    { providerId, env }: AcpStartInput,
+  private async resolveSessionMcpServers(input: AcpStartInput, connection: AcpConnectionEntry) {
+    const providerServers = await this.readProviderMcpServers(input.providerId, input.env, connection);
+    const merged = mergeInjectedMcpServers(
+      providerServers,
+      input.mcpServers ?? [],
+      connection.mcpCapabilities
+    );
+    for (const dropped of merged.dropped) {
+      // Name and reason only: the URL and headers of an injected server are not logged.
+      this.deps.logger.warn('SessionMaterializer: dropped injected MCP server', {
+        conversationId: input.conversationId,
+        providerId: input.providerId,
+        name: dropped.name,
+        reason: dropped.reason,
+      });
+    }
+    return merged;
+  }
+
+  private async readProviderMcpServers(
+    providerId: string,
+    env: AcpStartInput['env'],
     connection: AcpConnectionEntry
   ) {
     try {

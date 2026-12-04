@@ -1,5 +1,6 @@
 import { basename, extname } from 'node:path';
 import { acpWorker } from '../../../../packages/core/src/runtimes/acp/api/worker';
+import { agentChannelWorker } from '../../../../packages/core/src/runtimes/agent-channel/api/worker';
 import { agentConfigWorker } from '../../../../packages/core/src/runtimes/agent-config/api/worker';
 import { automationsWorker } from '../../../../packages/core/src/runtimes/automations/api/worker';
 import { conversationsWorker } from '../../../../packages/core/src/runtimes/conversations/api/worker';
@@ -33,6 +34,10 @@ export const workspaceWorkers = {
     'src/gateway/entries/provider-usage.ts'
   ),
   [acpWorker.id]: workspaceRuntimeWorker(acpWorker, 'src/gateway/entries/acp.ts'),
+  [agentChannelWorker.id]: workspaceRuntimeWorker(
+    agentChannelWorker,
+    '../../packages/core/src/runtimes/agent-channel/node/runtime-entry.ts'
+  ),
   [automationsWorker.id]: workspaceRuntimeWorker(
     automationsWorker,
     '../../packages/core/src/runtimes/automations/node/runtime-entry.ts'

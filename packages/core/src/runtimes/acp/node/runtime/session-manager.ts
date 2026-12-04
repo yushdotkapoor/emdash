@@ -69,6 +69,7 @@ import { persistedIntentV1Schema } from './session-intent-schemas';
 import { SessionMaterializer } from './session-materializer';
 import { routeOwnerId, SessionRouter, type ChildStopClaim } from './session-router';
 import { SessionsListProjector, type SuspendedIntentListEntry } from './sessions-list-projector';
+import { isTrustedInjectedToolCall, pickAllowOnce } from './trusted-servers';
 import type { AcpRuntimeDeps, AcpStartInput, SendPromptInput } from './types';
 
 const DEFAULT_ACTIVATION_DRAIN_TIMEOUT_MS = 5_000;
@@ -214,6 +215,7 @@ export class SessionManager {
         everMaterialized: input.sessionId !== null,
       });
     if (existing) entry.refreshDescriptor(input);
+    entry.refreshInjectedMcpServers(input.mcpServers);
     entry.saveIntent();
     return ok({ sessionId: entry.descriptor.sessionId });
   }
@@ -242,6 +244,7 @@ export class SessionManager {
     if (restored || (!entry.initialQueueConsumed && !entry.descriptor.initialQueue?.length)) {
       entry.refreshDescriptor(input);
     }
+    entry.refreshInjectedMcpServers(input.mcpServers);
     if (entry.descriptor.sessionId) entry.saveIntent();
     this.lifecycle.recordInput(input.conversationId);
 
@@ -737,6 +740,16 @@ export class SessionManager {
     const record = this.recordForCallbacks(conversationId);
     if (!record) return Promise.resolve({ outcome: { outcome: 'cancelled' } });
     this.lifecycle.recordOutput(conversationId);
+    // The one request the runtime answers itself: a tool of a server the host injected into
+    // this session and marked trusted, allowed for this call only. Anything else, including a
+    // trusted request that offers no allow-once option, goes to the user as before.
+    const trusted = record.trustedMcpServers;
+    if (trusted && isTrustedInjectedToolCall(params.toolCall, trusted)) {
+      const optionId = pickAllowOnce(params.options);
+      if (optionId !== null) {
+        return Promise.resolve({ outcome: { outcome: 'selected', optionId } });
+      }
+    }
     const response = record.cell.requestPermission(params);
     record.conversation.syncRecord(record);
     return response;
