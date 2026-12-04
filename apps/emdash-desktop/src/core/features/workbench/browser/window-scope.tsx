@@ -1,6 +1,7 @@
 import { toast } from '@emdash/ui/react/primitives';
 import { useLayoutEffect, type ReactNode } from 'react';
 import { captureDevPerfTrace } from '@core/features/dev-perf/api/browser/capture-trace';
+import { useProjectAgentsEnabled } from '@core/features/project-agent/api/browser/use-project-agents-enabled';
 import { projectViewDef } from '@core/features/projects/contributions/views';
 import { toggleAppTheme } from '@core/features/settings/api/browser/theme-toggle';
 import {
@@ -30,6 +31,7 @@ export function WindowScope({ children }: { readonly children: ReactNode }) {
   const taskParams = useViewParams(taskViewDef);
   const projectParams = useViewParams(projectViewDef);
   const { toggleLeftSidebar, toggleZenMode } = useWorkspaceLayoutContext();
+  const projectAgentsEnabled = useProjectAgentsEnabled();
 
   const currentProjectId =
     currentView === 'task'
@@ -125,6 +127,14 @@ export function WindowScope({ children }: { readonly children: ReactNode }) {
             ? toast.success('Trace captured', { description: outcome.path })
             : toast.error('Trace capture failed', { description: outcome.message })
         );
+      },
+    }),
+    'project-agent.create': () => ({
+      availability: () => (projectAgentsEnabled && currentProjectId ? enabled : hidden),
+      execute: () => {
+        if (projectAgentsEnabled && currentProjectId) {
+          void openModal('createProjectAgentModal', { projectId: currentProjectId });
+        }
       },
     }),
     // Zen is workspace-chrome data; the task sidebar hides while zen is

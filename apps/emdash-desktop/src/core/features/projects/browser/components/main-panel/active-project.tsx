@@ -1,6 +1,7 @@
 import { getPillTabId, PillTabs, type PillTab } from '@emdash/ui/react/patterns';
 import { GitPullRequest, ListTodo, PanelsTopLeft, Settings as SettingsIcon } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
+import { ProjectAgentCreateButton } from '@core/features/project-agent/contributions/browser/project-agent-surfaces';
 import {
   asAvailableProject,
   getProjectStore,
@@ -52,13 +53,16 @@ export const ActiveProject = observer(function ActiveProject() {
       : projectViewItems;
   return (
     <div className="flex min-h-0 w-full flex-col gap-6">
-      <PillTabs
-        items={items}
-        value={activeView}
-        onValueChange={(nextView) => view.setProjectView(nextView)}
-        ariaLabel="Project sections"
-        panelId={PROJECT_SECTION_PANEL_ID}
-      />
+      <div className="flex items-center justify-between gap-3">
+        <PillTabs
+          items={items}
+          value={activeView}
+          onValueChange={(nextView) => view.setProjectView(nextView)}
+          ariaLabel="Project sections"
+          panelId={PROJECT_SECTION_PANEL_ID}
+        />
+        <ProjectAgentCreateButton projectId={projectId} />
+      </div>
       <section
         role="tabpanel"
         id={PROJECT_SECTION_PANEL_ID}

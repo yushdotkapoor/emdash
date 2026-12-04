@@ -70,7 +70,7 @@ describe('SettingsStore contributions', () => {
   it('remembers the last conversation interface globally across restarts', async () => {
     rows.clear();
     const settings = new SettingsStore(db, appSettingsContributions);
-    expect(await settings.get('preferredConversationType')).toBe('pty');
+    expect(await settings.get('preferredConversationType')).toBe('acp');
     await settings.update('preferredConversationType', 'acp');
     const restarted = new SettingsStore(db, appSettingsContributions);
     expect(await restarted.get('preferredConversationType')).toBe('acp');
@@ -78,6 +78,25 @@ describe('SettingsStore contributions', () => {
     expect(
       await new SettingsStore(db, appSettingsContributions).get('preferredConversationType')
     ).toBe('pty');
+  });
+
+  // The store keeps only values that differ from the default, so it cannot tell "chose the
+  // terminal while it was the default" from "never set": both have no row and now read chat.
+  it('defaults to chat, honours a stored terminal choice, and cannot tell an old default-equal choice from unset', async () => {
+    rows.clear();
+    expect(
+      await new SettingsStore(db, appSettingsContributions).get('preferredConversationType')
+    ).toBe('acp');
+
+    const settings = new SettingsStore(db, appSettingsContributions);
+    await settings.update('preferredConversationType', 'pty');
+    expect(rows.has('preferredConversationType')).toBe(true);
+    expect(
+      await new SettingsStore(db, appSettingsContributions).get('preferredConversationType')
+    ).toBe('pty');
+
+    await settings.update('preferredConversationType', 'acp');
+    expect(rows.has('preferredConversationType')).toBe(false);
   });
 
   it('applies tray visibility immediately through Wire updates and resets', async () => {

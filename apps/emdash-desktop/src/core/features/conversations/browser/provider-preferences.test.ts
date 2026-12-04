@@ -4,6 +4,7 @@ import {
   providerComposerOptions,
   selectCachedProviderOptions,
 } from '../contributions/browser/provider-composer-options';
+import { preferredConversationTypeSettingsContribution } from '../contributions/settings';
 const model = {
   id: 'model',
   category: 'model',
@@ -96,5 +97,14 @@ describe('discovered composer configuration', () => {
     expect(props.selectedModel).toBe('a');
     expect(props.selectedEffort).toBe('high');
     expect(props.selectedPermissionMode).toBe('bypass');
+  });
+});
+
+describe('default conversation interface', () => {
+  it('is chat for a provider with no stored preference', () => {
+    expect(preferredConversationTypeSettingsContribution.defaults).toBe('acp');
+  });
+  it('still accepts the terminal as a stored choice', () => {
+    expect(preferredConversationTypeSettingsContribution.schema.parse('pty')).toBe('pty');
   });
 });
