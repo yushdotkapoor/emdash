@@ -26,6 +26,7 @@
     "boot:bench": "tsx scripts/boot-bench.ts",
     "db:generate": "tsx scripts/db-generate.ts",
     "db:generate:app": "drizzle-kit generate",
+    "db:generate:project-agent": "drizzle-kit generate --config drizzle.project-agent.config.ts && tsx scripts/bundle-project-agent-migrations.ts",
     "generate:pr-schema": "tsx scripts/generate-pr-schema.ts",
     "db:fixtures": "vitest run --project fixtures",
     "test:migrations": "pnpm exec nx run @emdash/emdash-desktop:test-migrations",

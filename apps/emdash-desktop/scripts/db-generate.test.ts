@@ -2,14 +2,26 @@ import { describe, expect, it } from 'vitest';
 import { DB_GENERATE_TARGETS, followUpMessage, resolveDbGenerateTarget } from './db-generate.ts';
 
 describe('resolveDbGenerateTarget', () => {
-  it('covers all five schemas', () => {
+  it('covers all six schemas', () => {
     expect(Object.keys(DB_GENERATE_TARGETS).sort()).toEqual([
       'app',
       'automations',
       'conversations',
       'file-search',
+      'project-agent',
       'workspace-registry',
     ]);
+  });
+
+  it('maps the Project Agent store to its own script and migrations, away from the app drizzle directory', () => {
+    const target = resolveDbGenerateTarget('project-agent');
+    expect(target).toMatchObject({
+      packageDir: 'apps/emdash-desktop',
+      runScript: 'db:generate:project-agent',
+      migrationsDir: 'apps/emdash-desktop/src/core/features/project-agent/node/store/migrations',
+    });
+    expect(followUpMessage('project-agent')).not.toContain('pnpm run db:fixtures ');
+    expect(followUpMessage('project-agent')).toContain('--project main-db');
   });
 
   it('maps the app schema to the app package and drizzle directory', () => {

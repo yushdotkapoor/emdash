@@ -1,6 +1,7 @@
 /**
- * Unified Drizzle migration dispatcher over the five schemas in the repo:
- * the app schema plus the four stores in packages/core. Takes the target
+ * Unified Drizzle migration dispatcher over the schemas in the repo: the app
+ * schema, the four stores in packages/core, and the Project Agent slice's own
+ * store (a standalone database beside the app database). Takes the target
  * schema name, runs the right db:generate script in the right package, and
  * prints the follow-up obligations so they cannot be missed.
  *
@@ -45,6 +46,11 @@ export const DB_GENERATE_TARGETS: Record<string, DbGenerateTarget> = {
     runScript: 'db:generate:workspace-registry',
     migrationsDir: 'packages/core/src/runtimes/workspace-registry/node/persistence/migrations',
   },
+  'project-agent': {
+    packageDir: 'apps/emdash-desktop',
+    runScript: 'db:generate:project-agent',
+    migrationsDir: 'apps/emdash-desktop/src/core/features/project-agent/node/store/migrations',
+  },
 };
 
 export function resolveDbGenerateTarget(schema: string): DbGenerateTarget | undefined {
@@ -63,6 +69,13 @@ export function followUpMessage(schema: string): string {
       '  1. pnpm run db:fixtures       (apps/emdash-desktop — regenerate fixture DBs)',
       '  2. pnpm run test:migrations   (apps/emdash-desktop — validate the migration)',
       '  3. Commit the drizzle/ SQL + meta, updated fixtures, and a migration test together.'
+    );
+  } else if (schema === 'project-agent') {
+    lines.push(
+      '  1. pnpm exec vitest run --project main-db src/core/features/project-agent/node',
+      '     (apps/emdash-desktop — validates the bundled migrations and repositories)',
+      '  2. Commit the generated migrations and migrations.generated.ts with the schema change.',
+      '  The app database (drizzle/) is not involved; do not run db:fixtures for this store.'
     );
   } else {
     lines.push(
