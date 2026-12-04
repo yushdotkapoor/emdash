@@ -21,6 +21,7 @@ import { ConversationAgentIcon } from '../conversation-agent-icon';
 import { AcpChatPanel } from './acp-chat-panel';
 import { getAcpChatResourceManager } from './acp-chat-resource-manager';
 import { AcpChatTabResource } from './acp-chat-tab-resource';
+import { ChatBannerHost } from './chat-banner-host';
 
 export interface AcpChatState {
   conversationId: string;
@@ -97,7 +98,11 @@ export const AcpChatTabBarItemDragPreview = observer(function AcpChatTabBarItemD
 });
 
 const AcpChatTabContent = observer(function AcpChatTabContent() {
-  return <AcpChatPanel />;
+  return (
+    <ChatBannerHost>
+      <AcpChatPanel />
+    </ChatBannerHost>
+  );
 });
 
 export const acpChatTabProvider: TabProvider<

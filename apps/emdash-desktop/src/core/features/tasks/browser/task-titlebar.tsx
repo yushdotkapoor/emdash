@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
 import { ConnectionStatusDot } from '@core/features/machines/contributions/browser/connection-status-dot';
+import { ProjectAgentTeamToggle } from '@core/features/project-agent/contributions/browser/project-agent-surfaces';
 import {
   asAvailableProject,
   getProjectStore,
@@ -423,6 +424,7 @@ const ActiveTaskTitlebar = observer(function ActiveTaskTitlebar({
                 <BoundShortcut command="task.sidebarConversations" variant="keycaps" />
               </Tooltip.Content>
             </Tooltip.Root>
+            <ProjectAgentTeamToggle projectId={projectId} taskId={taskId} />
           </ToggleGroup.Root>
         </div>
       }
