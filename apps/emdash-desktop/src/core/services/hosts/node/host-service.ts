@@ -37,6 +37,7 @@ export type CreateHostServiceOptions = {
   client?: { id: string; appVersion: string };
   logger?: {
     debug?(message: string, metadata?: Record<string, unknown>): void;
+    info?(message: string, metadata?: Record<string, unknown>): void;
     warn(message: string, metadata?: Record<string, unknown>): void;
   };
 };
@@ -126,13 +127,15 @@ export function createHostService(options: CreateHostServiceOptions): HostServic
       },
     },
     runtime: {
-      prepare: (signal) => {
+      prepare: (signal, { explicit }) => {
         scope.signal.throwIfAborted();
         const abort = () => {
           void provisioner.cancel();
         };
         signal.addEventListener('abort', abort, { once: true });
-        return waitWithSignal(provisioner.ensure(), signal).finally(() =>
+        // The supervisor prepares only when it holds no usable target: verify the daemon again.
+        provisioner.drop();
+        return waitWithSignal(provisioner.ensure({ explicit }), signal).finally(() =>
           signal.removeEventListener('abort', abort)
         );
       },
@@ -147,6 +150,7 @@ export function createHostService(options: CreateHostServiceOptions): HostServic
     client: options.client,
     log: (value, detail) =>
       options.logger?.debug?.('Host connection supervisor', { ...detail, ...value }),
+    logger: options.logger,
     onReady: (attachment) => {
       if (scope.disposed) return;
       const handshake = attachment.currentHandshake();
@@ -196,7 +200,7 @@ export function createHostService(options: CreateHostServiceOptions): HostServic
               : runtimeHostUnavailable(
                   options.host,
                   'runtime-unavailable',
-                  'Host runtime is not currently usable'
+                  'The remote machine is not ready. Open Settings → Machines and click Connect if it is disconnected.'
                 );
         } else await managed.supervisor.awaitUsable(request?.signal);
         return managed.supervisor.attachment;

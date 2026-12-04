@@ -51,6 +51,7 @@ import type { FilesStore } from '@core/features/editor/browser/task-editor/store
 import { FileIcon } from '@core/features/editor/contributions/browser/file-icon';
 import { fileTreeScope } from '@core/features/editor/contributions/scopes';
 import { getFilesClient } from '@core/features/files/api/browser/client';
+import { copyFailureDescription } from '@core/features/files/api/browser/too-large';
 import { useAppSettingsKey } from '@core/features/settings/api/browser/use-app-settings-key';
 import { gitCheckoutStoreToken } from '@core/features/source-control/contributions/browser/workspace-store-tokens';
 import { openFile as openWorkbenchFile } from '@core/features/workbench/api/browser/open-file';
@@ -526,6 +527,10 @@ export const EditorFileTree = observer(function EditorFileTree() {
         toast.error('Copy failed', { description: resultErrorMessage(result.error) });
         return;
       }
+      if (result.data.binary) {
+        toast.error('Copy failed', { description: 'Binary files cannot be copied as text.' });
+        return;
+      }
       if (result.data.truncated) {
         toast.error('Copy failed', { description: 'File is too large to copy.' });
         return;
@@ -533,9 +538,7 @@ export const EditorFileTree = observer(function EditorFileTree() {
       await copyTextToClipboard(result.data.content);
       toast('File copied');
     } catch (error) {
-      toast.error('Copy failed', {
-        description: error instanceof Error ? error.message : 'The file could not be copied.',
-      });
+      toast.error('Copy failed', { description: copyFailureDescription(error) });
     }
   };
 

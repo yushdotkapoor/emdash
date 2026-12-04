@@ -83,9 +83,14 @@ export class GitCheckoutRuntime {
   }
 
   getChangedFiles(input: CheckoutSelector & { target: NormalizedDiffTarget }) {
-    return this.read(input, async (checkout) => ({
-      files: await checkout.getChangedFiles(denormalizeDiffTarget(input.target)),
-    }));
+    return this.read(input, async (checkout) => {
+      const target = denormalizeDiffTarget(input.target);
+      const files = await checkout.getChangedFiles(target);
+      if (!('base' in target)) return { files };
+      // A merge-base range also reports the commit its diff starts from, so each file's diff
+      // can start there too rather than at the base tip.
+      return { files, mergeBase: await checkout.getMergeBase(target) };
+    });
   }
 
   getFile(input: GitFileContentKey) {
@@ -158,9 +163,8 @@ export class GitCheckoutRuntime {
   }
 
   private read<T>(selector: CheckoutSelector, read: (resource: CheckoutResource) => Promise<T>) {
-    return this.run(
-      selector,
-      async (resource): Promise<Result<T, never>> => ok(await read(resource))
+    return this.run(selector, async (resource): Promise<Result<T, never>> =>
+      ok(await read(resource))
     );
   }
 
