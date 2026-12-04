@@ -12,7 +12,7 @@ import {
   seedProjectAgentsSetting,
   seedProjectAgentWire,
   type ProjectAgentWireFake,
-} from './testing/fixtures';
+} from '../api/browser/testing/fixtures';
 
 const mocks = vi.hoisted(() => ({
   complete: vi.fn(),

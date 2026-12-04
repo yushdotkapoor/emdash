@@ -38,6 +38,8 @@ export function getSortInstant(task: TaskStore, kind: TaskSortKind): string | un
 function isVisibleRegularTask(task: TaskStore): boolean {
   return (
     task.data.type !== 'automation-run' &&
+    // Workers are listed under their Project Agent, never as rows of their own.
+    task.data.type !== 'agent-worker' &&
     (task.state === 'unregistered' || !('archivedAt' in task.data && task.data.archivedAt))
   );
 }

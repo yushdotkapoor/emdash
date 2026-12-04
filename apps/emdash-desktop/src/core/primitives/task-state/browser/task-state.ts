@@ -20,7 +20,7 @@ export type UnregisteredTaskData = {
   createdAt: string;
   statusChangedAt: string;
   isPinned: boolean;
-  type: 'task' | 'automation-run';
+  type: 'task' | 'automation-run' | 'project-agent' | 'agent-worker';
   automationRunId?: string;
 };
 

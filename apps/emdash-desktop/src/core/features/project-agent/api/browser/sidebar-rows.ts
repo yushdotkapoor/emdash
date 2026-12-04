@@ -1,0 +1,78 @@
+import type { TeamView } from '../contract';
+
+/** The sidebar rows this slice adds: a Project Agent and, under it, its workers. */
+export type AgentSidebarRow =
+  | { kind: 'project-agent'; projectId: string; taskId: string; agentId: string }
+  | {
+      kind: 'worker';
+      projectId: string;
+      taskId: string;
+      conversationId: string;
+      workerId: string;
+    };
+
+type TeamAgent = TeamView['agents'][number];
+
+function taskIdOf(row: { kind: string }): string | undefined {
+  if (row.kind !== 'task') return undefined;
+  const taskId = (row as { taskId?: unknown }).taskId;
+  return typeof taskId === 'string' ? taskId : undefined;
+}
+
+/**
+ * Nests workers under their Project Agent in a flat sidebar row list.
+ *
+ * A task row that is a Project Agent's task becomes a `project-agent` row followed, unless
+ * that agent is collapsed, by one `worker` row per worker in creation order. A task row for
+ * a task a worker owns is dropped: the worker is shown under its Project Agent or, when the
+ * agent's row is absent or collapsed, not at all. Every other row passes through in order.
+ * `team` may hold the agents of several projects.
+ */
+export function nestAgentRows<R extends { kind: string }>(
+  rows: R[],
+  team: Pick<TeamView, 'agents'> | undefined,
+  collapsed: ReadonlySet<string>
+): Array<R | AgentSidebarRow> {
+  if (!team || team.agents.length === 0) return rows;
+
+  const agentByTaskId = new Map<string, TeamAgent>();
+  const workerOwnedTaskIds = new Set<string>();
+  for (const agent of team.agents) {
+    agentByTaskId.set(agent.taskId, agent);
+    for (const worker of agent.workers) {
+      if (worker.ownsTask) workerOwnedTaskIds.add(worker.taskId);
+    }
+  }
+
+  const nested: Array<R | AgentSidebarRow> = [];
+  const placed = new Set<string>();
+  for (const row of rows) {
+    const taskId = taskIdOf(row);
+    if (taskId === undefined) {
+      nested.push(row);
+      continue;
+    }
+    const agent = agentByTaskId.get(taskId);
+    if (!agent) {
+      if (!workerOwnedTaskIds.has(taskId)) nested.push(row);
+      continue;
+    }
+    if (placed.has(agent.id)) continue;
+    placed.add(agent.id);
+    nested.push({ kind: 'project-agent', projectId: agent.projectId, taskId, agentId: agent.id });
+    if (collapsed.has(agent.id)) continue;
+    const workers = [...agent.workers].sort(
+      (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)
+    );
+    for (const worker of workers) {
+      nested.push({
+        kind: 'worker',
+        projectId: worker.projectId,
+        taskId: worker.taskId,
+        conversationId: worker.conversationId,
+        workerId: worker.id,
+      });
+    }
+  }
+  return nested;
+}

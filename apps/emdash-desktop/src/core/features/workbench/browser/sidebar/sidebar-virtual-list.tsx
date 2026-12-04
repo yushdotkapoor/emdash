@@ -36,11 +36,15 @@ import {
 } from '@core/primitives/navigation/browser/navigation-hooks';
 import { SidebarProjectItem } from './project-item';
 import { SidebarTaskItem } from './task-item';
+import { useAgentSidebarRows, type SidebarDisplayRow } from './use-agent-sidebar-rows';
+import { SidebarWorkerItem } from './worker-item';
 
 const ROW_HEIGHT = 32;
 
 export const SidebarVirtualList = observer(function SidebarVirtualList() {
-  const rows = getSidebarStore().sidebarRows;
+  // `taskRows` is the store's flat list; `rows` adds Project Agent rows and their workers.
+  const taskRows = getSidebarStore().sidebarRows;
+  const { rows, agents, workers } = useAgentSidebarRows(taskRows);
   const { currentView } = useWorkspaceSlots();
   const taskParams = useViewParams(taskViewDef) ?? {
     projectId: undefined,
@@ -61,7 +65,10 @@ export const SidebarVirtualList = observer(function SidebarVirtualList() {
     currentView === 'task' && taskParams.projectId
       ? getSidebarStore().expandedProjectIds.has(taskParams.projectId)
       : null;
-  const allDndIds = useMemo(() => rows.map(rowToDndId), [rows]);
+  const allDndIds = useMemo(
+    () => rows.filter((row) => row.kind !== 'worker').map(rowToDndId),
+    [rows]
+  );
 
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -100,7 +107,7 @@ export const SidebarVirtualList = observer(function SidebarVirtualList() {
     const activeIndex = rowsRef.current.findIndex((row) => {
       if (targetTaskId) {
         return (
-          row.kind === 'task' && row.taskId === targetTaskId && row.projectId === targetProjectId
+          row.kind !== 'project' && row.taskId === targetTaskId && row.projectId === targetProjectId
         );
       }
       return row.kind === 'project' && row.projectId === targetProjectId;
@@ -177,7 +184,7 @@ export const SidebarVirtualList = observer(function SidebarVirtualList() {
       getSidebarStore().setProjectOrder(arrayMove(ids, oldIdx, newIdx));
     } else if (oParsed.kind === 'task' && oParsed.projectId === aParsed.projectId) {
       const projectId = aParsed.projectId;
-      const taskIds = rows
+      const taskIds = taskRows
         .filter(
           (r): r is Extract<SidebarRow, { kind: 'task' }> =>
             r.kind === 'task' && r.projectId === projectId
@@ -225,9 +232,24 @@ export const SidebarVirtualList = observer(function SidebarVirtualList() {
                   </SortableRow>
                 );
               }
+              if (row.kind === 'worker') {
+                const worker = workers.get(row.workerId);
+                // Outside the sortable list: a worker is neither draggable nor a drop target.
+                return (
+                  <div key={dndId} style={vStyle} data-sidebar-sortable="false">
+                    {worker ? <SidebarWorkerItem worker={worker} /> : null}
+                  </div>
+                );
+              }
               return (
                 <SortableRow key={`${row.projectId}:${row.taskId}`} dndId={dndId} style={vStyle}>
-                  <SidebarTaskItem projectId={row.projectId} taskId={row.taskId} />
+                  <SidebarTaskItem
+                    projectId={row.projectId}
+                    taskId={row.taskId}
+                    projectAgent={
+                      row.kind === 'project-agent' ? agents.get(row.agentId) : undefined
+                    }
+                  />
                 </SortableRow>
               );
             })}
@@ -249,8 +271,10 @@ type SidebarDndId =
   | { kind: 'project'; projectId: string }
   | { kind: 'task'; projectId: string; taskId: string };
 
-function rowToDndId(row: SidebarRow): string {
+function rowToDndId(row: SidebarDisplayRow): string {
   if (row.kind === 'project') return toProjectDndId(row.projectId);
+  // Not a drag id: `parseDndId` rejects it, so a worker row never matches a drop.
+  if (row.kind === 'worker') return `worker::${row.workerId}`;
   return toTaskDndId(row.projectId, row.taskId);
 }
 
@@ -376,7 +400,7 @@ function SortableRow({ dndId, style, children }: SortableRowProps) {
   };
 
   return (
-    <div ref={setNodeRef} style={combinedStyle} {...listeners}>
+    <div ref={setNodeRef} style={combinedStyle} data-sidebar-sortable="true" {...listeners}>
       {children}
     </div>
   );

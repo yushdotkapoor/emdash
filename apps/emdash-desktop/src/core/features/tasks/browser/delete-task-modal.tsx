@@ -14,6 +14,8 @@ import { defineModal } from '@core/primitives/modals/react';
 export type DeleteTaskModalArgs = {
   projectId: string;
   tasks: Array<{ taskId: string; taskName: string }>;
+  /** An extra sentence about what else the deletion removes. */
+  note?: string;
 };
 
 export type DeleteTaskModalResult = {
@@ -25,6 +27,7 @@ export type DeleteTaskModalResult = {
 export const DeleteTaskModal = observer(function DeleteTaskModal({
   projectId,
   tasks,
+  note,
 }: DeleteTaskModalArgs) {
   const { complete, dismiss } = useModalController('deleteTaskModal');
   const { deleteBranchByDefault } = useTaskSettings();
@@ -125,6 +128,7 @@ export const DeleteTaskModal = observer(function DeleteTaskModal({
       </Dialog.Header>
       <Dialog.Body className="flex flex-col gap-4 pt-0">
         <p className="text-sm text-foreground-muted">{description}</p>
+        {note ? <p className="text-sm text-foreground-muted">{note}</p> : null}
 
         {(showWorktreeCheckbox || showBranchCheckbox) && (
           <div className="flex flex-col gap-3">
