@@ -131,6 +131,10 @@ async function main(): Promise<void> {
       pointer,
     },
     pointerReleaseExists: tags.includes(FORK_POINTER_TAG),
+    commit: await run('git', ['rev-parse', 'HEAD'], { capture: true }).then(
+      (output) => output.trim() || undefined,
+      () => undefined
+    ),
   });
   const urls = forkReleaseUrls(
     version,

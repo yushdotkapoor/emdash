@@ -108,8 +108,10 @@ export function forkPublishCommands(options: {
   version: string;
   files: { versioned: readonly string[]; pointer: string };
   pointerReleaseExists: boolean;
+  /** The commit the archive was built from. The release tag itself marks the default branch. */
+  commit?: string;
 }): string[][] {
-  const { version, files, pointerReleaseExists } = options;
+  const { version, files, pointerReleaseExists, commit } = options;
   if (!isForkVersion(version)) throw new Error(`Version '${version}' is not a fork build`);
   const repository = ['--repo', FORK_REPOSITORY];
   const commands: string[][] = [
@@ -122,7 +124,9 @@ export function forkPublishCommands(options: {
       '--title',
       `Workspace server ${version}`,
       '--notes',
-      `Fork build of the Emdash workspace server. Installed by the desktop app from ${FORK_BASE_URL}.`,
+      `Fork build of the Emdash workspace server${
+        commit === undefined ? '' : ` from commit ${commit}`
+      }. Installed by the desktop app from ${FORK_BASE_URL}.`,
       // The repository's "latest" release is left alone; nothing reads it for the daemon.
       '--latest=false',
       ...files.versioned,

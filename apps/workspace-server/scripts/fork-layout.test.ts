@@ -224,6 +224,16 @@ describe('forkPublishCommands', () => {
     }
   });
 
+  it('records the built commit in the release notes when it is known', () => {
+    const [create] = forkPublishCommands({
+      version,
+      files,
+      pointerReleaseExists: true,
+      commit: 'abc1234',
+    });
+    expect(create?.[create.indexOf('--notes') + 1]).toContain('from commit abc1234');
+  });
+
   it('never replaces a published version and keeps the pointer out of "latest"', () => {
     const commands = forkPublishCommands({ version, files, pointerReleaseExists: false });
     expect(commands[0]).not.toContain('--clobber');
