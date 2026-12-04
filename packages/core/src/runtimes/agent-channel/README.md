@@ -8,6 +8,32 @@ This file also keeps the findings of the adapter permission spike that decided h
 runtime recognises a tool call aimed at a server the desktop injected
 (`packages/core/src/runtimes/acp/node/runtime/trusted-servers.ts`).
 
+## Behaviour notes
+
+- The tool server binds `127.0.0.1` only, serves `POST /mcp`, and answers 401 with no body to
+  any request without a valid `Authorization: Bearer <token>`. Tokens are 32 random bytes;
+  the state file holds SHA-256 hashes only.
+- `registerSession` is idempotent while the channel process lives (same URL, same token).
+  After a channel restart the plaintext token is gone, so a re-registration issues a new
+  token; the hash of the old one stays valid until `unregisterSession`, because a running
+  session still holds it.
+- On restart the channel rebinds its stored port. If it cannot, it takes a new port and marks
+  every stored registration `channel-lost`. The mark is sticky: it is cleared only by
+  `unregisterSession` followed by a new `registerSession`, so a client that attaches later
+  cannot miss it.
+- `acknowledge` tools (`report_findings`, `send_message`) are written to the state file
+  (temporary file, fsync, rename) before the agent is answered `{ accepted: true, callId }`.
+  They stay in `pendingCalls` until `respond`, across restarts, and even after their
+  conversation is unregistered. At most 1000 are held per conversation (`queue-full` beyond).
+- `wait` tools are held in memory and answered by `respond`. After `WAIT_TIMEOUT_MS`, on
+  `unregisterSession`, or when the channel shuts down, the agent gets the tool error
+  `coordinator-offline: ...`. A restart drops them.
+- Tool errors reach the agent as an MCP error result whose text is `<code>: <message>`
+  (`invalid-input`, `unknown-tool`, `queue-full`, `coordinator-offline`, `internal-error`, or
+  the `code` given to `respond`).
+- Responses carry `Connection: close`, so a provider CLI never reuses a pooled connection to
+  a channel process that has since restarted on the same port.
+
 ## Adapter permission spike (2026-12-04)
 
 ### Method
