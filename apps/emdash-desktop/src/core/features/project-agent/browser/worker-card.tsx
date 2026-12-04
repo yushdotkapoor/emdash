@@ -29,14 +29,14 @@ const OUTCOME_LABELS: Record<FindingOutcome, string> = {
  * One worker in the Team panel. Everything a model wrote (title, tier reason, findings,
  * rule text) renders as plain text.
  */
-export function WorkerCard({ worker }: { worker: Worker }) {
+export function WorkerCard({ worker }: { worker: Worker & { findingCount?: number } }) {
   const openConfirm = useOpenModal('confirmActionModal');
   const [stopError, setStopError] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
-  // Findings arrive as the worker reports; its status changes when it does.
+  // Findings arrive as the worker reports: its finding count changes, and usually its status.
   const { data: findings = [] } = useQuery(
     {
-      queryKey: ['project-agent', 'findings', worker.id, worker.status],
+      queryKey: ['project-agent', 'findings', worker.id, worker.status, worker.findingCount ?? 0],
       queryFn: async () => (await getProjectAgentClient()).listFindings({ workerId: worker.id }),
     },
     queryClient

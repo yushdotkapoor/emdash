@@ -1,0 +1,152 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * Sync check for the fork. The Project Agent feature lives in its own folders and reaches the
+ * rest of the app through a few lines added to upstream files. An upstream merge can drop one of
+ * those lines without a conflict; each assertion here names one hook so the loss is caught by
+ * `pnpm run test:project-agent`. The hooks are listed in agents/integrations/project-agent/README.md.
+ */
+const repoRoot = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../../../../..');
+const read = (path: string) => readFileSync(resolve(repoRoot, path), 'utf8');
+const desktop = 'apps/emdash-desktop/src';
+const core = 'packages/core/src';
+const server = 'apps/workspace-server/src';
+
+const hooks: Array<[what: string, file: string, needle: string | RegExp]> = [
+  [
+    'the wire contract is mounted',
+    `${desktop}/core/manifests/shared/domain-contracts.ts`,
+    '[projectAgentDomain]: projectAgentContract',
+  ],
+  [
+    'the wire controller is registered',
+    `${desktop}/core/manifests/node/controllers.ts`,
+    'createProjectAgentWireController(',
+  ],
+  [
+    'the app setting is contributed',
+    `${desktop}/core/manifests/shared/settings-contributions.ts`,
+    'projectAgents: projectAgentsSettingsContribution',
+  ],
+  [
+    'the modals are contributed',
+    `${desktop}/core/manifests/browser/browser-contributions.ts`,
+    'projectAgentBrowserContributions.modalDefs',
+  ],
+  [
+    'the service is booted',
+    `${desktop}/main/bootstrap/boot/phases/services.ts`,
+    'bootProjectAgentService(',
+  ],
+  [
+    'the orchestrator is booted',
+    `${desktop}/main/bootstrap/boot/phases/services.ts`,
+    'bootProjectAgentOrchestrator(',
+  ],
+  [
+    'the orchestrator follows host attach and detach',
+    `${desktop}/main/bootstrap/boot/phases/gateway.ts`,
+    'services.projectAgentOrchestrator.attachHost(host)',
+  ],
+  [
+    'the service reaches the controllers',
+    `${desktop}/main/bootstrap/boot/wiring.ts`,
+    'projectAgent: services.projectAgent',
+  ],
+  [
+    'the stored install URL upgrade runs at boot',
+    `${desktop}/main/bootstrap/boot/phases/infrastructure.ts`,
+    'upgradeStoredInstallBaseUrl(',
+  ],
+  [
+    'the desktop runs the agent channel worker',
+    `${desktop}/main/gateway/desktop-workers.ts`,
+    'agentChannelWorkerSpec',
+  ],
+  [
+    'the workspace server runs the agent channel worker',
+    `${server}/gateway/workspace-workers.ts`,
+    'agentChannelWorkerSpec',
+  ],
+  [
+    'the workspace server bundles the agent channel worker',
+    `${server}/gateway/worker-manifest.ts`,
+    '[agentChannelWorker.id]',
+  ],
+  [
+    'the host runtimes expose the agent channel',
+    `${core}/services/runtime-broker/api/contract.ts`,
+    'agentChannel: agentChannelContract',
+  ],
+  [
+    'a session start accepts injected tool servers',
+    `${core}/runtimes/acp/api/schemas.ts`,
+    'mcpServers: z.array(injectedMcpServerSchema).optional()',
+  ],
+  [
+    'injected tool servers are merged into the session',
+    `${core}/runtimes/acp/node/runtime/session-materializer.ts`,
+    'mergeInjectedMcpServers(',
+  ],
+  [
+    'trusted tool calls are auto-allowed',
+    `${core}/runtimes/acp/node/runtime/session-manager.ts`,
+    'isTrustedInjectedToolCall(params.toolCall, trusted)',
+  ],
+  [
+    'chat sessions consult the injected server providers',
+    `${desktop}/core/features/conversations/node/wire-controller.ts`,
+    'sessionMcpServerProviders.resolve(',
+  ],
+  [
+    'headless sessions build their input on the same path',
+    `${desktop}/core/features/conversations/node/wire-controller.ts`,
+    'export async function resolveHeadlessAcpStartInput(',
+  ],
+  [
+    'tasks can be intercepted on archive and delete',
+    `${desktop}/core/features/tasks/api/node/task-service.ts`,
+    'setTaskLifecycleInterceptor(',
+  ],
+  [
+    'the task type union has both agent types',
+    `${desktop}/core/primitives/tasks/api/tasks.ts`,
+    /'project-agent'[\s\S]{0,40}'agent-worker'/,
+  ],
+  [
+    'worker tasks are not sidebar rows',
+    `${desktop}/core/features/workbench/browser/sidebar/sidebar-store.ts`,
+    "task.data.type !== 'agent-worker'",
+  ],
+  [
+    'chat is the default transport',
+    `${desktop}/core/features/conversations/contributions/settings.ts`,
+    "defaults: 'acp' as const",
+  ],
+  [
+    'the daemon is downloaded from the fork',
+    `${desktop}/core/services/hosts/node/settings.ts`,
+    '?? FORK_BASE_URL',
+  ],
+];
+
+describe('project agent seams', () => {
+  it.each(hooks)('%s', (_what, file, needle) => {
+    const source = read(file);
+    if (typeof needle === 'string') expect(source).toContain(needle);
+    else expect(source).toMatch(needle);
+  });
+
+  it('adds nothing to the app database migrations', () => {
+    const dir = resolve(repoRoot, 'apps/emdash-desktop/drizzle');
+    const offenders = readdirSync(dir)
+      .filter((name) => name.endsWith('.sql'))
+      .filter((name) =>
+        /project_agent|agent_worker/.test(readFileSync(resolve(dir, name), 'utf8'))
+      );
+    expect(offenders).toEqual([]);
+  });
+});

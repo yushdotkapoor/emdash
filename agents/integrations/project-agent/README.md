@@ -189,6 +189,44 @@ Every published archive stays in the branch history.
 To try another location without a rebuild, start the app with
 `EMDASH_WORKSPACE_SERVER_ARTIFACTS_URL=<base url>`.
 
+## Code hooks in upstream files
+
+The feature's own code is in new folders: `packages/core/src/runtimes/agent-channel/`,
+`apps/emdash-desktop/src/core/primitives/project-agent/`,
+`apps/emdash-desktop/src/core/features/project-agent/`, and the fork scripts under
+`apps/workspace-server/scripts/`. It reaches the rest of the app through the lines below. When an
+upstream merge conflicts in one of these files, keep the fork's lines.
+`apps/emdash-desktop/src/core/features/project-agent/node/seams.test.ts` fails if a hook is lost.
+
+Paths under "Desktop" are relative to `apps/emdash-desktop/src/`.
+
+| File | What the fork adds |
+| --- | --- |
+| **Core** `packages/core/src/runtimes/acp/api/schemas.ts` | `mcpServers` on the session start input |
+| `packages/core/src/runtimes/acp/node/runtime/mcp-servers.ts` | `mergeInjectedMcpServers` |
+| `packages/core/src/runtimes/acp/node/runtime/session-materializer.ts` | merges injected servers, records trusted names |
+| `packages/core/src/runtimes/acp/node/runtime/session-manager.ts` | auto-allows calls to trusted injected servers |
+| `packages/core/src/runtimes/acp/node/runtime/conversation-handle.ts`, `conversation-types.ts` | carry the injected list and trusted names |
+| `packages/core/src/services/runtime-broker/api/contract.ts` | mounts `agentChannel` on the host runtimes |
+| `packages/core/package.json`, `tsdown.config.ts` | exports and the MCP SDK dependency |
+| **Workspace server** `src/gateway/workspace-workers.ts`, `worker-manifest.ts`, `src/api/controller.ts`, `src/runtime/paths.ts`, `scripts/package.ts` | run and bundle the optional `agent-channel` worker |
+| **Desktop** `main/gateway/desktop-workers.ts`, `runtime-broker.ts`, `core/manifests/node/workers.ts` | run the `agent-channel` worker locally |
+| `main/bootstrap/boot/phases/services.ts`, `gateway.ts`, `infrastructure.ts`, `boot/wiring.ts` | boot the service and orchestrator, follow host attach and detach, run the install URL upgrade |
+| `core/manifests/` (`controllers`, `domain-contracts`, `settings-contributions`, `browser-contributions`, `scope-catalog`, `command-catalog`, `command-palette-catalog`, `memento-catalog`) | register the slice's contributions |
+| `core/features/conversations/node/wire-controller.ts` | consults `sessionMcpServerProviders`; exports `resolveHeadlessAcpStartInput` |
+| `core/features/conversations/contributions/settings.ts` | chat (`acp`) is the default transport |
+| `core/features/conversations/browser/acp/acp-chat-tab-provider.tsx` | hosts chat banners |
+| `core/features/tasks/api/node/task-service.ts`, `node/operations/createTask.ts`, `api/node/utils/utils.ts` | optional task `type`; the archive and delete interceptor |
+| `core/primitives/tasks/api/tasks.ts`, `core/primitives/task-state/browser/task-state.ts` | task types `project-agent` and `agent-worker` |
+| `core/features/tasks/` browser files (`types.ts`, `mementos.ts`, `delete-task-modal.tsx`, `task-titlebar.tsx`, `view/task-sidebar.tsx`) | the Team tab and the removal note |
+| `core/features/workbench/browser/sidebar/` (`sidebar-store.ts`, `sidebar-virtual-list.tsx`, `task-item.tsx`), `window-scope.tsx` | nested worker rows |
+| `core/features/projects/browser/components/` (`active-project.tsx`, `task-list.tsx`, `settings-panel.tsx`) | the create button and the project settings section |
+| `core/services/hosts/node/settings.ts` | default download location is the fork |
+| `scripts/db-generate.ts`, `package.json` | migrations for the slice's own database |
+
+`settings-panel.tsx` is the one most likely to conflict: the form is wrapped in a fragment, so
+its body is re-indented.
+
 ## After an upstream merge
 
 1. Merge `generalaction/emdash` `main`. Conflicts in the hook files listed on this page are

@@ -343,6 +343,9 @@ pnpm run test
 - MCP server config handling lives in `src/core/features/mcp/node/` (wire controller and
   registration utils), canonical types in `src/core/primitives/mcp/api/`, and UI in
   `src/core/features/mcp/browser/`.
+- Project Agents (fork feature) live in `src/core/features/project-agent/` and
+  `packages/core/src/runtimes/agent-channel/`; the hooks into upstream files and the sync check are
+  listed in [agents/integrations/project-agent](agents/integrations/project-agent/README.md).
 - Skills types and validation live in Core primitives; skills UI and service code live in
   `src/core/features/skills/browser/` and `src/core/features/skills/node/`.
 - Team-owned runtime settings live in each workspace's `.emdash.json`:

@@ -408,7 +408,11 @@ export class SessionMaterializer {
   }
 
   private async resolveSessionMcpServers(input: AcpStartInput, connection: AcpConnectionEntry) {
-    const providerServers = await this.readProviderMcpServers(input.providerId, input.env, connection);
+    const providerServers = await this.readProviderMcpServers(
+      input.providerId,
+      input.env,
+      connection
+    );
     const merged = mergeInjectedMcpServers(
       providerServers,
       input.mcpServers ?? [],

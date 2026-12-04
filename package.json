@@ -6,6 +6,7 @@
     "dev": "nx run-many -t dev --all --parallel=10",
     "build": "nx run-many -t build --all",
     "test": "node tooling/scripts/test.mjs",
+    "test:project-agent": "pnpm --dir packages/core exec vitest run src/runtimes/agent-channel src/runtimes/acp && pnpm --dir apps/emdash-desktop exec vitest run --project node --project main-db src/core/features/project-agent src/core/primitives/project-agent",
     "lint": "nx run-many -t lint --all && node tooling/oxlint/scripts/check-allowlists.mjs",
     "format": "nx run-many -t format --all",
     "format:check": "nx run-many -t format:check --all",

@@ -15,12 +15,10 @@ const TOKENS: Record<string, ToolServerSession> = {
 };
 
 async function startServer(
-  handleCall = vi.fn(
-    async (): Promise<ToolCallResult> => ({
-      ok: true,
-      value: { accepted: true, callId: 'c1' },
-    })
-  )
+  handleCall = vi.fn(async (): Promise<ToolCallResult> => ({
+    ok: true,
+    value: { accepted: true, callId: 'c1' },
+  }))
 ) {
   const server = new ToolServer({
     authenticate: (token) => TOKENS[token] ?? null,
@@ -206,13 +204,11 @@ describe('ToolServer', () => {
 
   it('turns a handler failure into a typed tool error', async () => {
     const h = await startServer(
-      vi.fn(
-        async (): Promise<ToolCallResult> => ({
-          ok: false,
-          code: 'queue-full',
-          message: 'too many undelivered calls',
-        })
-      )
+      vi.fn(async (): Promise<ToolCallResult> => ({
+        ok: false,
+        code: 'queue-full',
+        message: 'too many undelivered calls',
+      }))
     );
     const worker = await h.connect('worker');
     await expect(worker.call('report_findings', validReport)).resolves.toEqual({
