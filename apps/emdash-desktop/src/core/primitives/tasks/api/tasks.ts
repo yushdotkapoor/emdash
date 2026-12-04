@@ -70,7 +70,7 @@ export type Task = {
   conversations: Record<string, number>;
   workspaceGit?: { linesAdded: number; linesDeleted: number };
   workspaceId?: string;
-  type: 'task' | 'automation-run';
+  type: 'task' | 'automation-run' | 'project-agent' | 'agent-worker';
   automationRunId?: string;
   automationRunMeta?: AutomationRunMeta;
 };

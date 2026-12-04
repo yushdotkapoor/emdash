@@ -67,6 +67,7 @@ import { previewServerService } from '@core/features/preview-servers/api/node/pr
 import { PreviewServerAccessService } from '@core/features/preview-servers/node/preview-server-access-service';
 import { bootProjectAgentService } from '@core/features/project-agent/api/node/create-project-agent-service';
 import type { ProjectAgentService } from '@core/features/project-agent/api/node/project-agent-service';
+import type { ProjectAgentOrchestrator } from '@core/features/project-agent/node/orchestrator/orchestrator';
 import type { ProjectAttachmentManager } from '@core/features/projects/api/node/project-attachment-manager';
 import { projectEvents } from '@core/features/projects/api/node/project-events';
 import {
@@ -177,6 +178,7 @@ import { telemetryService } from '@main/lib/telemetry';
 import { appScope } from '../../core/app-scope';
 import { step } from '../../core/phase';
 import { setCoreServiceInstances } from '../../core/service-instances';
+import { bootProjectAgentOrchestrator } from '../project-agent-orchestrator';
 import { wireAccountTelemetry } from '../wiring';
 import type { DatabaseBundle } from './database';
 import type { InfrastructureBundle } from './infrastructure';
@@ -198,6 +200,7 @@ export type ServicesBundle = {
   readonly previewServerAccess: PreviewServerAccessService;
   readonly promptLibrary: ReturnType<typeof createPromptLibraryService>;
   readonly projectAgent: ProjectAgentService;
+  readonly projectAgentOrchestrator: ProjectAgentOrchestrator;
   readonly projectDeletion: ProjectDeletionDependencies;
   readonly projects: ProjectAttachmentManager;
   readonly projectSettings: ProjectSettingsService;
@@ -460,6 +463,22 @@ export async function bootServices(
       evictFileSearchRoot: fileSearchRuntime.evictRoot,
     },
   });
+  const projectAgentOrchestrator = bootProjectAgentOrchestrator({
+    service: projectAgentService,
+    appDb: db,
+    appSettings: appSettingsService,
+    taskService,
+    taskSessions: taskSessionManager,
+    projects: projectManager,
+    runtimes,
+    workspaceIdentity,
+    sessionLaunchContexts,
+    providerSettings: providerOverrideSettings,
+    telemetry: telemetryService,
+    hostIsReachable,
+    logger: log,
+  });
+  appScope.add(() => projectAgentOrchestrator.dispose());
   const searchService = createSearchService({
     db,
     sqlite,
@@ -955,6 +974,7 @@ export async function bootServices(
     previewServerAccess,
     promptLibrary: promptLibraryService,
     projectAgent: projectAgentService,
+    projectAgentOrchestrator,
     projectDeletion,
     projects: projectManager,
     projectSettings: projectSettingsService,

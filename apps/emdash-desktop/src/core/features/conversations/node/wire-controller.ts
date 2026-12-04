@@ -156,7 +156,10 @@ export function createConversationsWireController(
             upload: (file) =>
               client.conversations.attachments.upload({ conversationId }, file, callOptions(meta)),
             remove: (attachmentId) =>
-              client.conversations.attachments.delete({ conversationId, attachmentId }),
+              client.conversations.attachments.delete({
+                conversationId,
+                attachmentId,
+              }),
             signal: meta.signal,
             logger: options.logger,
           })
@@ -282,7 +285,10 @@ export function createConversationsWireController(
                         host: formatHostRef(runtimeTarget.host),
                         providerId: runtimeTarget.providerId,
                       },
-                      { transport: 'acp', options: { [input.configId]: input.value } }
+                      {
+                        transport: 'acp',
+                        options: { [input.configId]: input.value },
+                      }
                     );
                   } catch (error) {
                     return ok({
@@ -438,6 +444,28 @@ async function acpStartInput(
     { logger }
   );
   return mcpServers.length > 0 ? { ...input, mcpServers } : input;
+}
+
+/**
+ * The ACP start input of a conversation for a session that main attaches or starts itself,
+ * with no renderer call. It is built by the same two steps `acp.attach` and `acp.startSession`
+ * use, so provider env, task env and injected tool servers are the same either way.
+ */
+export async function resolveHeadlessAcpStartInput(
+  conversationId: string,
+  options: Pick<
+    CreateConversationsWireControllerOptions,
+    'db' | 'getProviderEnv' | 'logger' | 'sessionLaunchContexts' | 'workspaceIdentity'
+  >
+): Promise<ConversationsAcpStartInput> {
+  const target = await resolveConversationRuntimeTarget(
+    conversationId,
+    options.workspaceIdentity,
+    options.db,
+    options.getProviderEnv,
+    options.sessionLaunchContexts
+  );
+  return acpStartInput(target, options.logger);
 }
 
 async function resolveConversationRuntimeTarget(

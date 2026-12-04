@@ -31,6 +31,18 @@ export function getAgentByTask(db: ProjectAgentDb, taskId: string): ProjectAgent
   return row ? toAgent(row) : null;
 }
 
+export function getAgentByConversation(
+  db: ProjectAgentDb,
+  conversationId: string
+): ProjectAgent | null {
+  const row = db
+    .select()
+    .from(projectAgents)
+    .where(eq(projectAgents.conversationId, conversationId))
+    .get();
+  return row ? toAgent(row) : null;
+}
+
 /** Project Agents in creation order; of one project, or of every project. */
 export function listAgents(db: ProjectAgentDb, projectId?: string): ProjectAgent[] {
   const query = db.select().from(projectAgents);

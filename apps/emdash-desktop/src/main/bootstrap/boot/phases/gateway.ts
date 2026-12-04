@@ -73,6 +73,13 @@ export function installGateway(
       detach: (host) => tuiAgentStatusBridge.detachHost(host),
     })
   );
+  appScope.add(
+    services.hostAttachments.register({
+      label: 'project-agent',
+      attach: (host) => services.projectAgentOrchestrator.attachHost(host),
+      detach: (host) => services.projectAgentOrchestrator.detachHost(host),
+    })
+  );
 
   runInBackground('account-session', async () => {
     const result = await services.account.initialize();

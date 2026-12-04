@@ -45,6 +45,7 @@ import type {
   CreateTaskError,
   CreateTaskParams,
   CreateTaskSuccess,
+  Task,
   TaskLifecycleStatus,
 } from '@core/primitives/tasks/api';
 import { compileWorktreeGitPlan, type WorktreeGitPlan } from '@core/primitives/workspaces/api';
@@ -342,7 +343,8 @@ export function commitCreateTask(
   prepared: PreparedCreateTask,
   tx: DrizzleTx,
   registry: WorkspaceRegistry,
-  conversationRegistry: ConversationRegistry
+  conversationRegistry: ConversationRegistry,
+  type: Task['type'] = 'task'
 ): { taskRow: TaskRow; convRow: ConversationRow | undefined } {
   const { params, initialStatus, workspaceId, newWorkspaceValues, convInsert } = prepared;
 
@@ -355,7 +357,7 @@ export function commitCreateTask(
       status: initialStatus,
       workspaceId,
       linkedIssue: params.taskConfig.linkedIssue ?? null,
-      type: 'task',
+      type,
       updatedAt: sql`CURRENT_TIMESTAMP`,
       statusChangedAt: sql`CURRENT_TIMESTAMP`,
       lastInteractedAt: sql`CURRENT_TIMESTAMP`,
@@ -418,7 +420,8 @@ export async function createTask(
   placement: Pick<WorkspacePlacementResolver, 'resolveWorktreeRoot'>,
   runtimes: ConversationsRuntimeBroker,
   creations: WorkspaceCreations,
-  params: CreateTaskParams
+  params: CreateTaskParams,
+  type: Task['type'] = 'task'
 ): Promise<Result<CreateTaskSuccess, CreateTaskError>> {
   const prepared = await prepareCreateTask(db, projects, placement, params);
   if (!prepared.success) return prepared;
@@ -441,7 +444,13 @@ export async function createTask(
   const conversationRegistry = createConversationRegistry(db);
   try {
     db.transaction((tx) => {
-      ({ taskRow, convRow } = commitCreateTask(prepared.data, tx, registry, conversationRegistry));
+      ({ taskRow, convRow } = commitCreateTask(
+        prepared.data,
+        tx,
+        registry,
+        conversationRegistry,
+        type
+      ));
     });
   } catch (error) {
     if (hostInput) {
