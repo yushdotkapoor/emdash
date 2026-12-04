@@ -2,6 +2,7 @@ import { formatHostRef, isLocalHostRef, type HostRef } from '@emdash/core/primit
 import { err, ok, type Result } from '@emdash/shared';
 import { createScope, KeyedMutex, type Scope } from '@emdash/shared/concurrency';
 import { sessionMcpServerProviders } from '@core/features/conversations/api/node/session-mcp-servers';
+import type { TaskLifecycleInterceptor } from '@core/features/tasks/api/node/task-lifecycle-interceptor';
 import {
   projectAgentError,
   type ProjectAgentError,
@@ -19,6 +20,7 @@ import {
   listAgents,
 } from '../repo/agents-repo';
 import { getWorker, getWorkerByConversation } from '../repo/workers-repo';
+import { createCascade, type Cascade } from './cascade';
 import { ChannelLink } from './channel-link';
 import { probeChannelSupport } from './channel-support';
 import { createMessageRouter, type MessageRouter } from './message-router';
@@ -34,6 +36,12 @@ import {
   type ToolHandlers,
 } from './ports';
 import { createProcessedCallStore } from './processed-call-store';
+import {
+  registerIdentities,
+  resumeTeams,
+  settleInterruptedWorkers,
+  type ReconcileContext,
+} from './reconcile';
 import { createSessionObserver, type SessionObserver } from './session-observer';
 import { createSpawner } from './spawner';
 import { createTeamTools } from './team-tools';
@@ -74,7 +82,13 @@ export class ProjectAgentOrchestrator {
   private readonly spawner: ReturnType<typeof createSpawner>;
   private readonly router: MessageRouter;
   private readonly control: WorkerControl;
+  private readonly cascade: Cascade;
+  /** Notices kept for a Project Agent until its chat is opened (nothing resumes on boot). */
+  private readonly heldNotices = new Map<string, string[]>();
+  /** True once the local host was reconciled in this process. */
+  private localReconciled = false;
   private unregisterProvider: (() => void) | null = null;
+  private readonly disposers: Array<() => void> = [];
   private disposed = false;
 
   constructor(private readonly deps: OrchestratorDeps) {
@@ -88,6 +102,7 @@ export class ProjectAgentOrchestrator {
     });
     this.router = createMessageRouter(this.runtime, this.observer);
     this.control = createWorkerControl(this.runtime, this.observer);
+    this.cascade = createCascade(this.runtime, this.observer, this.control);
     this.handlers = createToolHandlers(
       createTeamTools({
         runtime: this.runtime,
@@ -111,6 +126,7 @@ export class ProjectAgentOrchestrator {
       if (!identity) return [];
       const attachment = await this.ensureAttached(context.host);
       if (!attachment) return [];
+      if (!identity.worker) this.releaseHeldNotices(identity.projectAgent);
       const server = await attachment.link.ensureRegistered(
         context.conversationId,
         identity.worker ? 'worker' : 'manager',
@@ -126,10 +142,16 @@ export class ProjectAgentOrchestrator {
     this.deps.service.setOrchestrator(null);
     this.unregisterProvider?.();
     this.unregisterProvider = null;
+    for (const disposer of this.disposers.splice(0)) disposer();
     this.observer.dispose();
     const attachments = [...this.attachments.values()];
     this.attachments.clear();
     await Promise.all(attachments.map((attachment) => attachment.scope.dispose()));
+  }
+
+  /** Registers something to undo when the orchestrator is disposed. */
+  onDispose(disposer: () => void): void {
+    this.disposers.push(disposer);
   }
 
   /** Resolves once every tool call and session state seen so far was handled. */
@@ -240,14 +262,59 @@ export class ProjectAgentOrchestrator {
 
   /** Starts everything that lives as long as a host attachment. */
   private async bringUp(attachment: HostAttachment): Promise<void> {
+    const appStart = isLocalHostRef(attachment.host) && !this.localReconciled;
+    const context: ReconcileContext = {
+      runtime: this.runtime,
+      observer: this.observer,
+      router: this.router,
+      isSpawning: (workerId) => this.spawner.isSpawning(workerId),
+      client: attachment.client,
+      link: attachment.link,
+      projectIds: attachment.projectIds,
+      appStart,
+      isCurrent: () => this.attachments.get(formatHostRef(attachment.host)) === attachment,
+      notify: async (agent, text) => {
+        if (appStart) {
+          this.heldNotices.set(agent.id, [...(this.heldNotices.get(agent.id) ?? []), text]);
+        } else {
+          await this.observer.notifyProjectAgent(agent, text);
+        }
+      },
+    };
+    const settled = settleInterruptedWorkers(context);
+    if (isLocalHostRef(attachment.host)) this.localReconciled = true;
     await attachment.link.start();
+    const lost = await registerIdentities(context, settled);
     for (const agent of listAgents(this.deps.service.db)) {
       if (attachment.projectIds.has(agent.projectId)) {
         this.observer.watchAgent(agent, attachment.client);
       }
     }
     // Not awaited: waking sessions must not hold up the other participants of the attach.
-    this.background(this.router.deliverPending());
+    this.background(resumeTeams(context, [...settled, ...lost]));
+  }
+
+  /** Sends a Project Agent the notices kept since the app started, now that its chat opens. */
+  private releaseHeldNotices(agent: ProjectAgent): void {
+    const notices = this.heldNotices.get(agent.id);
+    if (!notices) return;
+    // Taken first: delivering asks for the conversation's tool servers again.
+    this.heldNotices.delete(agent.id);
+    this.background(
+      (async () => {
+        for (const text of notices) await this.observer.notifyProjectAgent(agent, text);
+      })()
+    );
+  }
+
+  /** Runs the archive and delete of Project Agent tasks; registered with the tasks slice. */
+  get taskLifecycle(): TaskLifecycleInterceptor {
+    return this.cascade;
+  }
+
+  /** From the task hooks: a task was deleted or archived. Never throws. */
+  onWorkerTaskRemoved(taskId: string): Promise<void> {
+    return this.cascade.onWorkerTaskRemoved(taskId);
   }
 
   /** Runs work nobody waits for; `settled` does, and a failure is logged, never thrown. */

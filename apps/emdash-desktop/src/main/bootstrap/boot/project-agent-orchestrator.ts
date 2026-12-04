@@ -5,9 +5,11 @@ import type { Logger } from '@emdash/shared/logger';
 import { createConversation } from '@core/features/conversations/node/createConversation';
 import { resolveHeadlessAcpStartInput } from '@core/features/conversations/node/wire-controller';
 import type { ProjectAgentService } from '@core/features/project-agent/api/node/project-agent-service';
+import { connectProjectAgentTaskLifecycle } from '@core/features/project-agent/api/node/project-agent-task-handler';
 import { createDesktopOrchestratorPorts } from '@core/features/project-agent/node/orchestrator/desktop-ports';
 import { ProjectAgentOrchestrator } from '@core/features/project-agent/node/orchestrator/orchestrator';
 import type { ProjectAttachmentManager } from '@core/features/projects/api/node/project-attachment-manager';
+import { projectEvents } from '@core/features/projects/api/node/project-events';
 import { getProjectById, getProjects } from '@core/features/projects/node/operations/getProjects';
 import type { TaskService } from '@core/features/tasks/api/node/task-service';
 import type { TaskSessionLaunchContextResolver } from '@core/features/tasks/api/node/task-session-launch-context';
@@ -82,5 +84,13 @@ export function bootProjectAgentOrchestrator(
     logger,
   });
   orchestrator.start();
+  // Archive and delete of a Project Agent's task run as its cascade; a worker's task that
+  // goes stops the workers on it.
+  orchestrator.onDispose(connectProjectAgentTaskLifecycle(options.taskService, orchestrator));
+  orchestrator.onDispose(
+    projectEvents.on('project:created', (project) => {
+      void orchestrator.onProjectCreated(project.id);
+    })
+  );
   return orchestrator;
 }

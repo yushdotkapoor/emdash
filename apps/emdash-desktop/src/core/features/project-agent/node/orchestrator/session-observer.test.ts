@@ -278,6 +278,9 @@ describe('session observer', () => {
       REPORT.summary,
       'Second report.',
     ]);
+    // A second report changes no status; the team view still changes, so the UI reads again.
+    const shown = host.service.teamView('p1').agents[0]?.workers[0];
+    expect(shown).toMatchObject({ status: 'reported', findingCount: 2 });
   });
 
   it("rolls the Project Agent's own session into its status", async () => {

@@ -23,7 +23,7 @@ import {
   type RuleProposalPayload,
 } from '@core/primitives/project-agent/api/types';
 import { listAgents } from '../../node/repo/agents-repo';
-import { listFindings } from '../../node/repo/findings-repo';
+import { countFindings, listFindings } from '../../node/repo/findings-repo';
 import { listForTeam } from '../../node/repo/messages-repo';
 import { deleteProjectData } from '../../node/repo/project-data';
 import {
@@ -381,10 +381,14 @@ export class ProjectAgentService {
       hostSupport: this.hostSupport.get(projectId) ?? 'unknown',
       agents: listAgents(this.db, projectId).map((agent) => {
         const workers = listWorkers(this.db, agent.id);
+        const counts = countFindings(this.db, agent.projectId);
         return {
           ...agent,
           rollup: rollupStatus(workers, this.ownStatus.get(agent.id) ?? null),
-          workers,
+          workers: workers.map((worker) => ({
+            ...worker,
+            findingCount: counts.get(worker.id) ?? 0,
+          })),
         };
       }),
       pendingProposals: listPendingProposals(this.db, projectId),

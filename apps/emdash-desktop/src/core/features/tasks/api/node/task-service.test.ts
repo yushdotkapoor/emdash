@@ -12,6 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CreateTaskParams } from '@core/primitives/tasks/api';
 import type * as CreateTaskOperation from '../../node/operations/createTask';
 import type * as DeleteTaskOperation from '../../node/operations/deleteTask';
+import type * as TaskLifecycleInterceptorModule from './task-lifecycle-interceptor';
+import type { TaskLifecycleInterceptor } from './task-lifecycle-interceptor';
 import { TaskService } from './task-service';
 import { TaskSessionManager } from './task-session-manager';
 
@@ -21,7 +23,13 @@ const operationMocks = vi.hoisted(() => ({
   buildTaskFromWorkspace: vi.fn(),
   createWorkspaceRegistry: vi.fn(),
   deleteTask: vi.fn(),
+  loadInterceptedTask: vi.fn(),
   tryAcquireWorkspaceRuntime: vi.fn(),
+}));
+
+vi.mock('./task-lifecycle-interceptor', async (importOriginal) => ({
+  ...(await importOriginal<typeof TaskLifecycleInterceptorModule>()),
+  loadInterceptedTask: operationMocks.loadInterceptedTask,
 }));
 
 vi.mock('../../node/operations/archiveTask', () => ({
@@ -187,6 +195,129 @@ describe('TaskService offline desktop mutations', () => {
       telemetry
     );
     expect(projects.requireAttached).not.toHaveBeenCalled();
+  });
+});
+
+describe('TaskService lifecycle interceptor', () => {
+  const TYPES: Record<string, string> = {
+    'agent-task': 'project-agent',
+    'worker-task': 'agent-worker',
+    'plain-task': 'task',
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    operationMocks.deleteTask.mockResolvedValue(ok<void>());
+    operationMocks.archiveTask.mockResolvedValue(undefined);
+    operationMocks.loadInterceptedTask.mockImplementation(async (_db: unknown, id: string) =>
+      TYPES[id] ? { id, projectId: 'project-1', type: TYPES[id] } : null
+    );
+  });
+
+  const deletedIds = () =>
+    operationMocks.deleteTask.mock.calls.map(([, input]) => (input as { taskId: string }).taskId);
+
+  /** An interceptor like the Project Agent's: its task takes the worker task with it. */
+  function intercept(service: TaskService, leftovers: string[] = []) {
+    const interceptor = {
+      claims: vi.fn((task: { type: string }) => task.type === 'project-agent'),
+      covers: vi.fn((_task: unknown, taskIds: string[]) =>
+        taskIds.filter((id) => id === 'worker-task')
+      ),
+      beforeRemove: vi.fn(),
+      archive: vi.fn(async (task: { id: string }) => {
+        await service.archiveTask('project-1', 'worker-task', { capture: vi.fn() });
+        await service.archiveTask('project-1', task.id, { capture: vi.fn() });
+      }),
+      delete: vi.fn(async (task: { id: string }) => {
+        await service.deleteTasks('project-1', ['worker-task']);
+        await service.deleteTasks('project-1', [task.id]);
+        return { leftovers };
+      }),
+    } satisfies TaskLifecycleInterceptor;
+    service.setTaskLifecycleInterceptor(interceptor);
+    return interceptor;
+  }
+
+  it('deletes ordinary tasks as before when an interceptor is registered', async () => {
+    const { service } = makeService();
+    const interceptor = intercept(service);
+    await service.deleteTask('project-1', 'plain-task');
+    expect(interceptor.delete).not.toHaveBeenCalled();
+    expect(interceptor.beforeRemove).toHaveBeenCalledWith('plain-task');
+    expect(deletedIds()).toEqual(['plain-task']);
+  });
+
+  it('hands the delete of a claimed task to the interceptor, which runs the real one once', async () => {
+    const { service } = makeService();
+    const interceptor = intercept(service);
+    const deleted = vi.fn();
+    service.on('task:deleted', deleted);
+
+    await service.deleteTask('project-1', 'agent-task', { deleteBranch: true });
+
+    expect(interceptor.delete).toHaveBeenCalledOnce();
+    expect(interceptor.delete).toHaveBeenCalledWith(
+      { id: 'agent-task', projectId: 'project-1', type: 'project-agent' },
+      { deleteBranch: true }
+    );
+    expect(deletedIds()).toEqual(['worker-task', 'agent-task']);
+    await vi.waitFor(() => expect(deleted).toHaveBeenCalledTimes(2));
+  });
+
+  it('deletes a worker task once when its Project Agent is selected with it', async () => {
+    const { service } = makeService();
+    const interceptor = intercept(service);
+    await expect(
+      service.deleteTasks('project-1', ['worker-task', 'agent-task', 'plain-task'])
+    ).resolves.toEqual({ worktreeErrors: [] });
+    expect(interceptor.delete).toHaveBeenCalledOnce();
+    expect([...deletedIds()].sort()).toEqual(['agent-task', 'plain-task', 'worker-task']);
+  });
+
+  it('reports what the interceptor could not remove as worktree errors', async () => {
+    const { service } = makeService();
+    intercept(service, ['worktree of a worker stayed']);
+    await expect(service.deleteTasks('project-1', ['agent-task'])).resolves.toEqual({
+      worktreeErrors: ['worktree of a worker stayed'],
+    });
+    await expect(service.delete({ taskId: 'agent-task' })).resolves.toMatchObject({
+      success: false,
+      error: { type: 'worktree-not-removed', message: 'worktree of a worker stayed' },
+    });
+  });
+
+  it('fails the delete when the interceptor fails', async () => {
+    const { service } = makeService();
+    const interceptor = intercept(service);
+    interceptor.delete.mockRejectedValueOnce(new Error('database is locked'));
+    await expect(service.deleteTask('project-1', 'agent-task')).rejects.toThrow(
+      'database is locked'
+    );
+    // The claim is released: a retry is intercepted again.
+    await service.deleteTask('project-1', 'agent-task');
+    expect(interceptor.delete).toHaveBeenCalledTimes(2);
+  });
+
+  it('hands the archive of a claimed task to the interceptor', async () => {
+    const { service } = makeService();
+    const interceptor = intercept(service);
+    await service.archiveTask('project-1', 'agent-task', { capture: vi.fn() });
+    expect(interceptor.archive).toHaveBeenCalledOnce();
+    expect(operationMocks.archiveTask.mock.calls.map((call) => call[3])).toEqual([
+      'worker-task',
+      'agent-task',
+    ]);
+  });
+
+  it('goes on with the task operation when beforeRemove throws', async () => {
+    const { service } = makeService();
+    const interceptor = intercept(service);
+    interceptor.beforeRemove.mockImplementation(() => {
+      throw new Error('boom');
+    });
+    await service.deleteTask('project-1', 'plain-task');
+    expect(deletedIds()).toEqual(['plain-task']);
   });
 });
 

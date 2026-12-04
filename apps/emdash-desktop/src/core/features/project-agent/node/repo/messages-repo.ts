@@ -79,7 +79,10 @@ export function listFor(db: ProjectAgentDb, ref: AgentRef, sinceId?: string): Ag
     .map(toMessage);
 }
 
-/** The latest `limit` messages logged under a Project Agent's team, newest last. */
+/**
+ * The latest `limit` messages of a Project Agent's team, newest last: those logged under the
+ * team, and those another Project Agent sent to this one (logged under the sender's team).
+ */
 export function listForTeam(
   db: ProjectAgentDb,
   projectAgentId: string,
@@ -88,7 +91,15 @@ export function listForTeam(
   return db
     .select()
     .from(projectAgentMessages)
-    .where(eq(projectAgentMessages.projectAgentId, projectAgentId))
+    .where(
+      or(
+        eq(projectAgentMessages.projectAgentId, projectAgentId),
+        and(
+          eq(projectAgentMessages.toKind, 'project-agent'),
+          eq(projectAgentMessages.toId, projectAgentId)
+        )
+      )
+    )
     .orderBy(desc(projectAgentMessages.seq))
     .limit(Math.max(0, Math.floor(limit)))
     .all()

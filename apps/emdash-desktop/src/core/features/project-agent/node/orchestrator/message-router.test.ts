@@ -186,6 +186,8 @@ describe('send_message', () => {
     });
     await waitFor(() => promptsTo(other.conversationId).length === 1);
     expect(listForTeam(host.store.db, agent.id, 10)).toHaveLength(1);
+    // The Messages view of the receiving team lists it too.
+    expect(listForTeam(host.store.db, other.id, 10)).toHaveLength(1);
   });
 
   it('refuses the message over the per-pair limit, stores nothing and warns the team', async () => {

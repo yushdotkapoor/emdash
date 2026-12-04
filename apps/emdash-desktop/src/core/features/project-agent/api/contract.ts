@@ -39,7 +39,12 @@ export const teamViewSchema = z.object({
     projectAgentSchema.extend({
       /** Status rolled up over the agent and its workers; null when there is nothing to show. */
       rollup: agentStatusSchema.nullable(),
-      workers: z.array(workerSchema),
+      workers: z.array(
+        workerSchema.extend({
+          /** How many findings the worker has; changes whenever one is stored. */
+          findingCount: z.number().int().optional(),
+        })
+      ),
     })
   ),
   pendingProposals: z.array(ruleProposalSchema),
