@@ -1,5 +1,6 @@
 import { defineContract } from '@emdash/wire/rpc';
 import { acpApiContract } from '../../../runtimes/acp/api';
+import { agentChannelContract } from '../../../runtimes/agent-channel/api';
 import { agentConfigContract } from '../../../runtimes/agent-config/api';
 import { automationsContract } from '../../../runtimes/automations/api';
 import { conversationsContract } from '../../../runtimes/conversations/api';
@@ -35,6 +36,7 @@ export const hostRuntimesDefinitions = {
   conversations: conversationsContract,
   tuiAgents: tuiAgentsContract,
   agentConfig: agentConfigContract,
+  agentChannel: agentChannelContract,
   providerUsage: providerUsageContract,
   terminals: terminalsContract,
   workspaceRegistry: workspaceRegistryContract,

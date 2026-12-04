@@ -6,6 +6,7 @@ import { PassThrough } from 'node:stream';
 import { parseAbsolute } from '@emdash/core/primitives/path/api';
 import type { TerminalShellResolver } from '@emdash/core/primitives/terminal-shell/api';
 import type { AcpApiContract } from '@emdash/core/runtimes/acp/api';
+import { agentChannelContract } from '@emdash/core/runtimes/agent-channel/api';
 import { filesContract } from '@emdash/core/runtimes/files/api';
 import { createFilesController, FilesRuntime } from '@emdash/core/runtimes/files/node';
 import { gitContract } from '@emdash/core/runtimes/git/api';
@@ -19,7 +20,7 @@ import {
 import type { IWatchService } from '@emdash/core/services/fs-watch/api';
 import type { PtySpawner } from '@emdash/core/services/pty/api';
 import { PROTOCOL_VERSION, workspaceWireContract } from '@emdash/core/workspace-server';
-import { ok } from '@emdash/shared';
+import { err, ok } from '@emdash/shared';
 import {
   client as createClient,
   connect,
@@ -28,8 +29,9 @@ import {
   streamTransport,
 } from '@emdash/wire/rpc';
 import type { ContractClient } from '@emdash/wire/rpc';
+import { cell, expose } from '@emdash/wire/state';
 import { createTestWire } from '@emdash/wire/testing';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createTestRuntimeClients, createTestWorkspaceWireController } from '../testing/controller';
 
 describe('createWorkspaceWireController', () => {
@@ -444,6 +446,31 @@ describe('createWorkspaceWireController', () => {
       protocolVersion: PROTOCOL_VERSION,
     });
     expect((result as { uptimeMs: number }).uptimeMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it('forwards the agent channel domain to its worker', async () => {
+    const channel = createTestWire(agentChannelContract, {
+      describe: async () => ({ version: 1, toolsets: ['manager', 'worker'] }),
+      registerSession: async () => err({ type: 'channel-unavailable', message: 'not started' }),
+      unregisterSession: async () => ok<void>(undefined),
+      respond: async () => ok<void>(undefined),
+      pendingCalls: expose(agentChannelContract.pendingCalls, { list: () => cell([]) }),
+      sessions: expose(agentChannelContract.sessions, { list: () => cell([]) }),
+    });
+    onTestFinished(() => channel.dispose());
+    const controller = createTestWorkspaceWireController({ agentChannel: channel.client });
+
+    await expect(controller.call('agentChannel.describe', undefined)).resolves.toEqual({
+      version: 1,
+      toolsets: ['manager', 'worker'],
+    });
+    await expect(
+      controller.call('agentChannel.registerSession', {
+        conversationId: 'conversation-1',
+        toolset: 'worker',
+        displayName: 'Worker',
+      })
+    ).resolves.toMatchObject({ success: false, error: { type: 'channel-unavailable' } });
   });
 
   it('initializes compatible clients with the negotiated minor version', async () => {

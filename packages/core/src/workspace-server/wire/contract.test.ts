@@ -36,6 +36,15 @@ describe('workspaceWireContract', () => {
     expect('workspaceHost' in workspaceWireContract).toBe(false);
   });
 
+  it('mounts the agent channel under the agentChannel domain', () => {
+    expect(workspaceWireContract.agentChannel.describe.kind).toBe('procedure');
+    expect(workspaceWireContract.agentChannel.registerSession.kind).toBe('procedure');
+    expect(workspaceWireContract.agentChannel.respond.kind).toBe('procedure');
+    expect(workspaceWireContract.agentChannel.pendingCalls.kind).toBe('liveModel');
+    expect(workspaceWireContract.agentChannel.pendingCalls.id).toBe('agentChannel.pendingCalls');
+    expect(workspaceWireContract.agentChannel.sessions.id).toBe('agentChannel.sessions');
+  });
+
   it('mounts port forwards under the portForwards domain', () => {
     expect(workspaceWireContract.portForwards.inspect.kind).toBe('procedure');
   });

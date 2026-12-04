@@ -142,4 +142,45 @@ describe('desktop runtime readiness', () => {
       expect(refreshUsage).toHaveBeenCalledTimes(2);
     }
   );
+
+  it.each(['fails', 'stalls'] as const)(
+    'keeps required runtimes available and recovers after the agent channel %s',
+    async (mode) => {
+      const scope = createScope();
+      onTestFinished(() => scope.dispose());
+      const failure = new Error('Agent channel worker failed to start');
+      const pending = deferred<unknown>();
+      const getSettings = vi.fn(async () => ({ success: true }));
+      const channelReady = vi.fn(() =>
+        mode === 'fails' ? Promise.reject(failure) : pending.promise
+      );
+      mocks.ready.mockImplementation((name) => {
+        if (name === 'agent-channel') return channelReady();
+        return Promise.resolve({ get: getSettings });
+      });
+      const workers = await startDesktopWorkers({
+        scope,
+        getFilesSettings: async () => ({ watcherExclude: [] }),
+      });
+      onTestFinished(() => workers.dispose());
+      await expect(workers.runtimeReady()).resolves.toBeUndefined();
+      await expect(workers.clients.hostSettings.get()).resolves.toMatchObject({ success: true });
+      expect(channelReady).not.toHaveBeenCalled();
+      const described = workers.clients.agentChannel.describe();
+      const rejected = expect(described).rejects.toBe(failure);
+      if (mode === 'stalls') {
+        await expect(workers.runtimeReady()).resolves.toBeUndefined();
+        pending.reject(failure);
+      }
+      await rejected;
+      expect(channelReady).toHaveBeenCalledOnce();
+
+      const describe = vi.fn(async () => ({ version: 1, toolsets: ['manager', 'worker'] }));
+      channelReady.mockResolvedValue({ describe });
+      await expect(workers.clients.agentChannel.describe()).resolves.toMatchObject({ version: 1 });
+      await expect(workers.clients.agentChannel.describe()).resolves.toMatchObject({ version: 1 });
+      expect(channelReady).toHaveBeenCalledTimes(2);
+      expect(describe).toHaveBeenCalledTimes(2);
+    }
+  );
 });

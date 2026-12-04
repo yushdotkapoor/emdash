@@ -8,6 +8,7 @@ describe('workspaceServerRuntimePaths', () => {
 
     expect(paths.rootDirectory).toBe('/tmp/emdash-test');
     expect(paths.stateDirectory).toBe('/tmp/emdash-test/state');
+    expect(paths.agentChannelStateFile).toBe('/tmp/emdash-test/state/agent-channel.json');
   });
 
   it('keeps the conventional run and state directories as siblings', () => {

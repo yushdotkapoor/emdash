@@ -59,6 +59,10 @@ export function createWorkspaceWireController(deps: WorkspaceWireControllerDeps)
       sendPrompt: (input, meta) =>
         deps.runtimes.acp.sendPrompt(input, { signal: meta.signal, timeoutMs: 0 }),
     },
+    agentChannel: forwardContractImpl(
+      workspaceWireContract.agentChannel,
+      deps.runtimes.agentChannel
+    ),
     providerUsage: forwardContractImpl(
       workspaceWireContract.providerUsage,
       deps.runtimes.providerUsage

@@ -1,4 +1,5 @@
 import { acpWorker } from '../../../../../../packages/core/src/runtimes/acp/api/worker';
+import { agentChannelWorker } from '../../../../../../packages/core/src/runtimes/agent-channel/api/worker';
 import { agentConfigWorker } from '../../../../../../packages/core/src/runtimes/agent-config/api/worker';
 import { automationsWorker } from '../../../../../../packages/core/src/runtimes/automations/api/worker';
 import { conversationsWorker } from '../../../../../../packages/core/src/runtimes/conversations/api/worker';
@@ -34,6 +35,10 @@ export const desktopWorkers = {
     'src/main/gateway/entries/provider-usage.ts'
   ),
   [acpWorker.id]: desktopRuntimeWorker(acpWorker, 'src/main/gateway/entries/acp.ts'),
+  [agentChannelWorker.id]: desktopRuntimeWorker(
+    agentChannelWorker,
+    '../../packages/core/src/runtimes/agent-channel/node/runtime-entry.ts'
+  ),
   [automationsWorker.id]: desktopRuntimeWorker(
     automationsWorker,
     '../../packages/core/src/runtimes/automations/node/runtime-entry.ts'

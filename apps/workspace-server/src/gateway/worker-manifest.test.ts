@@ -4,6 +4,7 @@ import { workspaceWorkerPath } from './worker-paths';
 
 const runtimeIds = [
   'acp',
+  'agent-channel',
   'agent-config',
   'automations',
   'conversations',
