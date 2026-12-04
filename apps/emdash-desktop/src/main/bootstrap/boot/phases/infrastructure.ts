@@ -6,6 +6,7 @@ import type { SshService } from '@core/primitives/ssh/api';
 import type { AppDb } from '@core/services/app-db/node/db';
 import { sshConnections } from '@core/services/app-db/node/schema';
 import { createHosts, type Hosts } from '@core/services/hosts/node/hosts';
+import { upgradeStoredInstallBaseUrl } from '@core/services/hosts/node/install-base-url-upgrade';
 import { sshCredentialChanges } from '@core/services/ssh/node/credentials/credential-record';
 import { SshCredentialService } from '@core/services/ssh/node/credentials/ssh-credential-service';
 import { createSshService } from '@main/bootstrap/core/ssh-service-factory';
@@ -31,6 +32,11 @@ export async function bootInfrastructure(database: DatabaseBundle): Promise<Infr
     logger: log,
     telemetry: telemetryService,
   });
+  // Fork hook (agents/integrations/project-agent/README.md): a stored copy of the old upstream
+  // download URL is dropped once, before the setting is read. It never blocks startup.
+  await upgradeStoredInstallBaseUrl({ db: database.db, settings: database.appSettings }).catch(
+    (error: unknown) => log.warn('Could not upgrade the stored workspace-server URL', { error })
+  );
   const hostSettings = await database.appSettings.get('remoteMachine');
   const clientId = await getDesktopClientId();
   const hosts = createHosts({
