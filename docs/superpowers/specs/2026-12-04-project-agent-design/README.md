@@ -368,7 +368,7 @@ A per-project **worker autonomy** setting maps to provider modes:
 | Setting | All worker roles |
 |---|---|
 | Supervised | Claude `default`, Codex `read-only`: the worker asks before acting |
-| Balanced (default, pending the user's confirmation) | Claude `auto` (Claude decides which actions are safe), Codex `workspace-write` (sandboxed to the worktree) |
+| Balanced (default, pending the user's confirmation) | Claude `auto` (Claude decides which actions are safe), Codex `agent` (its default; the adapter does not offer `workspace-write`) |
 | Autonomous | Claude `bypassPermissions`, Codex `agent-full-access` |
 
 The mode is always set explicitly, which also avoids Claude's plugin default that

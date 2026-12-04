@@ -29,7 +29,8 @@ const PERMISSION_MODES: Record<string, Record<Autonomy, string>> = {
   claude: { supervised: 'default', balanced: 'auto', autonomous: 'bypassPermissions' },
   codex: {
     supervised: 'read-only',
-    balanced: 'workspace-write',
+    // codex-acp offers only read-only, agent and agent-full-access; it rejects workspace-write.
+    balanced: 'agent',
     autonomous: 'agent-full-access',
   },
 };

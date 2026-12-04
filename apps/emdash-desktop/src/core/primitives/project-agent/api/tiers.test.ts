@@ -19,9 +19,9 @@ describe('tiers', () => {
     expect(projectAgentSettingsSchema.safeParse(DEFAULT_SETTINGS).success).toBe(true);
   });
 
-  it('balanced claude is auto, codex is workspace-write', () => {
+  it('balanced claude is auto, codex is agent', () => {
     expect(permissionModeFor('balanced', 'claude')).toBe('auto');
-    expect(permissionModeFor('balanced', 'codex')).toBe('workspace-write');
+    expect(permissionModeFor('balanced', 'codex')).toBe('agent');
   });
 
   it('maps the other autonomy levels and returns null for an unknown provider', () => {
