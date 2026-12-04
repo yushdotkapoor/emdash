@@ -1,4 +1,5 @@
 import { formatHostRef, isLocalHostRef, type HostRef } from '@emdash/core/primitives/host/api';
+import type { ChannelCall } from '@emdash/core/runtimes/agent-channel/api';
 import { err, ok, type Result } from '@emdash/shared';
 import { createScope, KeyedMutex, type Scope } from '@emdash/shared/concurrency';
 import { sessionMcpServerProviders } from '@core/features/conversations/api/node/session-mcp-servers';
@@ -235,6 +236,7 @@ export class ProjectAgentOrchestrator {
       store: processed,
       identify: (conversationId) => this.identify(conversationId),
       inFlight: this.inFlight,
+      onRefused: (call, outcome) => this.tellRefused(call, outcome),
       logger: this.deps.logger,
       scope,
     });
@@ -284,6 +286,17 @@ export class ProjectAgentOrchestrator {
     const settled = settleInterruptedWorkers(context);
     if (isLocalHostRef(attachment.host)) this.localReconciled = true;
     await attachment.link.start();
+    // A spawn cut off by a quit or a dropped connection may have started its session on the
+    // host all the same. Nothing of a worker listed as failed keeps running or can report.
+    for (const { worker, status } of settled) {
+      if (status !== 'failed') continue;
+      this.background(
+        (async () => {
+          await attachment.client.acp.terminate({ conversationId: worker.conversationId });
+          await attachment.link.unregister(worker.conversationId);
+        })()
+      );
+    }
     const lost = await registerIdentities(context, settled);
     for (const agent of listAgents(this.deps.service.db)) {
       if (attachment.projectIds.has(agent.projectId)) {
@@ -292,6 +305,27 @@ export class ProjectAgentOrchestrator {
     }
     // Not awaited: waking sessions must not hold up the other participants of the attach.
     this.background(resumeTeams(context, [...settled, ...lost]));
+  }
+
+  /**
+   * Tells the sender of a report or message that was accepted on the host and then refused
+   * here. Not for the rate limit: a notice would prompt the very turn the limit is holding back.
+   */
+  private tellRefused(call: ChannelCall, outcome: { code: string; message: string }): void {
+    if (outcome.code === 'rate-limited') return;
+    const identity = this.identify(call.conversationId);
+    if (!identity) return;
+    const projectId = identity.worker?.projectId ?? identity.projectAgent.projectId;
+    const what = call.tool === 'send_message' ? 'Your message' : `Your ${call.tool} call`;
+    this.background(
+      this.observer
+        .deliver(
+          projectId,
+          call.conversationId,
+          `emdash notice: ${what} was not delivered (${outcome.code}): ${outcome.message}`
+        )
+        .then(() => undefined)
+    );
   }
 
   /** Sends a Project Agent the notices kept since the app started, now that its chat opens. */

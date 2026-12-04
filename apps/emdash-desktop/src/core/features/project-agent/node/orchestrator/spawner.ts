@@ -119,7 +119,7 @@ export function createSpawner(runtime: TeamRuntime, hooks: SpawnHooks) {
 
     const access = await runtime.access(agent.projectId);
     if (!access.success) return err(access.error);
-    const { project, client } = access.data;
+    const { project, client, link } = access.data;
 
     const fromBranch: GitBranchRef | null = input.baseRef
       ? { type: 'local', branch: input.baseRef }
@@ -253,6 +253,10 @@ export function createSpawner(runtime: TeamRuntime, hooks: SpawnHooks) {
       const reason = errorMessage(error);
       inFlight.delete(worker.id);
       applyWorkerEvent(deps, worker.id, 'errored', reason);
+      // The start may have got further on the host than its answer says. Nothing of a failed
+      // worker is left running or able to report.
+      await client.acp.terminate({ conversationId: worker.conversationId }).catch(() => {});
+      await link.unregister(worker.conversationId).catch(() => {});
       deps.logger.warn('Project Agent: worker did not start', {
         workerId: worker.id,
         error: reason,

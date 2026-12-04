@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync, renameSync } from 'node:fs';
 import type { Logger } from '@emdash/shared/logger';
 import type { AppDb } from '@core/services/app-db/node/db';
 import { projects } from '@core/services/app-db/node/schema';
@@ -24,7 +25,7 @@ export function startProjectAgentService(options: {
   liveProjectIds: readonly string[];
   logger: Logger;
 }): ProjectAgentServiceHandle {
-  const store = openProjectAgentStore(options.databasePath);
+  const store = openStoreOrStartOver(options.databasePath, options.logger);
   try {
     if (options.liveProjectIds.length > 0) {
       const removed = sweepMissingProjects(store.db, [...options.liveProjectIds]);
@@ -45,6 +46,34 @@ export function startProjectAgentService(options: {
     logger: options.logger,
   });
   return { service, close: () => store.close() };
+}
+
+/**
+ * Opens the store. The whole app starts through here, also for people who never use Project
+ * Agents, so a store that cannot be opened (corrupt, or written by a newer build) must not
+ * stop it: the file is set aside under a new name and a fresh store is used, and if even that
+ * fails the feature runs on a store kept in memory until the next start.
+ */
+function openStoreOrStartOver(databasePath: string, logger: Logger) {
+  try {
+    return openProjectAgentStore(databasePath);
+  } catch (error) {
+    logger.error('Could not open the Project Agent store; starting with an empty one', {
+      error: String(error),
+    });
+  }
+  try {
+    for (const suffix of ['', '-wal', '-shm']) {
+      const file = `${databasePath}${suffix}`;
+      if (existsSync(file)) renameSync(file, `${databasePath}.unreadable-${Date.now()}${suffix}`);
+    }
+    return openProjectAgentStore(databasePath);
+  } catch (error) {
+    logger.error('Could not replace the Project Agent store; keeping it in memory', {
+      error: String(error),
+    });
+    return openProjectAgentStore(':memory:');
+  }
 }
 
 /**

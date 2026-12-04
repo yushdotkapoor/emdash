@@ -221,6 +221,7 @@ Paths under "Desktop" are relative to `apps/emdash-desktop/src/`.
 | `core/features/tasks/` browser files (`types.ts`, `mementos.ts`, `delete-task-modal.tsx`, `task-titlebar.tsx`, `view/task-sidebar.tsx`) | the Team tab and the removal note |
 | `core/features/workbench/browser/sidebar/` (`sidebar-store.ts`, `sidebar-virtual-list.tsx`, `task-item.tsx`), `window-scope.tsx` | nested worker rows |
 | `core/features/projects/browser/components/` (`active-project.tsx`, `task-list.tsx`, `settings-panel.tsx`) | the create button and the project settings section |
+| `core/features/settings/browser/pages/general-settings-page.tsx` | mounts the feature's on/off switch (`ProjectAgentsSettingsRow`) |
 | `core/services/hosts/node/settings.ts` | default download location is the fork |
 | `scripts/db-generate.ts`, `package.json` | migrations for the slice's own database |
 

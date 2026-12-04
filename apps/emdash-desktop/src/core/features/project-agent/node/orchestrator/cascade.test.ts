@@ -115,17 +115,31 @@ describe('task lifecycle cascades', () => {
     expect(host.acp.prompts).toEqual([]);
   });
 
-  it('reports a worktree that stayed and a task that would not go, without aborting', async () => {
-    const second = await spawn({ role: 'implementer', title: 'Second change' });
+  it('reports a worktree that stayed without aborting', async () => {
     host.state.deleteLeftovers.set(implementer.taskId, 'worktree is in use');
-    host.state.deleteThrows.set(second.taskId, 'database is locked');
 
     const result = await orchestrator.taskLifecycle.delete(agentTask());
 
-    expect(result.leftovers).toHaveLength(2);
-    expect(result.leftovers.join('\n')).toContain('worktree is in use');
-    expect(result.leftovers.join('\n')).toContain('database is locked');
+    expect(result.leftovers).toEqual([expect.stringContaining('worktree is in use')]);
     expect(host.state.deleted).toEqual([implementer.taskId, agent.taskId]);
+    expect(getAgent(host.store.db, agent.id)).toBeNull();
+  });
+
+  it('keeps the Project Agent while a worker task would not go, and finishes on a retry', async () => {
+    const second = await spawn({ role: 'implementer', title: 'Second change' });
+    host.state.deleteThrows.set(second.taskId, 'database is locked');
+
+    await expect(orchestrator.taskLifecycle.delete(agentTask())).rejects.toThrow(
+      'database is locked'
+    );
+    // The surviving worker task is still listed under its agent, not left out of sight.
+    expect(host.state.deleted).toEqual([implementer.taskId]);
+    expect(getAgent(host.store.db, agent.id)).not.toBeNull();
+    expect(listWorkers(host.store.db, agent.id).map((worker) => worker.id)).toContain(second.id);
+
+    host.state.deleteThrows.delete(second.taskId);
+    await orchestrator.taskLifecycle.delete(agentTask());
+    expect(host.state.deleted).toEqual([implementer.taskId, second.taskId, agent.taskId]);
     expect(getAgent(host.store.db, agent.id)).toBeNull();
   });
 

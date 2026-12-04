@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { noopLogger } from '@emdash/shared/logger';
@@ -65,6 +65,16 @@ describe('startProjectAgentService', () => {
 
     const second = start([]);
     expect(second.service.listRules('p1')[0]).toMatchObject({ id: rule.id, title: 'Mine' });
+  });
+
+  it('starts with an empty store, keeping the old file, when the store cannot be read', () => {
+    writeFileSync(databasePath, 'this is not a database, and is long enough to be read as one');
+
+    const handle = start(['p1']);
+
+    // A fresh store: just the default rules.
+    expect(handle.service.listRules('p1')).toHaveLength(3);
+    expect(readdirSync(directory).some((name) => name.includes('.unreadable-'))).toBe(true);
   });
 
   it('close is idempotent', () => {

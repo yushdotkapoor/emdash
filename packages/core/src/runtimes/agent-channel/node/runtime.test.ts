@@ -225,6 +225,16 @@ describe('agent channel runtime', () => {
     const restarted = await channel({ stateFile: file });
     expect(restarted.sessions()).toEqual([{ conversationId: 'conv-1', state: 'channel-lost' }]);
 
+    // Whoever holds the old port may have been sent the old token: it opens nothing here.
+    const probe = await restarted.register('probe', 'worker');
+    const replayed = await fetch(probe.url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${tokenOf(original)}` },
+      body: '{}',
+    });
+    expect(replayed.status).toBe(401);
+    await restarted.client.unregisterSession({ conversationId: 'probe' });
+
     // The lost mark is sticky until the conversation is unregistered.
     const again = await restarted.register('conv-1', 'worker');
     expect(portOf(again)).not.toBe(portOf(original));

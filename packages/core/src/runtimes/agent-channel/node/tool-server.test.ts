@@ -187,6 +187,18 @@ describe('ToolServer', () => {
     expect(input).toEqual(validReport);
   });
 
+  it('rejects an oversized report without invoking the handler', async () => {
+    const h = await startServer();
+    const worker = await h.connect('worker');
+    const result = await worker.call('report_findings', {
+      summary: 'x'.repeat(20_001),
+      outcome: 'done',
+      evidence: [],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toMatch(/^invalid-input: /);
+  });
+
   it('rejects input that fails its schema without invoking the handler', async () => {
     const h = await startServer();
     const worker = await h.connect('worker');

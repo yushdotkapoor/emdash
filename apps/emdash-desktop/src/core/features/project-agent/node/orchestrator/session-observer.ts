@@ -60,6 +60,13 @@ type WorkerWatch = {
   /** A re-attached watch judges the first state it sees, as it missed what led to it. */
   judgeFirstState: boolean;
   first: boolean;
+  /**
+   * True for a worker brought back by a message until its session is seen working again:
+   * until then the session still shows how it ended (closed, or a failed last turn).
+   */
+  awaitingRestart: boolean;
+  /** The worker had reported when the permission request it is waiting on came up. */
+  reportedBeforePermission: boolean;
   modelOptionId: string | null;
   model: string | null;
   modelWaiters: Array<() => void>;
@@ -320,6 +327,12 @@ export function createSessionObserver(runtime: TeamRuntime) {
     watch.first = false;
     if (first) watch.lastSeq = seq;
 
+    if (watch.awaitingRestart) {
+      const advanced = !first && seq !== null && seq !== watch.lastSeq;
+      if (!isBusy(state) && !advanced) return;
+      watch.awaitingRestart = false;
+    }
+
     if (state.lifecycle === 'closed' && state.suspended !== true) {
       await failWorker(worker, 'The session ended.');
       return;
@@ -330,9 +343,15 @@ export function createSessionObserver(runtime: TeamRuntime) {
     }
 
     if (state.pendingPermissions.length > 0) {
+      if (worker.status === 'reported') watch.reportedBeforePermission = true;
       applyWorkerEvent(deps, worker.id, 'permission-pending');
-    } else if (worker.status === 'awaiting-input') {
-      applyWorkerEvent(deps, worker.id, 'permission-cleared');
+    } else {
+      if (worker.status === 'awaiting-input') {
+        applyWorkerEvent(deps, worker.id, 'permission-cleared');
+        // Answering a prompt does not take back a report: the worker returns to where it was.
+        if (watch.reportedBeforePermission) applyWorkerEvent(deps, worker.id, 'finding-stored');
+      }
+      watch.reportedBeforePermission = false;
     }
 
     if (isBusy(state)) {
@@ -392,6 +411,8 @@ export function createSessionObserver(runtime: TeamRuntime) {
       lastSeq: null,
       judgeFirstState: mode === 'reattached' && worker.status !== 'reported',
       first: true,
+      awaitingRestart: mode === 'resumed',
+      reportedBeforePermission: false,
       modelOptionId: null,
       model: worker.effectiveModel,
       modelWaiters: [],

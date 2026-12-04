@@ -25,26 +25,29 @@ const empty = z.object({});
 
 export const spawnWorkerInputSchema = z.object({
   role: roleSchema,
-  title: z.string().min(1),
-  brief: z.string().min(1),
+  title: z.string().min(1).max(200),
+  brief: z.string().min(1).max(50_000),
   tier: tierSchema,
-  tierReason: z.string().min(1),
-  ruleIds: z.array(z.string()),
+  tierReason: z.string().min(1).max(2_000),
+  ruleIds: z.array(z.string().max(200)).max(100),
   provider: z.string().min(1).optional(),
   targetWorkerId: z.string().min(1).optional(),
   baseRef: z.string().min(1).optional(),
 });
 
 export const reportFindingsInputSchema = z.object({
-  summary: z.string().min(1),
+  // Bounded: reports wait in the host's durable queue while the desktop is away.
+  summary: z.string().min(1).max(20_000),
   outcome: outcomeSchema,
-  evidence: z.array(z.object({ claim: z.string(), source: z.string() })),
-  openQuestions: z.array(z.string()).optional(),
+  evidence: z
+    .array(z.object({ claim: z.string().max(4_000), source: z.string().max(2_000) }))
+    .max(100),
+  openQuestions: z.array(z.string().max(2_000)).max(50).optional(),
   artifacts: z
     .object({
-      branch: z.string().optional(),
-      commits: z.array(z.string()).optional(),
-      files: z.array(z.string()).optional(),
+      branch: z.string().max(500).optional(),
+      commits: z.array(z.string().max(500)).max(200).optional(),
+      files: z.array(z.string().max(1_000)).max(500).optional(),
     })
     .optional(),
 });

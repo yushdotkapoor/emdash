@@ -1,6 +1,7 @@
 import { PageLayout, SettingsSection } from '@emdash/ui/react/patterns';
 import { AccountTab } from '../components/AccountTab';
 import NotificationSettingsCard from '../components/NotificationSettingsCard';
+import { ProjectAgentsSettingsRow } from '../components/ProjectAgentsSettingsRow';
 import {
   AutoGenerateTaskNamesRow,
   AutoTrustWorktreesRow,
@@ -40,6 +41,7 @@ export function GeneralSettingsPage() {
         <PreserveTaskNameCapitalizationRow />
         <IncludeIssueContextByDefaultRow />
         <EnableTmuxRow />
+        <ProjectAgentsSettingsRow />
       </SettingsSection>
     </div>
   );

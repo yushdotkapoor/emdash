@@ -73,7 +73,7 @@ export type OrchestratorDeps = {
     create(params: CreateTaskParams, type: OrchestratorTaskType): Promise<Result<void, Failure>>;
     /** Activates the task's workspace in main, which also keeps the task in memory. */
     provision(taskId: string): Promise<Result<void, Failure>>;
-    /** True while the task exists and is neither deleted nor archived. */
+    /** True while the task exists and is not deleted. An archived task exists. */
     exists(taskId: string): Promise<boolean>;
     /** The ref the task's branch was created from, as a reviewer should diff against. */
     baseRefOf(taskId: string): Promise<string | null>;

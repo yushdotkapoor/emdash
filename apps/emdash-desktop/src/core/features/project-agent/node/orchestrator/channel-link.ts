@@ -39,6 +39,8 @@ export type ChannelLinkOptions = {
    * still pending when a host re-attaches is not handled a second time.
    */
   inFlight: Map<string, Promise<void>>;
+  /** An acknowledged call (its agent was told "accepted") turned out to be refused. */
+  onRefused?(call: ChannelCall, outcome: Extract<RespondOutcome, { ok: false }>): void;
   logger: Logger;
   scope: Scope;
 };
@@ -63,6 +65,8 @@ export class ChannelLink {
   /** Calls this link has taken up, and how often. */
   private readonly seen = new Map<string, { settled: boolean; attempts: number }>();
   private sessions: ChannelSession[] = [];
+  /** The calls in the channel's latest list. */
+  private present: ReadonlySet<string> = new Set();
   private started: Promise<void> | undefined;
 
   constructor(private readonly options: ChannelLinkOptions) {}
@@ -138,6 +142,7 @@ export class ChannelLink {
 
   private onPending(calls: ChannelCall[]): void {
     const present = new Set(calls.map((call) => call.callId));
+    this.present = present;
     for (const [callId, taken] of this.seen) {
       if (taken.settled && !present.has(callId)) this.seen.delete(callId);
     }
@@ -194,6 +199,9 @@ export class ChannelLink {
       );
       return;
     }
+    // A held call the channel no longer lists timed out or was abandoned while it waited its
+    // turn: its agent was told to retry, so running it now would do the work twice.
+    if (call.delivery === 'wait' && !this.present.has(call.callId)) return;
     const identity = this.options.identify(call.conversationId);
     if (!identity) {
       await this.respond(call, {
@@ -245,6 +253,9 @@ export class ChannelLink {
     }
     const outcome = committed ?? toOutcome(result);
     if (committed === null) store.markProcessed(call.callId, outcome);
+    // The agent of an acknowledged call was answered "accepted" long ago; a refusal has to
+    // reach it some other way.
+    if (call.delivery === 'acknowledge' && !outcome.ok) this.options.onRefused?.(call, outcome);
     await this.respond(call, outcome);
   }
 

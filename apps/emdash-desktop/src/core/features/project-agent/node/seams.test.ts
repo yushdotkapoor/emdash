@@ -122,6 +122,11 @@ const hooks: Array<[what: string, file: string, needle: string | RegExp]> = [
     "task.data.type !== 'agent-worker'",
   ],
   [
+    'the feature has its switch in the settings',
+    `${desktop}/core/features/settings/browser/pages/general-settings-page.tsx`,
+    '<ProjectAgentsSettingsRow />',
+  ],
+  [
     'chat is the default transport',
     `${desktop}/core/features/conversations/contributions/settings.ts`,
     "defaults: 'acp' as const",

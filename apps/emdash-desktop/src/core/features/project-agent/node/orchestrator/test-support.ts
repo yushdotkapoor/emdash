@@ -512,7 +512,7 @@ export function createFakeHost(
         task.provisioned = true;
         return ok<void>(undefined);
       },
-      exists: async (taskId) => tasks.has(taskId) && tasks.get(taskId)?.archived !== true,
+      exists: async (taskId) => tasks.has(taskId),
       async baseRefOf(taskId) {
         const git = tasks.get(taskId)?.params.workspaceConfig.git;
         if (git?.kind !== 'create-branch') return null;

@@ -137,16 +137,25 @@ export function createCascade(
       const agent = agentOf(task);
       if (!agent) throw new Error('This task is not a Project Agent.');
       const leftovers: string[] = [];
+      const survivors: string[] = [];
       const workers = listWorkers(db, agent.id);
       await withCascade(agent, async () => {
         await stopTeam(workers, 'Project Agent deleted');
         for (const { taskId, title } of workerTasks(agent, workers)) {
           try {
+            // Gone already when an earlier, partly failed delete is tried again.
+            if (!(await deps.tasks.exists(taskId))) continue;
             const leftover = await deps.tasks.delete(agent.projectId, taskId, options);
             if (leftover !== null) leftovers.push(leftover);
           } catch (error) {
-            leftovers.push(`The task of worker "${title}" was not deleted: ${errorMessage(error)}`);
+            survivors.push(`The task of worker "${title}" was not deleted: ${errorMessage(error)}`);
           }
+        }
+        // Worker tasks are shown only under their Project Agent. While one is still there the
+        // agent stays, so the delete can be tried again and nothing is left out of sight.
+        if (survivors.length > 0) {
+          deps.service.pokeTeam(agent.projectId);
+          throw new Error([...survivors, ...leftovers].join(' '));
         }
         // Throws when the agent's own task stays; the agent then stays too, to retry.
         const leftover = await deps.tasks.delete(agent.projectId, agent.taskId, options);

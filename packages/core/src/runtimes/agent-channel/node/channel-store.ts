@@ -108,10 +108,16 @@ export class ChannelStore {
   }
 
   markAllChannelLost(): void {
-    if (this.state.registrations.every((entry) => entry.state === 'channel-lost')) return;
+    const settled = this.state.registrations.every(
+      (entry) => entry.state === 'channel-lost' && entry.tokenHashes.length === 0
+    );
+    if (settled) return;
+    // The tokens go too. No session that holds one can reach the new port, and whoever took
+    // the old port may have been sent them by sessions that are still running.
     this.state.registrations = this.state.registrations.map((entry) => ({
       ...entry,
       state: 'channel-lost',
+      tokenHashes: [],
     }));
     this.persist();
   }
