@@ -68,6 +68,12 @@ type WorkerWatch = {
 
 type AgentWatch = { scope: Scope };
 
+/**
+ * How a watch begins: on a session just `spawned` (its brief is the first assignment), on one
+ * `reattached` after the desktop was away, or on one `resumed` by a new assignment.
+ */
+export type WatchMode = 'spawned' | 'reattached' | 'resumed';
+
 /** The model option of a session's config, when the provider reports one. */
 function modelOption(config: SessionConfigState): { id: string; value: string } | null {
   const option = config.options?.find((entry) => entry.category === 'model');
@@ -368,10 +374,11 @@ export function createSessionObserver(runtime: TeamRuntime) {
   }
 
   /**
-   * Starts watching a worker's session. `resumed` is for a worker that was already at work
+   * Starts watching a worker's session. `reattached` is for a worker that was already at work
    * (after a reconnect): the state it is found in is judged as the end of an assigned turn.
    */
-  function watch(worker: Worker, client: HostClient, options: { resumed?: boolean } = {}): void {
+  function watch(worker: Worker, client: HostClient, options: { mode?: WatchMode } = {}): void {
+    const mode = options.mode ?? 'spawned';
     unwatch(worker.id);
     const scope = createScope({ label: `project-agent:worker:${worker.id}` });
     const entry: WorkerWatch = {
@@ -379,11 +386,11 @@ export function createSessionObserver(runtime: TeamRuntime) {
       conversationId: worker.conversationId,
       scope,
       assigned: new Set(),
-      briefPending: options.resumed !== true,
+      briefPending: mode === 'spawned',
       reminded: false,
       busySeen: false,
       lastSeq: null,
-      judgeFirstState: options.resumed === true && worker.status !== 'reported',
+      judgeFirstState: mode === 'reattached' && worker.status !== 'reported',
       first: true,
       modelOptionId: null,
       model: worker.effectiveModel,

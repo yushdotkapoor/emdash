@@ -1,8 +1,4 @@
 import { formatHostRef, isLocalHostRef, type HostRef } from '@emdash/core/primitives/host/api';
-import type {
-  ReportFindingsInput,
-  SpawnWorkerInput,
-} from '@emdash/core/runtimes/agent-channel/api';
 import { err, ok, type Result } from '@emdash/shared';
 import { createScope, KeyedMutex, type Scope } from '@emdash/shared/concurrency';
 import { sessionMcpServerProviders } from '@core/features/conversations/api/node/session-mcp-servers';
@@ -25,9 +21,9 @@ import {
 import { getWorker, getWorkerByConversation } from '../repo/workers-repo';
 import { ChannelLink } from './channel-link';
 import { probeChannelSupport } from './channel-support';
+import { createMessageRouter, type MessageRouter } from './message-router';
 import {
   errorMessage,
-  tool,
   toolFailure,
   type HostClient,
   type OrchestratorDeps,
@@ -40,7 +36,9 @@ import {
 import { createProcessedCallStore } from './processed-call-store';
 import { createSessionObserver, type SessionObserver } from './session-observer';
 import { createSpawner } from './spawner';
+import { createTeamTools } from './team-tools';
 import { createToolHandlers } from './tool-handlers';
+import { createWorkerControl, type WorkerControl } from './worker-control';
 
 type ServiceResult<T> = Result<T, ProjectAgentError>;
 
@@ -69,10 +67,13 @@ export class ProjectAgentOrchestrator {
   private readonly hostSupport = new Map<string, HostSupport>();
   private readonly hostLocks = new KeyedMutex();
   private readonly inFlight = new Map<string, Promise<void>>();
+  private readonly backgroundWork = new Set<Promise<void>>();
   private readonly handlers: ToolHandlers;
   private readonly runtime: TeamRuntime;
   private readonly observer: SessionObserver;
   private readonly spawner: ReturnType<typeof createSpawner>;
+  private readonly router: MessageRouter;
+  private readonly control: WorkerControl;
   private unregisterProvider: (() => void) | null = null;
   private disposed = false;
 
@@ -85,14 +86,17 @@ export class ProjectAgentOrchestrator {
         return this.observer.awaitModel(worker.id);
       },
     });
-    this.handlers = createToolHandlers({
-      spawn_worker: tool<SpawnWorkerInput>((ctx, input) =>
-        this.spawner.spawn(ctx.projectAgent, input)
-      ),
-      report_findings: tool<ReportFindingsInput>((ctx, input) =>
-        this.observer.reportFindings(ctx, input)
-      ),
-    });
+    this.router = createMessageRouter(this.runtime, this.observer);
+    this.control = createWorkerControl(this.runtime, this.observer);
+    this.handlers = createToolHandlers(
+      createTeamTools({
+        runtime: this.runtime,
+        observer: this.observer,
+        spawner: this.spawner,
+        router: this.router,
+        control: this.control,
+      })
+    );
   }
 
   /** Plugs the orchestrator into the slice service and the conversations injection point. */
@@ -100,6 +104,7 @@ export class ProjectAgentOrchestrator {
     if (this.unregisterProvider) return;
     this.deps.service.setOrchestrator({
       createProjectAgent: (input) => this.createProjectAgent(input),
+      stopWorker: (input) => this.stopWorker(input.workerId),
     });
     this.unregisterProvider = sessionMcpServerProviders.register(async (context) => {
       const identity = this.identify(context.conversationId);
@@ -130,6 +135,7 @@ export class ProjectAgentOrchestrator {
   /** Resolves once every tool call and session state seen so far was handled. */
   async settled(): Promise<void> {
     for (const attachment of this.attachments.values()) await attachment.link.idle();
+    while (this.backgroundWork.size > 0) await Promise.all([...this.backgroundWork]);
     await this.observer.idle();
   }
 
@@ -240,6 +246,30 @@ export class ProjectAgentOrchestrator {
         this.observer.watchAgent(agent, attachment.client);
       }
     }
+    // Not awaited: waking sessions must not hold up the other participants of the attach.
+    this.background(this.router.deliverPending());
+  }
+
+  /** Runs work nobody waits for; `settled` does, and a failure is logged, never thrown. */
+  private background(work: Promise<unknown>): void {
+    const tracked: Promise<void> = work
+      .then(() => undefined)
+      .catch((error: unknown) => {
+        this.deps.logger.warn('Project Agent: background work failed', {
+          error: errorMessage(error),
+        });
+      })
+      .finally(() => this.backgroundWork.delete(tracked));
+    this.backgroundWork.add(tracked);
+  }
+
+  /** The UI's stop action on a worker. */
+  async stopWorker(workerId: string): Promise<ServiceResult<void>> {
+    const worker = getWorker(this.deps.service.db, workerId);
+    if (!worker) return err(projectAgentError('not-found', 'That worker no longer exists.'));
+    const stopped = await this.control.stop(worker, 'Stopped by the user.');
+    if (!stopped.success) return err(projectAgentError('host-offline', stopped.error.message));
+    return ok<void>(undefined);
   }
 
   private async projectsOn(host: HostRef): Promise<string[]> {
