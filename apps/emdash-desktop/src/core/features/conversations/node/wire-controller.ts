@@ -32,6 +32,7 @@ import {
 } from '@core/services/attachments/node/prepare-terminal-files';
 import { forwardLiveModel } from '@core/services/runtime-clients/node/forward-live-model';
 import { conversationsContract } from '../api';
+import { sessionMcpServerProviders } from '../api/node/session-mcp-servers';
 import {
   throwConversationsRuntimeResolveError,
   type ConversationsAcpStartInput,
@@ -292,16 +293,14 @@ export function createConversationsWireController(
         ),
       attach: async ({ conversationId }, meta) => {
         const runtimeTarget = await target(conversationId);
-        const input = runtimeTarget.acpInput;
-        if (!input) throw missingAcpInputError(runtimeTarget);
+        const input = await acpStartInput(runtimeTarget, options.logger);
         return withConversationRuntime(options, Promise.resolve(runtimeTarget), (client) =>
           client.acp.attach(input, callOptions(meta))
         );
       },
       startSession: async ({ conversationId, mode }, meta) => {
         const runtimeTarget = await target(conversationId);
-        const input = runtimeTarget.acpInput;
-        if (!input) throw missingAcpInputError(runtimeTarget);
+        const input = await acpStartInput(runtimeTarget, options.logger);
         return withConversationRuntime(options, Promise.resolve(runtimeTarget), async (client) => {
           const result = await client.acp.startSession(
             { ...input, mode },
@@ -410,6 +409,29 @@ function missingAcpInputError(target: ConversationRuntimeTarget): Error {
     );
   }
   return new Error(`Conversation '${target.conversationId}' is not an ACP conversation`);
+}
+
+/**
+ * The ACP start input of a target, with the tool servers that registered slices add to this
+ * session. They are resolved here, where a session is attached or started, and not with the
+ * target, which is resolved for every conversation call.
+ */
+async function acpStartInput(
+  target: ConversationRuntimeTarget,
+  logger: Logger
+): Promise<ConversationsAcpStartInput> {
+  const input = target.acpInput;
+  if (!input) throw missingAcpInputError(target);
+  const mcpServers = await sessionMcpServerProviders.resolve(
+    {
+      conversationId: target.conversationId,
+      projectId: target.projectId,
+      taskId: target.taskId,
+      host: target.host,
+    },
+    { logger }
+  );
+  return mcpServers.length > 0 ? { ...input, mcpServers } : input;
 }
 
 async function resolveConversationRuntimeTarget(

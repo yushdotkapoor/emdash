@@ -6,6 +6,19 @@ import { acpSetOptionErrorSchema } from './errors';
 import { providerOptionValueSchema, providerOptionValuesSchema } from './models/config';
 import { transcriptPositionSchema, transcriptCoverageSchema } from './models/transcript';
 
+/**
+ * A tool server the host adds to one session, next to the provider's own MCP servers. It is
+ * passed to the provider as an HTTP MCP server and is never persisted: its headers may carry a
+ * credential. `trusted` lets the runtime allow that server's tool calls without asking.
+ */
+export const injectedMcpServerSchema = z.object({
+  name: z.string(),
+  url: z.string().url(),
+  headers: z.array(z.object({ name: z.string(), value: z.string() })),
+  trusted: z.boolean().optional(),
+});
+export type InjectedMcpServer = z.infer<typeof injectedMcpServerSchema>;
+
 export const acpStartInputSchema = z.object({
   conversationId: z.string(),
   providerId: z.string(),
@@ -14,6 +27,7 @@ export const acpStartInputSchema = z.object({
   options: providerOptionValuesSchema.optional(),
   initialQueue: z.array(promptInputSchema).optional(),
   env: z.record(z.string(), z.string()).optional(),
+  mcpServers: z.array(injectedMcpServerSchema).optional(),
 });
 export type AcpStartInputWire = z.infer<typeof acpStartInputSchema>;
 

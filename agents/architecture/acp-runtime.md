@@ -184,9 +184,38 @@ replay rather than the evicted process.
 
 ## Permissions
 
-Chat sessions use the provider's native permission/access mode. Every permission request that
-reaches Emdash remains interactive; the permission broker never automatically chooses an option.
-Pending requests are cancelled on teardown. There is no separate ACP auto-approval setting or command.
+Chat sessions use the provider's native permission/access mode. A permission request that reaches
+Emdash remains interactive, with one exception described below. Pending requests are cancelled on
+teardown. There is no separate ACP auto-approval setting or command.
+
+### Injected tool servers
+
+A start input may carry `mcpServers`: HTTP tool servers the host adds to that one session (the agent
+channel is the only producer today). The runtime appends them to the provider's own MCP servers in
+`session/new` and `session/load`. An injected server replaces a provider-configured server of the same
+name, a second injected entry with an already-used name is dropped, and all of them are dropped with a
+warning when the provider reports no HTTP MCP support. Injected servers stay on the in-memory start
+descriptor: they are never written to the session intent or to logs, because their headers can carry a
+credential. A session restored from its intent therefore has none until the host starts it again with
+fresh ones.
+
+An injected server may be marked `trusted`. `SessionManager.handlePermissionRequest` answers a request
+itself only when all of the following hold, and then only by selecting the request's `allow_once`
+option:
+
+- the tool call carries `_meta.claudeCode.mcpServer` with `source` equal to `dynamic` (the adapter's
+  marker for a server passed in `session/new` / `session/load`), and
+- its `name` is a trusted injected server of that session, and
+- the request offers an option of kind `allow_once`.
+
+Such a request never enters `pendingPermissions`. Everything else is unchanged and waits for the user:
+other servers, a same-named server from the provider's or the user's own configuration (its `source`
+is not `dynamic`), an untrusted injected server, and a trusted request with no `allow_once` option.
+"Always allow" is never selected. The match never reads the title, the `mcp__<server>__<tool>` name
+or `rawInput`, which a model, a tool server or a provider configuration can shape. Adapters that
+report no provenance never match; this includes `codex-acp`, whose requests stay interactive. The
+rule lives in `node/runtime/trusted-servers.ts`; the adapter payloads it is based on are recorded in
+`packages/core/src/runtimes/agent-channel/README.md`.
 
 TUI auto-approve remains a provider CLI launch setting, remembered per host/provider/transport.
 New TUI automations default to false and require their own opt-in.

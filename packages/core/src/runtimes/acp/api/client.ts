@@ -7,6 +7,7 @@ export {
   type AcpSessionStartMode,
   type AcpStartInputWire,
   type HistoryPage,
+  type InjectedMcpServer,
   type PromptPlacement,
 } from './schemas';
 export * from './models';

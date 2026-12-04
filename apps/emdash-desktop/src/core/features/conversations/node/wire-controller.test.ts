@@ -9,8 +9,9 @@ import { err, ok } from '@emdash/shared';
 import { deferred } from '@emdash/shared/testing';
 import type { LiveSource } from '@emdash/wire/rpc';
 import { encodeTopic, isDownloadFileOpenResult, WireError, type WireFile } from '@emdash/wire/rpc';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { conversationsContract } from '../api';
+import { sessionMcpServerProviders } from '../api/node/session-mcp-servers';
 import type { ConversationsRuntimeResolveError as RuntimeResolveError } from '../api/runtime-adapter';
 import { getProviderSettingsService } from './provider-settings-service';
 import { createConversationsWireController } from './wire-controller';
@@ -148,6 +149,117 @@ describe('createConversationsWireController', () => {
       { host: formatHostRef(target.host), providerId: target.providerId },
       { transport: 'acp', options: { model: 'b' } }
     );
+  });
+
+  describe('session tool servers', () => {
+    const channelServer = {
+      name: 'emdash',
+      url: 'http://127.0.0.1:41000/mcp',
+      headers: [{ name: 'Authorization', value: 'Bearer test-token' }],
+      trusted: true,
+    };
+    const context = {
+      conversationId: target.conversationId,
+      projectId: target.projectId,
+      taskId: target.taskId,
+      host: target.host,
+    };
+
+    it('adds the servers of registered providers to a session start', async () => {
+      const provider = vi.fn(async () => [channelServer]);
+      onTestFinished(sessionMcpServerProviders.register(provider));
+      const startSession = vi.fn(async () => ok({ sessionId: 'session-1' }));
+      const controller = setupController({ client: { acp: { startSession } } });
+
+      await controller.call('acp.startSession', {
+        conversationId: target.conversationId,
+        mode: 'resume',
+      });
+
+      expect(provider).toHaveBeenCalledExactlyOnceWith(context);
+      expect(startSession).toHaveBeenCalledWith(
+        { ...target.acpInput, mcpServers: [channelServer], mode: 'resume' },
+        { timeoutMs: 0 }
+      );
+    });
+
+    it('adds the servers of registered providers to an attach', async () => {
+      const provider = vi.fn(async () => [channelServer]);
+      onTestFinished(sessionMcpServerProviders.register(provider));
+      const attach = vi.fn(async () => ok({ sessionId: null }));
+      const controller = setupController({ client: { acp: { attach } } });
+
+      await controller.call('acp.attach', { conversationId: target.conversationId });
+
+      expect(provider).toHaveBeenCalledExactlyOnceWith(context);
+      expect(attach).toHaveBeenCalledWith({ ...target.acpInput, mcpServers: [channelServer] }, {});
+    });
+
+    it('resolves providers against the host of the conversation', async () => {
+      const host = hostRef('remote', 'server-tools');
+      const provider = vi.fn(async () => []);
+      onTestFinished(sessionMcpServerProviders.register(provider));
+      const startSession = vi.fn(async () => ok({ sessionId: 'session-1' }));
+      const controller = setupController({ host, client: { acp: { startSession } } });
+
+      await controller.call('acp.startSession', {
+        conversationId: target.conversationId,
+        mode: 'fresh',
+      });
+
+      expect(provider).toHaveBeenCalledExactlyOnceWith({ ...context, host });
+    });
+
+    it('starts without the servers of a provider that fails', async () => {
+      const other = { ...channelServer, name: 'other', trusted: undefined };
+      onTestFinished(
+        sessionMcpServerProviders.register(async () => {
+          throw new Error('channel offline');
+        })
+      );
+      onTestFinished(sessionMcpServerProviders.register(async () => [other]));
+      const startSession = vi.fn(async () => ok({ sessionId: 'session-1' }));
+      const controller = setupController({ client: { acp: { startSession } } });
+
+      await expect(
+        controller.call('acp.startSession', {
+          conversationId: target.conversationId,
+          mode: 'resume',
+        })
+      ).resolves.toEqual(ok({ sessionId: 'session-1' }));
+
+      expect(startSession).toHaveBeenCalledWith(
+        { ...target.acpInput, mcpServers: [other], mode: 'resume' },
+        { timeoutMs: 0 }
+      );
+    });
+
+    it('does not ask providers for other conversation calls', async () => {
+      const provider = vi.fn(async () => [channelServer]);
+      onTestFinished(sessionMcpServerProviders.register(provider));
+      const terminate = vi.fn(async () => ok(undefined));
+      const controller = setupController({ client: { acp: { terminate } } });
+
+      await controller.call('acp.terminate', { conversationId: target.conversationId });
+
+      expect(provider).not.toHaveBeenCalled();
+    });
+
+    it('sends no server list when no provider contributes one', async () => {
+      onTestFinished(sessionMcpServerProviders.register(async () => []));
+      const startSession = vi.fn(async () => ok({ sessionId: 'session-1' }));
+      const controller = setupController({ client: { acp: { startSession } } });
+
+      await controller.call('acp.startSession', {
+        conversationId: target.conversationId,
+        mode: 'resume',
+      });
+
+      expect(startSession.mock.calls[0]).toStrictEqual([
+        { ...target.acpInput, mode: 'resume' },
+        { timeoutMs: 0 },
+      ]);
+    });
   });
 
   it.each(['resume', 'fresh'] as const)(

@@ -447,6 +447,16 @@ export class ConversationHandle {
     this.updateConfigured(configuredFromDescriptor(this.descriptor));
   }
 
+  /**
+   * Takes the injected tool servers of the latest start. They live on the in-memory descriptor
+   * only (the intent never stores them), so every start has to bring its own; a start that
+   * names none leaves the previous ones in place.
+   */
+  refreshInjectedMcpServers(servers: AcpStartInput['mcpServers']): void {
+    if (!this.isCurrent() || servers === undefined) return;
+    this.descriptor = { ...this.descriptor, mcpServers: servers };
+  }
+
   saveIntent(): void {
     if (this.isCurrent()) this.deps.saveIntent();
   }

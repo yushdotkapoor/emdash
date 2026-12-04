@@ -1,5 +1,6 @@
 import type { McpServer as AcpMcpServer } from '@agentclientprotocol/sdk';
 import type { McpServerRegistration } from '#primitives/mcp/api';
+import type { InjectedMcpServer } from '#runtimes/acp/api/schemas';
 
 export interface AcpMcpCapabilities {
   http: boolean;
@@ -23,6 +24,58 @@ export function registrationsToAcpMcpServers(
   }
 
   return servers;
+}
+
+export type DroppedInjectedMcpServer = {
+  name: string;
+  reason: 'http-unsupported' | 'duplicate-name';
+};
+
+export type MergedSessionMcpServers = {
+  servers: AcpMcpServer[];
+  /** Names of the injected servers that were kept and are marked trusted. */
+  trustedNames: Set<string>;
+  dropped: DroppedInjectedMcpServer[];
+};
+
+/**
+ * Adds the host's injected servers to the provider's own. An injected server replaces a
+ * provider server of the same name, so the name of a session-passed server identifies exactly
+ * one definition, the one the host chose. A name is trusted only if the entry that was kept
+ * for it is marked trusted.
+ */
+export function mergeInjectedMcpServers(
+  providerServers: readonly AcpMcpServer[],
+  injected: readonly InjectedMcpServer[],
+  capabilities: AcpMcpCapabilities
+): MergedSessionMcpServers {
+  if (!capabilities.http) {
+    return {
+      servers: [...providerServers],
+      trustedNames: new Set(),
+      dropped: injected.map((server) => ({ name: server.name, reason: 'http-unsupported' })),
+    };
+  }
+
+  const kept = new Map<string, InjectedMcpServer>();
+  const dropped: DroppedInjectedMcpServer[] = [];
+  for (const server of injected) {
+    if (kept.has(server.name)) dropped.push({ name: server.name, reason: 'duplicate-name' });
+    else kept.set(server.name, server);
+  }
+
+  const servers: AcpMcpServer[] = providerServers.filter((server) => !kept.has(server.name));
+  const trustedNames = new Set<string>();
+  for (const server of kept.values()) {
+    servers.push({
+      type: 'http',
+      name: server.name,
+      url: server.url,
+      headers: server.headers.map((header) => ({ name: header.name, value: header.value })),
+    });
+    if (server.trusted === true) trustedNames.add(server.name);
+  }
+  return { servers, trustedNames, dropped };
 }
 
 export function summarizeAcpMcpServers(

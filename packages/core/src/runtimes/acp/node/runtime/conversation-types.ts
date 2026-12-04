@@ -20,6 +20,8 @@ export interface SessionRecord {
   connectionLeaseState: ConnectionLeaseState;
   cell: SessionCell;
   mcpServers: SessionMcpServer[];
+  /** Injected servers of this session whose tool calls are allowed without asking. */
+  trustedMcpServers?: ReadonlySet<string>;
   machineStateBinding: { dispose(): void };
   disposed: boolean;
 }
