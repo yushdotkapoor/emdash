@@ -1,0 +1,74 @@
+import { randomUUID } from 'node:crypto';
+import type { Logger } from '@emdash/shared/logger';
+import type { AppDb } from '@core/services/app-db/node/db';
+import { projects } from '@core/services/app-db/node/schema';
+import { sweepMissingProjects } from '../../node/repo/project-data';
+import { openProjectAgentStore, projectAgentDatabasePath } from '../../node/store/open-store';
+import { ProjectAgentService } from './project-agent-service';
+
+export type ProjectAgentServiceHandle = {
+  readonly service: ProjectAgentService;
+  /** Closes the slice's store. Idempotent. */
+  close(): void;
+};
+
+/**
+ * Opens the slice's store, removes the rows of projects that no longer exist, and builds the
+ * service. `liveProjectIds` is every project the app database still has a row for.
+ *
+ * An empty list skips the sweep: a fresh, replaced or unreadable app database must not empty
+ * the store. Rows left over by that are removed by the next start that sees a project.
+ */
+export function startProjectAgentService(options: {
+  databasePath: string;
+  liveProjectIds: readonly string[];
+  logger: Logger;
+}): ProjectAgentServiceHandle {
+  const store = openProjectAgentStore(options.databasePath);
+  try {
+    if (options.liveProjectIds.length > 0) {
+      const removed = sweepMissingProjects(store.db, [...options.liveProjectIds]);
+      if (removed > 0) {
+        options.logger.info('Removed Project Agent data of projects that no longer exist', {
+          projects: removed,
+        });
+      }
+    }
+  } catch (error) {
+    // The sweep is housekeeping; a failure must not keep the app from starting.
+    options.logger.warn('Project Agent startup sweep failed', { error: String(error) });
+  }
+  const service = new ProjectAgentService({
+    db: store.db,
+    newId: randomUUID,
+    now: Date.now,
+    logger: options.logger,
+  });
+  return { service, close: () => store.close() };
+}
+
+/**
+ * Desktop composition: the store sits beside the app database, and the live projects are
+ * every row of the app database's `projects` table, including ones still being deleted (their
+ * rows go when the project-deleted hook fires).
+ */
+export async function bootProjectAgentService(options: {
+  appDb: AppDb;
+  appDatabasePath: string;
+  logger: Logger;
+}): Promise<ProjectAgentServiceHandle> {
+  let liveProjectIds: string[] = [];
+  try {
+    const rows = await options.appDb.select({ id: projects.id }).from(projects);
+    liveProjectIds = rows.map((row) => row.id);
+  } catch (error) {
+    options.logger.warn('Could not list projects for the Project Agent startup sweep', {
+      error: String(error),
+    });
+  }
+  return startProjectAgentService({
+    databasePath: projectAgentDatabasePath(options.appDatabasePath),
+    liveProjectIds,
+    logger: options.logger,
+  });
+}

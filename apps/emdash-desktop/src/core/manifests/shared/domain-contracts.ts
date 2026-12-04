@@ -15,6 +15,7 @@ import { promptLibraryContract, promptLibraryDomain } from '@core/features/libra
 import { machinesContract, machinesDomain } from '@core/features/machines/api';
 import { mcpContract, mcpDomain } from '@core/features/mcp/api';
 import { previewServersContract, previewServersDomain } from '@core/features/preview-servers/api';
+import { projectAgentContract, projectAgentDomain } from '@core/features/project-agent/api';
 import { projectsDomain, projectsWireContract } from '@core/features/projects/api';
 import { repositoryContract, repositoryDomain } from '@core/features/repository/api';
 import { searchContract, searchDomain } from '@core/features/search/api';
@@ -91,5 +92,6 @@ export const desktopDomainContracts = {
   [tasksDomain]: tasksWireContract,
   [updatesDomain]: updatesContract,
   [waitlistDomain]: waitlistContract,
+  [projectAgentDomain]: projectAgentContract,
   [desktopHostDomain]: desktopHostContract,
 } as const;

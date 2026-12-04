@@ -65,6 +65,8 @@ import {
 import { LocalSettingsSync } from '@core/features/machines/node/local-settings-sync';
 import { previewServerService } from '@core/features/preview-servers/api/node/preview-server-service-instance';
 import { PreviewServerAccessService } from '@core/features/preview-servers/node/preview-server-access-service';
+import { bootProjectAgentService } from '@core/features/project-agent/api/node/create-project-agent-service';
+import type { ProjectAgentService } from '@core/features/project-agent/api/node/project-agent-service';
 import type { ProjectAttachmentManager } from '@core/features/projects/api/node/project-attachment-manager';
 import { projectEvents } from '@core/features/projects/api/node/project-events';
 import {
@@ -158,6 +160,7 @@ import { executeOAuthFlow } from '@main/core/shared/oauth-flow';
 import { getTerminalColorEnv } from '@main/core/terminal-shell/color-env';
 import { runLocalCommand } from '@main/core/utils/exec';
 import { cleanupLegacyOperationsDatabases } from '@main/db/legacy-operations-cleanup';
+import { resolveDatabasePath } from '@main/db/path';
 import type { DesktopRuntimes } from '@main/gateway/desktop-runtimes';
 import { createDesktopWorkspaceRuntimeAcquirer } from '@main/gateway/workspace-runtime';
 import { setBrowserCorsRelaxationSettings } from '@main/host/browser/browser-profile-session';
@@ -194,6 +197,7 @@ export type ServicesBundle = {
   readonly notifications: ReturnType<typeof createNotificationService>;
   readonly previewServerAccess: PreviewServerAccessService;
   readonly promptLibrary: ReturnType<typeof createPromptLibraryService>;
+  readonly projectAgent: ProjectAgentService;
   readonly projectDeletion: ProjectDeletionDependencies;
   readonly projects: ProjectAttachmentManager;
   readonly projectSettings: ProjectSettingsService;
@@ -374,6 +378,20 @@ export async function bootServices(
   appScope.add(
     projectEvents.on('project:deleted', (projectId) => {
       previewServerAccess.forgetProject(projectId);
+    })
+  );
+  // The Project Agent slice keeps its state in its own database beside the app database. The
+  // scope closes it at shutdown, and also when a later boot step fails.
+  const projectAgentHandle = await bootProjectAgentService({
+    appDb: db,
+    appDatabasePath: resolveDatabasePath(),
+    logger: log,
+  });
+  appScope.add(() => projectAgentHandle.close());
+  const projectAgentService = projectAgentHandle.service;
+  appScope.add(
+    projectEvents.on('project:deleted', (projectId) => {
+      projectAgentService.onProjectDeleted(projectId);
     })
   );
   const workspaceRegistryBackfill = new WorkspaceRegistryBackfillService({
@@ -936,6 +954,7 @@ export async function bootServices(
     notifications: notificationService,
     previewServerAccess,
     promptLibrary: promptLibraryService,
+    projectAgent: projectAgentService,
     projectDeletion,
     projects: projectManager,
     projectSettings: projectSettingsService,

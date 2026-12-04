@@ -110,6 +110,7 @@ export function createDesktopWireOptions(
     previewServerAccess: services.previewServerAccess,
     projectDeletion: services.projectDeletion,
     promptLibrary: services.promptLibrary,
+    projectAgent: services.projectAgent,
     projects: services.projects,
     projectSettings: services.projectSettings,
     pullRequestsRegistration: services.pullRequestsRegistration,

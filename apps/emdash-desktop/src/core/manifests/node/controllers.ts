@@ -44,6 +44,8 @@ import { createMachinesWireController } from '@core/features/machines/node/wire-
 import { createMcpWireController } from '@core/features/mcp/node/wire-controller';
 import type { PreviewServerAccessOperations } from '@core/features/preview-servers/node/preview-server-access-service';
 import { createPreviewServersWireController } from '@core/features/preview-servers/node/wire-controller';
+import type { ProjectAgentService } from '@core/features/project-agent/api/node/project-agent-service';
+import { createProjectAgentWireController } from '@core/features/project-agent/node/wire-controller';
 import type { ProjectAttachmentManager } from '@core/features/projects/api/node/project-attachment-manager';
 import { loadStoredGitSettings } from '@core/features/projects/api/node/settings/effective-settings';
 import type { ProjectSettingsService } from '@core/features/projects/api/node/settings/project-settings-service';
@@ -148,6 +150,7 @@ export type DesktopControllerContext = {
   readonly previewServerAccess: PreviewServerAccessOperations;
   readonly projectDeletion: ProjectDeletionDependencies;
   readonly promptLibrary: PromptLibraryService;
+  readonly projectAgent: ProjectAgentService;
   readonly projects: ProjectAttachmentManager;
   readonly projectSettings: ProjectSettingsService;
   readonly pullRequestsRegistration?: { refreshOpenProject(projectId: string): Promise<void> };
@@ -403,6 +406,14 @@ export const desktopNodeControllers = {
   },
   browser: {
     create: ({ browserOperations }) => createBrowserWireController(browserOperations),
+  },
+  projectAgent: {
+    create: ({ projectAgent, scope }) =>
+      controllerFromImpl(
+        desktopDomainContracts.projectAgent,
+        createProjectAgentWireController({ service: projectAgent }),
+        scope
+      ),
   },
   conversations: {
     create: ({
