@@ -6,6 +6,7 @@ import {
 } from '@emdash/core/runtimes/acp/api';
 import {
   agentChannelContract,
+  TOOLSETS,
   type ChannelCall,
   type ChannelSession,
   type InjectedServer,
@@ -127,6 +128,8 @@ export function createFakeAcp() {
     lastAssistantText: new Map<string, string>(),
     failStart: null as string | null,
     failPrompts: false,
+    /** Runs inside `startSession` before it answers, as a slow provider start does. */
+    onStart: null as ((conversationId: string) => void | Promise<void>) | null,
     state: stateOf,
     config: configOf,
     /** Reports the session's model option, as a provider does after the session starts. */
@@ -211,16 +214,18 @@ export function createFakeAcp() {
     attach: async (input) => {
       fake.log.push(`attach:${input.conversationId}`);
       fake.attached.push(input);
-      return ok({ sessionId: null });
+      const live = fake.started.some((entry) => entry.conversationId === input.conversationId);
+      return ok({ sessionId: live ? `session-${input.conversationId}` : null });
     },
     startSession: async (input) => {
       fake.log.push(`startSession:${input.conversationId}`);
       if (fake.failStart !== null) {
         return err({
           type: 'spawn_failed',
-          error: { name: 'Error', message: fake.failStart },
+          cause: { name: 'Error', message: fake.failStart },
         });
       }
+      await fake.onStart?.(input.conversationId);
       fake.started.push(input);
       return ok({ sessionId: `session-${input.conversationId}` });
     },
@@ -394,6 +399,10 @@ export function createFakeChannel() {
     dispose: () => wire.dispose(),
   });
 }
+
+const TOOL_DELIVERY = new Map<string, ToolDelivery>(
+  [...TOOLSETS.manager, ...TOOLSETS.worker].map((tool) => [tool.name, tool.delivery])
+);
 
 export type FakeTask = {
   id: string;
@@ -602,4 +611,28 @@ export function createFakeHost(
       if (!options.store) store.cleanup();
     },
   };
+}
+
+/** The outcome the channel answers a tool call of `conversationId` with. */
+export async function callTool(
+  host: FakeHost,
+  conversationId: string,
+  tool: string,
+  input: unknown,
+  delivery: ToolDelivery = TOOL_DELIVERY.get(tool) ?? 'wait'
+): Promise<RespondOutcome> {
+  const call = host.channel.pushCall(conversationId, tool, input, delivery);
+  return host.channel.waitForResponse(call.callId);
+}
+
+/** The result of a tool call that must succeed. */
+export async function callToolOk<T = Record<string, unknown>>(
+  host: FakeHost,
+  conversationId: string,
+  tool: string,
+  input: unknown
+): Promise<T> {
+  const outcome = await callTool(host, conversationId, tool, input);
+  if (!outcome.ok) throw new Error(`${tool} failed: ${outcome.code}: ${outcome.message}`);
+  return outcome.result as T;
 }

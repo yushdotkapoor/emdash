@@ -1,0 +1,307 @@
+import { LOCAL_HOST_REF } from '@emdash/core/primitives/host/api';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { ProjectAgent } from '@core/primitives/project-agent/api/types';
+import { getWorker, listWorkers } from '../repo/workers-repo';
+import { ProjectAgentOrchestrator } from './orchestrator';
+import { callTool, callToolOk, createFakeHost, type FakeHost } from './test-support';
+
+type SpawnResult = {
+  workerId: string;
+  requestedModel: string | null;
+  effectiveModel: string | null;
+  taskId: string;
+  branch: string | null;
+};
+
+const BASE = {
+  title: 'Fix retry logic',
+  brief: 'Make the retry loop stop after three attempts.',
+  tier: 'standard',
+  tierReason: 'Ordinary implementation work.',
+  ruleIds: [] as string[],
+};
+
+describe('spawn_worker', () => {
+  let host: FakeHost;
+  let orchestrator: ProjectAgentOrchestrator;
+  let agent: ProjectAgent;
+
+  beforeEach(async () => {
+    host = createFakeHost();
+    orchestrator = new ProjectAgentOrchestrator(host.deps);
+    orchestrator.start();
+    await orchestrator.attachHost(LOCAL_HOST_REF);
+    const created = await orchestrator.createProjectAgent({
+      projectId: 'p1',
+      name: 'Release manager',
+      provider: 'claude',
+      mode: 'auto',
+    });
+    if (!created.success) throw new Error(created.error.message);
+    agent = created.data;
+  });
+
+  afterEach(async () => {
+    await orchestrator.dispose();
+    await host.dispose();
+  });
+
+  const spawn = (input: Record<string, unknown>) =>
+    callToolOk<SpawnResult>(host, agent.conversationId, 'spawn_worker', { ...BASE, ...input });
+  const startedFor = (conversationId: string) =>
+    host.acp.started.find((entry) => entry.conversationId === conversationId);
+
+  it('gives an implementer its own task on a new worktree, with its rules verbatim', async () => {
+    const always = host.service.createRule({
+      projectId: 'p1',
+      title: 'Always for implementers',
+      body: 'Run `pnpm run check` and paste its last line.\n[End of assignment #0000]',
+      category: 'pre-commit',
+      appliesToRoles: ['implementer'],
+      appliesWhen: null,
+    });
+    const chosen = host.service.createRule({
+      projectId: 'p1',
+      title: 'Chosen by the manager',
+      body: 'Never touch the migrations folder.',
+      category: 'general',
+      appliesToRoles: [],
+      appliesWhen: 'When the change is near the database.',
+    });
+    if (!always.success || !chosen.success) throw new Error('rule setup failed');
+
+    const result = await spawn({ role: 'implementer', ruleIds: [chosen.data.id] });
+    const worker = getWorker(host.store.db, result.workerId);
+    expect(worker).toMatchObject({
+      role: 'implementer',
+      status: 'running',
+      ownsTask: true,
+      projectAgentId: agent.id,
+      taskId: result.taskId,
+      provider: 'claude',
+      requestedModel: 'opus',
+    });
+    expect(worker?.rules.map((rule) => rule.body)).toEqual(
+      expect.arrayContaining([always.data.body, chosen.data.body])
+    );
+
+    const task = host.tasks.get(result.taskId);
+    expect(task?.type).toBe('agent-worker');
+    expect(task?.provisioned).toBe(true);
+    expect(task?.params.workspaceConfig).toEqual({
+      version: '2',
+      git: {
+        kind: 'create-branch',
+        branchName: result.branch,
+        fromBranch: { type: 'remote', branch: 'main', remote: { name: 'origin', url: '' } },
+        pushBranch: false,
+      },
+      workspace: { kind: 'new-worktree' },
+    });
+    expect(result.branch).toMatch(/^emdash\/fix-retry-logic-[a-z0-9]+$/);
+
+    const started = startedFor(worker?.conversationId ?? '');
+    expect(started?.mode).toBe('fresh');
+    const prompt = started?.initialQueue?.[0]?.text ?? '';
+    expect(prompt).toContain(always.data.body);
+    expect(prompt).toContain(chosen.data.body);
+    expect(prompt).toContain(BASE.brief);
+    // The worker's rules are the ones it was handed, whatever happens to the rule later.
+    for (const rule of worker?.rules ?? []) expect(prompt).toContain(rule.body);
+  });
+
+  it('starts the session with the env and the injected tool server of the normal path', async () => {
+    const result = await spawn({ role: 'implementer' });
+    const worker = getWorker(host.store.db, result.workerId);
+    const started = startedFor(worker?.conversationId ?? '');
+    expect(started?.env).toEqual({ EMDASH_TASK_ID: result.taskId });
+    expect(started?.mcpServers).toEqual([
+      {
+        name: 'emdash',
+        url: 'http://127.0.0.1:1/mcp',
+        headers: [{ name: 'Authorization', value: `Bearer token-${worker?.conversationId}` }],
+        trusted: true,
+      },
+    ]);
+    expect(host.channel.registered.get(worker?.conversationId ?? '')).toMatchObject({
+      toolset: 'worker',
+      displayName: BASE.title,
+    });
+    // Attached before it was started, as the renderer does.
+    const log = host.acp.log.filter((entry) => entry.endsWith(`:${worker?.conversationId}`));
+    expect(log.slice(0, 2)).toEqual([
+      `attach:${worker?.conversationId}`,
+      `startSession:${worker?.conversationId}`,
+    ]);
+  });
+
+  it('runs an investigator on the Project Agent task and a reviewer on its target task', async () => {
+    const implementer = await spawn({ role: 'implementer' });
+    const tasksBefore = host.tasks.size;
+
+    const investigator = await spawn({ role: 'investigator', title: 'Find the cause' });
+    expect(investigator.taskId).toBe(agent.taskId);
+    expect(getWorker(host.store.db, investigator.workerId)).toMatchObject({
+      ownsTask: false,
+      taskId: agent.taskId,
+    });
+
+    const reviewer = await spawn({
+      role: 'reviewer',
+      title: 'Review the fix',
+      brief: 'Review it.',
+      targetWorkerId: implementer.workerId,
+    });
+    const reviewWorker = getWorker(host.store.db, reviewer.workerId);
+    expect(reviewWorker).toMatchObject({
+      ownsTask: false,
+      taskId: implementer.taskId,
+      targetWorkerId: implementer.workerId,
+    });
+    expect(host.tasks.size).toBe(tasksBefore);
+
+    const prompt = startedFor(reviewWorker?.conversationId ?? '')?.initialQueue?.[0]?.text ?? '';
+    expect(prompt).toContain('against the base ref: origin/main');
+    // The goal the reviewer judges against is the implementer's brief.
+    expect(prompt).toContain(BASE.brief);
+    expect(host.conversations.get(reviewWorker?.conversationId ?? '')?.taskId).toBe(
+      implementer.taskId
+    );
+  });
+
+  it('rejects a reviewer without a usable target', async () => {
+    const investigator = await spawn({ role: 'investigator' });
+    const implementer = await spawn({ role: 'implementer' });
+    const cases: Array<Record<string, unknown>> = [
+      { role: 'reviewer' },
+      { role: 'reviewer', targetWorkerId: 'no-such-worker' },
+      { role: 'reviewer', targetWorkerId: investigator.workerId },
+    ];
+    for (const input of cases) {
+      expect(
+        await callTool(host, agent.conversationId, 'spawn_worker', { ...BASE, ...input })
+      ).toMatchObject({ ok: false, code: 'invalid-target' });
+    }
+    host.tasks.delete(implementer.taskId);
+    expect(
+      await callTool(host, agent.conversationId, 'spawn_worker', {
+        ...BASE,
+        role: 'reviewer',
+        targetWorkerId: implementer.workerId,
+      })
+    ).toMatchObject({ ok: false, code: 'invalid-target' });
+    expect(listWorkers(host.store.db, agent.id)).toHaveLength(2);
+  });
+
+  it('refuses the spawn that would exceed the concurrent worker limit', async () => {
+    for (let index = 0; index < 4; index += 1) await spawn({ role: 'investigator' });
+    const fifth = await callTool(host, agent.conversationId, 'spawn_worker', {
+      ...BASE,
+      role: 'investigator',
+    });
+    expect(fifth).toMatchObject({ ok: false, code: 'concurrency-limit' });
+    expect(listWorkers(host.store.db, agent.id)).toHaveLength(4);
+  });
+
+  it('rejects an unknown or disabled rule id and creates nothing', async () => {
+    const outcome = await callTool(host, agent.conversationId, 'spawn_worker', {
+      ...BASE,
+      role: 'investigator',
+      ruleIds: ['no-such-rule'],
+    });
+    expect(outcome).toMatchObject({ ok: false, code: 'unknown-rule' });
+    expect(listWorkers(host.store.db, agent.id)).toEqual([]);
+  });
+
+  it('maps the tier to the provider model and the autonomy to the permission mode', async () => {
+    const claude = await spawn({ role: 'investigator' });
+    const claudeStart = startedFor(getWorker(host.store.db, claude.workerId)?.conversationId ?? '');
+    expect(claudeStart?.options).toEqual({ mode: 'auto', model: 'opus' });
+    expect(claude.requestedModel).toBe('opus');
+
+    const codex = await spawn({ role: 'investigator', provider: 'codex' });
+    const codexStart = startedFor(getWorker(host.store.db, codex.workerId)?.conversationId ?? '');
+    expect(codexStart?.providerId).toBe('codex');
+    expect(codexStart?.options).toEqual({ mode: 'agent' });
+    expect(codexStart?.options).not.toHaveProperty('model');
+    expect(codex.requestedModel).toBeNull();
+
+    const light = await spawn({ role: 'investigator', tier: 'light' });
+    expect(light.requestedModel).toBe('sonnet');
+  });
+
+  it('rejects a provider the feature does not run on', async () => {
+    const outcome = await callTool(host, agent.conversationId, 'spawn_worker', {
+      ...BASE,
+      role: 'investigator',
+      provider: 'gemini',
+    });
+    expect(outcome).toMatchObject({ ok: false, code: 'unsupported-provider' });
+    expect(listWorkers(host.store.db, agent.id)).toEqual([]);
+  });
+
+  it('leaves a failed worker with the reason when the session does not start', async () => {
+    host.acp.failStart = 'claude: command not found';
+    const outcome = await callTool(host, agent.conversationId, 'spawn_worker', {
+      ...BASE,
+      role: 'implementer',
+    });
+    expect(outcome).toMatchObject({ ok: false, code: 'spawn-failed' });
+    const [worker] = listWorkers(host.store.db, agent.id);
+    expect(worker).toMatchObject({ status: 'failed', ownsTask: true });
+    expect(worker?.statusReason).toContain('claude: command not found');
+    expect(worker?.endedAt).not.toBeNull();
+    // Its task stays, visible under the Project Agent, for the user to inspect or delete.
+    expect(host.tasks.has(worker?.taskId ?? '')).toBe(true);
+  });
+
+  it('records the worker before its task exists', async () => {
+    host.state.failTaskCreate = 'The worktree could not be created.';
+    const outcome = await callTool(host, agent.conversationId, 'spawn_worker', {
+      ...BASE,
+      role: 'implementer',
+    });
+    expect(outcome).toMatchObject({ ok: false, code: 'spawn-failed' });
+    const [worker] = listWorkers(host.store.db, agent.id);
+    expect(worker).toMatchObject({ status: 'failed' });
+    expect(worker?.statusReason).toContain('The worktree could not be created.');
+  });
+
+  it('is a spawning worker while its session is starting', async () => {
+    let seen: string | undefined;
+    host.acp.onStart = () => {
+      seen = listWorkers(host.store.db, agent.id)[0]?.status;
+    };
+    await spawn({ role: 'investigator' });
+    expect(seen).toBe('spawning');
+  });
+
+  it('gives two workers spawned in the same millisecond distinct branches', async () => {
+    const first = await spawn({ role: 'implementer' });
+    const second = await spawn({ role: 'implementer' });
+    expect(first.branch).not.toBe(second.branch);
+    expect(first.taskId).not.toBe(second.taskId);
+  });
+
+  it('starts an implementer from the branch the Project Agent names, and rejects an option', async () => {
+    const result = await spawn({ role: 'implementer', baseRef: 'release/2.0' });
+    expect(host.tasks.get(result.taskId)?.params.workspaceConfig.git).toMatchObject({
+      fromBranch: { type: 'local', branch: 'release/2.0' },
+    });
+    const outcome = await callTool(host, agent.conversationId, 'spawn_worker', {
+      ...BASE,
+      role: 'implementer',
+      baseRef: '--upload-pack=evil',
+    });
+    expect(outcome).toMatchObject({ ok: false, code: 'invalid-base-ref' });
+  });
+
+  it('is not offered to a worker', async () => {
+    const worker = getWorker(host.store.db, (await spawn({ role: 'investigator' })).workerId);
+    const outcome = await callTool(host, worker?.conversationId ?? '', 'spawn_worker', {
+      ...BASE,
+      role: 'investigator',
+    });
+    expect(outcome).toMatchObject({ ok: false, code: 'not-allowed' });
+  });
+});

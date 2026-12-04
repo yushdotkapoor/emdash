@@ -1,4 +1,5 @@
 import { formatHostRef, isLocalHostRef, type HostRef } from '@emdash/core/primitives/host/api';
+import type { SpawnWorkerInput } from '@emdash/core/runtimes/agent-channel/api';
 import { err, ok, type Result } from '@emdash/shared';
 import { createScope, KeyedMutex, type Scope } from '@emdash/shared/concurrency';
 import { sessionMcpServerProviders } from '@core/features/conversations/api/node/session-mcp-servers';
@@ -20,12 +21,15 @@ import {
   toolFailure,
   type HostClient,
   type OrchestratorDeps,
-  type ProjectInfo,
+  tool,
+  type TeamAccess,
+  type TeamRuntime,
   type SessionIdentity,
   type ToolFailure,
   type ToolHandlers,
 } from './ports';
 import { createProcessedCallStore } from './processed-call-store';
+import { createSpawner } from './spawner';
 import { createToolHandlers } from './tool-handlers';
 
 type ServiceResult<T> = Result<T, ProjectAgentError>;
@@ -36,9 +40,6 @@ export type HostAttachment = {
   link: ChannelLink;
   scope: Scope;
 };
-
-/** The attached, channel-capable host a project's sessions run on. */
-export type TeamAccess = { project: ProjectInfo; client: HostClient; link: ChannelLink };
 
 /** The provider of a Project Agent or worker session must be one the feature is tested with. */
 export function isSupportedProvider(provider: string): boolean {
@@ -55,11 +56,21 @@ export class ProjectAgentOrchestrator {
   private readonly hostLocks = new KeyedMutex();
   private readonly inFlight = new Map<string, Promise<void>>();
   private readonly handlers: ToolHandlers;
+  private readonly runtime: TeamRuntime;
+  private readonly spawner: ReturnType<typeof createSpawner>;
   private unregisterProvider: (() => void) | null = null;
   private disposed = false;
 
   constructor(private readonly deps: OrchestratorDeps) {
-    this.handlers = createToolHandlers();
+    this.runtime = { deps, access: (projectId) => this.access(projectId) };
+    this.spawner = createSpawner(this.runtime, {
+      sessionStarted: async () => null,
+    });
+    this.handlers = createToolHandlers({
+      spawn_worker: tool<SpawnWorkerInput>((ctx, input) =>
+        this.spawner.spawn(ctx.projectAgent, input)
+      ),
+    });
   }
 
   /** Plugs the orchestrator into the slice service and the conversations injection point. */
@@ -157,7 +168,12 @@ export class ProjectAgentOrchestrator {
       logger: this.deps.logger,
       scope,
     });
-    const attachment: HostAttachment = { host, client: client.data, link, scope };
+    const attachment: HostAttachment = {
+      host,
+      client: client.data,
+      link,
+      scope,
+    };
     this.attachments.set(key, attachment);
     try {
       await link.start();

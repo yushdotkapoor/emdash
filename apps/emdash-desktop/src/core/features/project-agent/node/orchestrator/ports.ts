@@ -7,6 +7,7 @@ import type { GitBranchRef } from '@core/primitives/git/api';
 import type { ProjectAgent, Worker } from '@core/primitives/project-agent/api/types';
 import type { CreateTaskParams, DeleteTaskOptions } from '@core/primitives/tasks/api';
 import type { ProjectAgentService } from '../../api/node/project-agent-service';
+import type { ChannelLink } from './channel-link';
 
 /** The agent-channel client of one host. */
 export type ChannelClient = HostRuntimesClient['agentChannel'];
@@ -133,6 +134,23 @@ export type ToolContext = {
 
 export type ToolHandler = (ctx: ToolContext, input: never) => Promise<ToolResult>;
 export type ToolHandlers = Record<string, ToolHandler>;
+
+/** Types a handler by its tool's input; the channel validated the input against the schema. */
+export function tool<Input>(
+  handler: (ctx: ToolContext, input: Input) => Promise<ToolResult>
+): ToolHandler {
+  return handler as ToolHandler;
+}
+
+/** The attached, channel-capable host a project's sessions run on. */
+export type TeamAccess = { project: ProjectInfo; client: HostClient; link: ChannelLink };
+
+/** What the orchestrator's parts share: the ports, and the live access to a project's host. */
+export type TeamRuntime = {
+  deps: OrchestratorDeps;
+  /** The live access to a project's host, or the typed reason there is none. */
+  access(projectId: string): Promise<Result<TeamAccess, ToolFailure>>;
+};
 
 export function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
