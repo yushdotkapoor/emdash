@@ -1,9 +1,14 @@
 import type { AppDb } from '@core/services/app-db/node/db';
 import { AppDbKeyValueStore } from '@core/services/app-db/node/key-value-store';
-import type { AppSettingsService } from '@core/services/settings/node/app-settings-service';
 import { UPSTREAM_INSTALL_BASE_URL } from './fork-install-base-url';
 
 type UpgradeFlags = { installBaseUrlUpgrade: { completedAt: number } };
+
+/** The two calls this step makes on the app settings service, which this module may not import. */
+export type HostSettingsAccess = {
+  getWithMeta(key: 'remoteMachine'): Promise<{ overrides: { installBaseUrl?: unknown } }>;
+  resetField(key: 'remoteMachine', field: 'installBaseUrl'): Promise<void>;
+};
 
 /**
  * Run-once upgrade step for the move of the workspace-server download location to the fork.
@@ -20,7 +25,7 @@ type UpgradeFlags = { installBaseUrlUpgrade: { completedAt: number } };
  */
 export async function upgradeStoredInstallBaseUrl(deps: {
   db: AppDb;
-  settings: Pick<AppSettingsService, 'getWithMeta' | 'resetField'>;
+  settings: HostSettingsAccess;
 }): Promise<'rewritten' | 'unchanged' | 'already-run'> {
   const flags = new AppDbKeyValueStore<UpgradeFlags>(deps.db, 'workspace-server-fork');
   if ((await flags.getOrThrow('installBaseUrlUpgrade')) !== null) return 'already-run';

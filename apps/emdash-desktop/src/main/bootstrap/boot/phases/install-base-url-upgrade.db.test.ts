@@ -2,11 +2,14 @@ import { openFixture, type FixtureDb } from '@tooling/utils/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appSettingsContributions } from '@core/manifests/node/settings-contributions';
 import {
+  FORK_BASE_URL,
+  UPSTREAM_INSTALL_BASE_URL,
+} from '@core/services/hosts/node/fork-install-base-url';
+import { upgradeStoredInstallBaseUrl } from '@core/services/hosts/node/install-base-url-upgrade';
+import {
   createAppSettingsService,
   type AppSettingsService,
 } from '@core/services/settings/node/app-settings-service';
-import { FORK_BASE_URL, UPSTREAM_INSTALL_BASE_URL } from './fork-install-base-url';
-import { upgradeStoredInstallBaseUrl } from './install-base-url-upgrade';
 
 const FLAG_KEY = 'workspace-server-fork:installBaseUrlUpgrade';
 const MINIO_URL = 'http://minio:9000/emdash-releases/workspace-server';
