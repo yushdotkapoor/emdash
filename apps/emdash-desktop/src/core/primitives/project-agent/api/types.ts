@@ -1,0 +1,235 @@
+import { z } from 'zod';
+
+export const workerRoleSchema = z.enum(['investigator', 'implementer', 'reviewer', 'custom']);
+export type WorkerRole = z.infer<typeof workerRoleSchema>;
+
+export const modelTierSchema = z.enum(['light', 'standard', 'max']);
+export type ModelTier = z.infer<typeof modelTierSchema>;
+
+export const workerStatusSchema = z.enum([
+  'spawning',
+  'running',
+  'awaiting-input',
+  'reported',
+  'failed',
+  'stopped',
+]);
+export type WorkerStatus = z.infer<typeof workerStatusSchema>;
+
+export const ruleCategorySchema = z.enum(['pre-commit', 'review-before-push', 'general']);
+export type RuleCategory = z.infer<typeof ruleCategorySchema>;
+
+export const autonomySchema = z.enum(['supervised', 'balanced', 'autonomous']);
+export type Autonomy = z.infer<typeof autonomySchema>;
+
+export const findingOutcomeSchema = z.enum(['done', 'blocked', 'failed', 'needs-decision']);
+export type FindingOutcome = z.infer<typeof findingOutcomeSchema>;
+
+export const ruleOriginSchema = z.enum(['user', 'agent']);
+export type RuleOrigin = z.infer<typeof ruleOriginSchema>;
+
+export const findingSourceSchema = z.enum(['reported', 'captured']);
+export type FindingSource = z.infer<typeof findingSourceSchema>;
+
+export const agentRefSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('project-agent'), id: z.string() }),
+  z.object({ kind: z.literal('worker'), id: z.string() }),
+]);
+export type AgentRef = z.infer<typeof agentRefSchema>;
+
+// ---------------------------------------------------------------------------
+// Rules
+// ---------------------------------------------------------------------------
+
+const ruleTitleSchema = z.string().trim().min(1).max(200);
+const ruleBodySchema = z.string().min(1).max(20_000);
+const appliesWhenSchema = z.string().max(2_000).nullable();
+
+export const ruleSchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  title: z.string(),
+  body: z.string(),
+  category: ruleCategorySchema,
+  appliesToRoles: z.array(workerRoleSchema),
+  appliesWhen: z.string().nullable(),
+  enabled: z.boolean(),
+  position: z.number(),
+  origin: ruleOriginSchema,
+  revision: z.number(),
+});
+export type Rule = z.infer<typeof ruleSchema>;
+
+/** The exact rule text handed to a worker; it never follows later edits of the rule. */
+export const ruleSnapshotSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  body: z.string(),
+  category: ruleCategorySchema,
+});
+export type RuleSnapshot = z.infer<typeof ruleSnapshotSchema>;
+
+/** The user-editable fields of a new rule. */
+export const ruleDraftSchema = z.object({
+  title: ruleTitleSchema,
+  body: ruleBodySchema,
+  category: ruleCategorySchema,
+  appliesToRoles: z.array(workerRoleSchema),
+  appliesWhen: appliesWhenSchema,
+});
+export type RuleDraft = z.infer<typeof ruleDraftSchema>;
+
+/** A partial edit of a rule. `position` changes go through reorder, not a patch. */
+export const rulePatchSchema = z.object({
+  title: ruleTitleSchema.optional(),
+  body: ruleBodySchema.optional(),
+  category: ruleCategorySchema.optional(),
+  appliesToRoles: z.array(workerRoleSchema).optional(),
+  appliesWhen: appliesWhenSchema.optional(),
+  enabled: z.boolean().optional(),
+});
+export type RulePatch = z.infer<typeof rulePatchSchema>;
+
+export const ruleProposalKindSchema = z.enum(['add', 'edit', 'remove']);
+export type RuleProposalKind = z.infer<typeof ruleProposalKindSchema>;
+
+export const ruleProposalStatusSchema = z.enum(['pending', 'accepted', 'rejected']);
+export type RuleProposalStatus = z.infer<typeof ruleProposalStatusSchema>;
+
+/** The rule fields a Project Agent proposes; `add` needs title and body, `remove` none. */
+export const ruleProposalPayloadSchema = z.object({
+  title: ruleTitleSchema.optional(),
+  body: ruleBodySchema.optional(),
+  category: ruleCategorySchema.optional(),
+  appliesToRoles: z.array(workerRoleSchema).optional(),
+  appliesWhen: appliesWhenSchema.optional(),
+});
+export type RuleProposalPayload = z.infer<typeof ruleProposalPayloadSchema>;
+
+export const ruleProposalSchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  projectAgentId: z.string(),
+  kind: ruleProposalKindSchema,
+  /** The target rule of an `edit` or `remove`; null for `add`. */
+  ruleId: z.string().nullable(),
+  /** The target rule's revision when the proposal was made; null for `add`. */
+  baseRevision: z.number().nullable(),
+  payload: ruleProposalPayloadSchema,
+  rationale: z.string(),
+  status: ruleProposalStatusSchema,
+  createdAt: z.number(),
+  resolvedAt: z.number().nullable(),
+});
+export type RuleProposal = z.infer<typeof ruleProposalSchema>;
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+export const MIN_CONCURRENT_WORKERS = 1;
+export const MAX_CONCURRENT_WORKERS = 12;
+
+export const projectAgentSettingsSchema = z.object({
+  version: z.literal('1'),
+  /** Per provider: tier to the provider's model option value. A missing tier = provider default. */
+  tierMap: z.record(
+    z.string(),
+    z.object({
+      light: z.string().optional(),
+      standard: z.string().optional(),
+      max: z.string().optional(),
+    })
+  ),
+  autonomy: autonomySchema,
+  maxConcurrentWorkers: z.number().int().min(MIN_CONCURRENT_WORKERS).max(MAX_CONCURRENT_WORKERS),
+  defaultProvider: z.string().min(1),
+});
+export type ProjectAgentSettings = {
+  version: '1';
+  tierMap: Record<string, Partial<Record<ModelTier, string>>>;
+  autonomy: Autonomy;
+  maxConcurrentWorkers: number;
+  defaultProvider: string;
+};
+
+// ---------------------------------------------------------------------------
+// Findings
+// ---------------------------------------------------------------------------
+
+export const evidenceSchema = z.object({ claim: z.string(), source: z.string() });
+export type Evidence = z.infer<typeof evidenceSchema>;
+
+export const findingArtifactsSchema = z.object({
+  branch: z.string().optional(),
+  commits: z.array(z.string()).optional(),
+  files: z.array(z.string()).optional(),
+});
+export type FindingArtifacts = z.infer<typeof findingArtifactsSchema>;
+
+export const findingSchema = z.object({
+  id: z.string(),
+  workerId: z.string(),
+  summary: z.string(),
+  outcome: findingOutcomeSchema,
+  evidence: z.array(evidenceSchema),
+  openQuestions: z.array(z.string()),
+  artifacts: findingArtifactsSchema,
+  source: findingSourceSchema,
+  createdAt: z.number(),
+});
+export type Finding = z.infer<typeof findingSchema>;
+
+// ---------------------------------------------------------------------------
+// Agents, workers, messages
+// ---------------------------------------------------------------------------
+
+export const workerSchema = z.object({
+  id: z.string(),
+  projectAgentId: z.string(),
+  projectId: z.string(),
+  taskId: z.string(),
+  conversationId: z.string(),
+  /** True when the worker's task was created for it (implementers) and goes with it. */
+  ownsTask: z.boolean(),
+  role: workerRoleSchema,
+  title: z.string(),
+  brief: z.string(),
+  tier: modelTierSchema,
+  tierReason: z.string(),
+  provider: z.string(),
+  requestedModel: z.string().nullable(),
+  effectiveModel: z.string().nullable(),
+  rules: z.array(ruleSnapshotSchema),
+  targetWorkerId: z.string().nullable(),
+  status: workerStatusSchema,
+  statusReason: z.string().nullable(),
+  createdAt: z.number(),
+  endedAt: z.number().nullable(),
+});
+export type Worker = z.infer<typeof workerSchema>;
+
+export const projectAgentSchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  taskId: z.string(),
+  conversationId: z.string(),
+  name: z.string(),
+  provider: z.string(),
+  createdAt: z.number(),
+});
+export type ProjectAgent = z.infer<typeof projectAgentSchema>;
+
+export const agentMessageSchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  /** The team the message is logged under: the sender's Project Agent. */
+  projectAgentId: z.string(),
+  from: agentRefSchema,
+  to: agentRefSchema,
+  body: z.string(),
+  inReplyTo: z.string().nullable(),
+  createdAt: z.number(),
+  deliveredAt: z.number().nullable(),
+});
+export type AgentMessage = z.infer<typeof agentMessageSchema>;
