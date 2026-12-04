@@ -1,11 +1,11 @@
-import { asc, eq } from 'drizzle-orm';
+import { asc, count, eq } from 'drizzle-orm';
 import {
   findingOutcomeSchema,
   findingSourceSchema,
   type Finding,
 } from '@core/primitives/project-agent/api/types';
 import type { ProjectAgentDb } from '../store/open-store';
-import { projectAgentFindings } from '../store/schema';
+import { projectAgentFindings, projectAgentWorkers } from '../store/schema';
 
 type FindingRow = typeof projectAgentFindings.$inferSelect;
 
@@ -51,6 +51,18 @@ export function insertFinding(
     .onConflictDoNothing({ target: projectAgentFindings.dedupeKey })
     .run();
   return result.changes === 1;
+}
+
+/** How many findings each worker of a project has; workers without one are absent. */
+export function countFindings(db: ProjectAgentDb, projectId: string): Map<string, number> {
+  const rows = db
+    .select({ workerId: projectAgentFindings.workerId, total: count() })
+    .from(projectAgentFindings)
+    .innerJoin(projectAgentWorkers, eq(projectAgentWorkers.id, projectAgentFindings.workerId))
+    .where(eq(projectAgentWorkers.projectId, projectId))
+    .groupBy(projectAgentFindings.workerId)
+    .all();
+  return new Map(rows.map((row) => [row.workerId, row.total]));
 }
 
 /** A worker's findings in the order they were stored. */

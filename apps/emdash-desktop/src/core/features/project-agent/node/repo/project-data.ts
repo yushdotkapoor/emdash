@@ -32,6 +32,24 @@ export function deleteProjectData(db: ProjectAgentDb, projectId: string): void {
   });
 }
 
+/** Removes a Project Agent with its workers, their findings and the team's messages. */
+export function deleteAgentData(db: ProjectAgentDb, projectAgentId: string): void {
+  db.transaction((tx) => {
+    const workerIds = tx
+      .select({ id: projectAgentWorkers.id })
+      .from(projectAgentWorkers)
+      .where(eq(projectAgentWorkers.projectAgentId, projectAgentId));
+    tx.delete(projectAgentFindings).where(inArray(projectAgentFindings.workerId, workerIds)).run();
+    tx.delete(projectAgentMessages)
+      .where(eq(projectAgentMessages.projectAgentId, projectAgentId))
+      .run();
+    tx.delete(projectAgentWorkers)
+      .where(eq(projectAgentWorkers.projectAgentId, projectAgentId))
+      .run();
+    tx.delete(projectAgents).where(eq(projectAgents.id, projectAgentId)).run();
+  });
+}
+
 /** Every project id that has at least one row in the store. */
 export function listStoredProjectIds(db: ProjectAgentDb): string[] {
   const ids = new Set<string>();

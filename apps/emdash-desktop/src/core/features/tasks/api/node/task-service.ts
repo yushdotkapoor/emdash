@@ -73,6 +73,11 @@ import { restoreTask } from '../../node/operations/restoreTask';
 import { setTaskPinned } from '../../node/operations/setTaskPinned';
 import { updateLinkedIssue } from '../../node/operations/updateLinkedIssue';
 import { updateTaskStatus } from '../../node/operations/updateTaskStatus';
+import {
+  loadInterceptedTask,
+  TaskLifecycleInterception,
+  type TaskLifecycleInterceptor,
+} from './task-lifecycle-interceptor';
 import type { TeardownTaskError } from './task-session-manager';
 
 type ProvisionResult = ProvisionTaskResult & { sshConnectionId?: string };
@@ -117,7 +122,19 @@ export class TaskService implements Hookable<TaskLifecycleHooks> {
     return this._hooks.on(name, handler);
   }
 
-  async createTask(params: CreateTaskParams): Promise<Result<CreateTaskSuccess, CreateTaskError>> {
+  private readonly interception = new TaskLifecycleInterception((taskId) =>
+    loadInterceptedTask(this.dependencies.db, taskId)
+  );
+
+  /** Registers the slice that runs the archive and delete of the tasks it claims. */
+  setTaskLifecycleInterceptor(interceptor: TaskLifecycleInterceptor | null): void {
+    this.interception.set(interceptor);
+  }
+
+  async createTask(
+    params: CreateTaskParams,
+    type: Task['type'] = 'task'
+  ): Promise<Result<CreateTaskSuccess, CreateTaskError>> {
     return this.taskCreations.runExclusive(params.id, async () => {
       // A retry may follow a lost response. Check before touching the Host or
       // starting workspace work again, and serialize concurrent attempts with the same ID.
@@ -130,7 +147,7 @@ export class TaskService implements Hookable<TaskLifecycleHooks> {
         if (
           existing.projectId !== params.projectId ||
           existing.deletedAt ||
-          existing.type !== 'task'
+          existing.type !== type
         ) {
           return err({ type: 'provision-failed', message: 'This task ID is already in use.' });
         }
@@ -142,7 +159,8 @@ export class TaskService implements Hookable<TaskLifecycleHooks> {
         this.dependencies.workspacePlacement,
         this.dependencies.runtimes,
         this.dependencies.creations,
-        params
+        params,
+        type
       );
       if (result.success) {
         this.notifyTaskCreated(result.data.task, params);
@@ -551,6 +569,12 @@ export class TaskService implements Hookable<TaskLifecycleHooks> {
    * submit), surfacing the Result unchanged so duplicate/absence stays non-throwing.
    */
   async delete(input: DeleteTaskInput): Promise<TaskDeletionResult> {
+    const intercepted = await this.interception.delete(input.taskId, input);
+    if (intercepted) {
+      return intercepted.leftovers.length === 0
+        ? ok(undefined)
+        : err({ type: WORKTREE_NOT_REMOVED, message: intercepted.leftovers.join(' ') });
+    }
     const [row] = await this.dependencies.db
       .select({ projectId: tasks.projectId })
       .from(tasks)
@@ -573,6 +597,8 @@ export class TaskService implements Hookable<TaskLifecycleHooks> {
     taskId: string,
     options?: DeleteTaskOptions
   ): Promise<string | null> {
+    const intercepted = await this.interception.delete(taskId, options);
+    if (intercepted) return intercepted.leftovers.join(' ') || null;
     const result = await deleteTask(this.dependencies.deletion, {
       taskId,
       deleteWorktree: options?.deleteWorktree,
@@ -597,10 +623,12 @@ export class TaskService implements Hookable<TaskLifecycleHooks> {
     taskIds: string[],
     options?: DeleteTaskOptions
   ): Promise<{ worktreeErrors: string[] }> {
+    // A selected task's interceptor may already delete others of the selection.
+    const selected = await this.interception.uncovered(taskIds);
     // Notify per deletion: one failure must not suppress taskDeleted for the
     // already-removed tasks, or the renderer rollback would resurrect them.
     const results = await Promise.allSettled(
-      taskIds.map((id) => this.deleteTaskReportingWorktree(projectId, id, options))
+      selected.map((id) => this.deleteTaskReportingWorktree(projectId, id, options))
     );
     const failure = results.find(
       (result): result is PromiseRejectedResult => result.status === 'rejected'
@@ -624,6 +652,7 @@ export class TaskService implements Hookable<TaskLifecycleHooks> {
       .where(and(eq(tasks.id, taskId), isNull(tasks.deletedAt)))
       .limit(1);
     if (task && task.projectId !== projectId) throw new Error('Project was not found.');
+    if (await this.interception.archive(taskId)) return;
     await archiveTask(
       this.dependencies.db,
       this.dependencies.sessions,
