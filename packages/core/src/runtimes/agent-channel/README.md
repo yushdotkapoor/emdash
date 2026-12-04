@@ -160,3 +160,16 @@ Options are `allow_once` (kind `allow_once`), optionally `allow_session` / `allo
   account that can complete a turn) before any Codex match is added.
 - For Claude in `auto` the adapter did not ask, so the auto-resolution is a no-op there; it
   matters in `default`.
+
+## Fork build timing (2026-12-04)
+
+The daemon that carries this runtime is built for `linux-x64` on an Apple silicon Mac under
+emulation. `pnpm run package:fork` in `apps/workspace-server/` (package with `--verify`, then lay
+out the release files) took 1 minute 35 seconds of wall-clock time with Docker Desktop 28.5.1 and
+the Node and ripgrep downloads already cached. The archive is 88 MB. The 30-minute limit that
+would have moved the build to GitHub Actions was not approached, so no workflow was added.
+
+The verified archive was installed on the x64 Docker remote from local minio by the desktop
+provisioner. The daemon reported `0.1.19-fork.1` and `agentChannel.describe` answered
+`{ "version": 1, "toolsets": ["manager", "worker"] }`. Delivery and publishing:
+`agents/integrations/project-agent/README.md`.

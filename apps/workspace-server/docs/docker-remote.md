@@ -109,6 +109,46 @@ expects `pnpm run dev:remote` to have already published artifacts to minio, rese
 desktop-managed root, installs through the curl installer, exercises a runtime call and SSH
 reconnection, then stops the daemon and removes its temporary workspace.
 
+## Fork Build
+
+The fork publishes its own daemon to GitHub Releases (see
+`agents/integrations/project-agent/README.md`). This loop installs exactly the files that would be
+published, from local minio, without publishing anything. Run it from `apps/workspace-server/`.
+
+Build the `linux-x64` archive and the release layout. `package:fork` cannot publish:
+
+```bash
+pnpm run package:fork
+```
+
+The layout is written to `dist-artifacts/fork-layout/`: `<version>/install.sh`, the archive, its
+`.sha256`, and `channels/stable/protocol-<major>.json`. Start the stack with an x64 remote, because
+the archive is x64, and copy the layout into the bucket as it is:
+
+```bash
+WORKSPACE_REMOTE_PLATFORM=linux/amd64 pnpm run run:docker-remote
+docker compose run --rm --no-deps \
+  --volume "$PWD/dist-artifacts/fork-layout:/layout:ro" \
+  --entrypoint /bin/sh minio-setup -c \
+  'mc alias set local http://minio:9000 minioadmin minioadmin >/dev/null &&
+   mc mirror --overwrite /layout local/emdash-releases/workspace-server'
+```
+
+Install it through the desktop provisioner and check the version the daemon reports:
+
+```bash
+pnpm --dir ../emdash-desktop run test:workspace-server-remote
+```
+
+The test reads the stable pointer from minio, resets the managed root, installs with the versioned
+`install.sh`, and expects the daemon's `appVersion` to be the fork version. To use the same build
+from the app, start it with `pnpm run dev:remote-app`. Finish with `docker compose down -v`.
+
+On 2026-12-04 Docker Hub no longer served the `minio/minio` and `minio/mc` images that
+`docker-compose.yaml` names. If the stack fails to pull them, add a Compose override file that sets
+`image` (and `user: "0"`) for `minio` to `cgr.dev/chainguard/minio:latest` and for `minio-setup` to
+`cgr.dev/chainguard/minio-client:latest-dev`, and pass both files with `docker compose -f`.
+
 ## Logs And Socket Forwarding
 
 The daemon log is stored beside its socket. Follow it without opening an SSH session:

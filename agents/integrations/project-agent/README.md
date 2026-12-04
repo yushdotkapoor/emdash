@@ -1,0 +1,238 @@
+# Project Agent: fork seams
+
+Project Agents exist only in this fork (`yushdotkapoor/emdash`). This page lists what the fork
+keeps outside upstream's code paths, so an upstream merge stays cheap. Design:
+`docs/superpowers/specs/2026-12-04-project-agent-design/README.md` (sections 5.16 and 5.17).
+
+## Fork-hosted workspace server
+
+A remote machine downloads the workspace server itself, from the desktop's
+`remoteMachine.installBaseUrl`. Upstream's daemon has no `agent-channel` worker, so the fork
+publishes its own build to its GitHub Releases and its desktop points there by default.
+
+| What | Where |
+| --- | --- |
+| Default base URL | `FORK_BASE_URL` in `apps/emdash-desktop/src/core/services/hosts/node/fork-install-base-url.ts` |
+| The same value for the scripts | `FORK_BASE_URL` in `apps/workspace-server/scripts/fork-layout.ts` (a test fails if they differ) |
+| Version numbering | `apps/workspace-server/scripts/fork-version.ts` |
+| Layout and `gh` commands | `apps/workspace-server/scripts/fork-layout.ts` |
+| The command you run | `apps/workspace-server/scripts/publish-fork.ts` (`package:fork`, `publish:fork`) |
+| Stored-setting upgrade | `apps/emdash-desktop/src/core/services/hosts/node/install-base-url-upgrade.ts` |
+
+Two upstream files carry a hook for this:
+
+- `apps/emdash-desktop/src/core/services/hosts/node/settings.ts`: the default `installBaseUrl` is
+  `process.env['EMDASH_WORKSPACE_SERVER_ARTIFACTS_URL'] ?? FORK_BASE_URL`. Upstream's line ends in
+  its own URL. On a conflict keep the import and `FORK_BASE_URL`.
+- `apps/emdash-desktop/src/main/bootstrap/boot/phases/infrastructure.ts`: one call to
+  `upgradeStoredInstallBaseUrl` before `appSettings.get('remoteMachine')`, and its import.
+
+The installer (`provision/installer.ts`) and `apps/workspace-server/install.sh` are unchanged.
+`install.sh` still names upstream as its own default, which the desktop never uses because it
+always passes `--base-url`. A manual install must pass it too:
+
+```bash
+version=0.1.19-fork.1
+base=https://github.com/yushdotkapoor/emdash/releases/download
+curl -fsSL "$base/$version/install.sh" | sh -s -- --base-url "$base" --version "$version"
+```
+
+### How the URLs map
+
+The installer requests four paths under the base URL. GitHub serves a release asset at
+`https://github.com/<owner>/<repo>/releases/download/<tag>/<file>`, and a tag may contain a slash,
+so each directory of the layout is one release and each file is one asset:
+
+| Installer path | Release tag | Asset |
+| --- | --- | --- |
+| `channels/stable/protocol-<major>.json` | `channels/stable` | `protocol-<major>.json` |
+| `<version>/install.sh` | `<version>` | `install.sh` |
+| `<version>/emdash-workspace-server-<version>-linux-x64.tar.gz` | `<version>` | the archive |
+| `<version>/<archive>.sha256` | `<version>` | the checksum |
+
+Version releases are immutable: `gh release create` fails if the tag exists, and the script never
+passes `--clobber` for them. The pointer is the only file that is replaced. It is uploaded last,
+so a machine is never told about a version it cannot download.
+
+What has been checked, and how:
+
+- Confirmed on a public repository that uses slash tags
+  (`kubernetes-sigs/kustomize`, tag `kustomize/v5.4.3`): GitHub serves the asset at the unencoded
+  URL with a 302 to `release-assets.githubusercontent.com`, and every download form the installer
+  uses follows it: `curl -fsSL -- <url>`, `curl -fsSL --output <file> -- <url>`,
+  `curl -fL --output <file> -- <url>`, `wget -qO- -- <url>` and `wget -O <file> -- <url>`
+  (curl 7.88.1 and GNU Wget 1.21.3 on Debian 12). A missing asset fails all of them.
+- Confirmed by tests against the real functions
+  (`apps/emdash-desktop/src/core/services/hosts/node/fork-install-base-url.test.ts`):
+  `validateInstallBaseUrl` accepts the base URL and the installer builds exactly the URLs in the
+  table. `install.sh` accepts any `https://` base URL.
+- Confirmed on the Docker remote (2026-12-04): the layout `package:fork` writes was copied as it
+  is into local minio and installed on an x64 container by the desktop provisioner. The daemon
+  reported `0.1.19-fork.1` and answered `agentChannel.describe` with
+  `{ "version": 1, "toolsets": ["manager", "worker"] }`. Steps:
+  `apps/workspace-server/docs/docker-remote.md`, "Fork Build".
+- Not confirmed until the first real publish: that `gh` creates the two releases on this fork with
+  these tag names, that replacing the pointer with `--clobber` is served without a stale copy, and
+  an install on a real machine from GitHub. The checks below cover the first two.
+
+### Version numbers
+
+The desktop offers an update only when the pointer's version is strictly newer by SemVer than the
+installed one (`isNewerRelease`), and a prerelease sorts below its release. A fork build is a
+prerelease of the patch after the upstream version it contains:
+
+| Upstream `apps/workspace-server/package.json` | Already published | Next fork version |
+| --- | --- | --- |
+| `0.1.18` | none | `0.1.19-fork.1` |
+| `0.1.18` | `0.1.19-fork.1`, `0.1.19-fork.2` | `0.1.19-fork.3` |
+| `0.1.19` | `0.1.19-fork.3` | `0.1.20-fork.1` |
+
+So a fork build is above the upstream version it was built from and above every earlier fork
+build. `publish-fork.ts` computes it from `package.json` and the fork's release tags. Do not write
+a fork version into `package.json`; that file keeps upstream's number, which keeps merges clean.
+
+The scheme passes every check on the install path. Tests run the real ones: `releaseVersionSchema`
+and `validateReleaseVersion`, `validatePackageVersion`, the pattern in `install.sh`,
+`validateWorkspaceServerVersion`, and `isNewerRelease`.
+
+One consequence: upstream's own `0.1.19` sorts above `0.1.19-fork.N`. A machine that already runs
+an upstream daemon newer than the fork's base is not offered the fork build. Merge upstream and
+publish again; the new fork version is above it.
+
+### What the desktop does
+
+- The base URL is read once at startup. A change needs an app restart.
+- On connect, a daemon that is running and speaks the desktop's protocol major is kept. Nothing is
+  updated automatically.
+- When no daemon is running and none is installed, or the installed one has an older protocol
+  major, the desktop installs the pointer's version and starts it. A new machine therefore gets
+  the fork daemon on first connect.
+- In the machine's settings, the "Workspace Runtime" row shows `Runtime v<version>`. The card
+  below it asks the machine to fetch the pointer (cached for five minutes; "Check for updates"
+  fetches again) and offers an update when the pointer's version is newer. Updating installs that
+  version, then stops and starts the daemon.
+- A machine whose daemon lacks the agent channel answers `agentChannel.describe` with "unknown
+  procedure". The desktop reports that host as `needs-update` for Project Agents and changes
+  nothing else about it.
+
+A machine that already runs upstream's daemon keeps it until you update it from that card.
+
+### A stored base URL
+
+A stored `remoteMachine.installBaseUrl` overrides the default
+(`apps/emdash-desktop/src/main/bootstrap/boot/phases/install-base-url-upgrade.db.test.ts` shows
+it). The settings store saves only values that
+differ from the default and the app has no control that edits this one, so a stored copy of
+upstream's URL is unlikely, but it would keep that desktop on upstream's daemon. At startup
+`upgradeStoredInstallBaseUrl` drops a stored value equal to
+`https://releases.emdash.sh/workspace-server` once, so the default applies. It records completion
+in the app database's `kv` table under `workspace-server-fork:installBaseUrlUpgrade`. Any other
+stored URL is kept. No app-database migration is involved.
+
+## Publishing
+
+Run from `apps/workspace-server/`. Docker Desktop must be running, and `gh` must be signed in with
+write access to the fork.
+
+```bash
+pnpm run package:fork               # build and lay out. Cannot publish.
+pnpm run publish:fork               # the same, then print the gh commands. Publishes nothing.
+pnpm run publish:fork -- --publish  # build, lay out, create the release, move the pointer.
+```
+
+Each run packages `linux-x64` with `--verify` (the daemon is started and stopped in a
+`debian:bookworm-slim` container), then writes `dist-artifacts/fork-layout/`. Every `gh` command
+names `--repo yushdotkapoor/emdash`, so `gh` cannot fall back to the parent repository. Options:
+`--target <target>` (repeatable; default `linux-x64`), `--version <X.Y.Z-fork.N>`,
+`--skip-package` (lay out an archive that is already in `dist-artifacts/`; needs `--version`),
+`--out <directory>`.
+
+Measured on this Apple silicon Mac (Docker Desktop 28.5.1, emulated `linux/amd64`, Node and
+ripgrep downloads already cached): `pnpm run package:fork` took 1 minute 35 seconds. The archive
+is 88 MB.
+
+The release tags are created on the fork's default branch, not on the built commit. The release
+notes name the commit.
+
+### Checks after the first publish
+
+The script prints these with the real version. Both must answer `200` after redirects:
+
+```bash
+curl -fsSLI -- https://github.com/yushdotkapoor/emdash/releases/download/channels/stable/protocol-13.json
+curl -fsSLI -- https://github.com/yushdotkapoor/emdash/releases/download/0.1.19-fork.1/install.sh
+```
+
+Then confirm the pointer names the version you published:
+
+```bash
+curl -fsSL -- https://github.com/yushdotkapoor/emdash/releases/download/channels/stable/protocol-13.json
+```
+
+After the second publish, run that last command again. If it still shows the previous version,
+GitHub is serving a stale pointer and the fallback below applies.
+
+### Fallback: an orphan branch
+
+If GitHub does not serve the slash tag as expected, the same layout works from a branch, because
+`dist-artifacts/fork-layout/` is already the directory tree the installer reads:
+
+1. Create an orphan branch (for example `workspace-server-releases`) whose root is the contents of
+   `dist-artifacts/fork-layout/`, and push it to the fork.
+2. Change `FORK_BASE_URL` in both files of the table above to
+   `https://raw.githubusercontent.com/yushdotkapoor/emdash/workspace-server-releases`.
+
+Limits: GitHub rejects files over 100 MB in a branch and the archive is 88 MB, so this has little
+room. `raw.githubusercontent.com` caches for about five minutes, so a moved pointer is seen late.
+Every published archive stays in the branch history.
+
+To try another location without a rebuild, start the app with
+`EMDASH_WORKSPACE_SERVER_ARTIFACTS_URL=<base url>`.
+
+## After an upstream merge
+
+1. Merge `generalaction/emdash` `main`. Conflicts in the hook files listed on this page are
+   resolved by keeping the fork's lines.
+2. `pnpm run test:project-agent` from the repository root.
+3. Build the app (`pnpm install --frozen-lockfile`, `pnpm run build`, then the packaging step).
+4. `pnpm run publish:fork -- --publish` from `apps/workspace-server/`.
+5. Start the new app. On each remote machine, open its settings and update the workspace server.
+
+Publish in step 4 before you start the new app. When upstream raises the protocol major, the new
+desktop looks for `protocol-<new major>.json`. The script reads the major from the code and writes
+that file; until it is published, machines cannot install a daemon the new desktop can talk to.
+An upstream version bump needs nothing: the next fork version is computed from it.
+
+## `~/.local/bin/emdash-update`
+
+The script lives outside the repository and is not edited by this work. To make it run the sync
+check and publish the daemon, add these two lines to step `3/4 Building`. Put the first after
+`pnpm run build` and the second after the `electron-builder` line:
+
+```bash
+pnpm run test:project-agent
+(cd "$REPO_DIR/apps/workspace-server" && pnpm run publish:fork -- --publish)
+```
+
+The script runs with `set -e`, so a failed check or a failed publish stops it before step `4/4`
+installs the new app. Things to know before adding the second line:
+
+- It publishes a new fork version on every run, whether or not the daemon changed: one more
+  release and an 88 MB upload each time. Leave the line out and run step 4 by hand if you would
+  rather publish only when needed.
+- It needs Docker Desktop running. `emdash-update` checks for `git`, `gh`, `pnpm`, `ditto` and
+  `codesign` but not for `docker`.
+- In a session with no access to the login keychain, `docker` hung at
+  `resolve image config for docker-image://docker.io/docker/dockerfile:1`, inside
+  `docker-credential-desktop get`. This was seen in an agent session on 2026-12-04; a normal
+  terminal was not tested. If `emdash-update` hangs there when the app starts it, run the publish
+  from a terminal.
+
+## Local verification
+
+`apps/workspace-server/docs/docker-remote.md`, "Fork Build", installs the generated layout on the
+Docker remote through local minio without publishing. On 2026-12-04 the images that
+`apps/workspace-server/docker-compose.yaml` names (`minio/minio`, `minio/mc`) could not be pulled:
+Docker Hub answered that the repositories do not exist. The run recorded above used
+`cgr.dev/chainguard/minio` and `cgr.dev/chainguard/minio-client:latest-dev` through a Compose
+override file that was not committed. The Compose file is unchanged.

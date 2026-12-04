@@ -23,6 +23,7 @@ This directory is the system of record for agent-facing repo guidance. Keep topi
 - `integrations/`
   - provider, MCP, and external service guidance
   - [`integration-plugins.md`](integrations/integration-plugins.md) — integration auth and credential contracts, stable account identity, issue-, pull-request-, and repository-plugin contracts, remote-to-integration routing
+  - [`project-agent/README.md`](integrations/project-agent/README.md) — fork-only Project Agent seams: the fork-hosted workspace server, its version numbers, publishing, and the routine after an upstream merge
 - `risky-areas/`
   - places where incorrect changes are expensive
 - `conventions/`
