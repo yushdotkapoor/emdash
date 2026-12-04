@@ -24,6 +24,12 @@ import {
 import { cn } from '@core/primitives/styling/browser/cn';
 import { selectCurrentPr } from '@root/src/core/services/pull-requests/api';
 import { PrBadge } from '@root/src/core/services/pull-requests/browser/components/pr-badge';
+import {
+  ProjectAgentChevron,
+  ProjectAgentTrailing,
+  projectAgentRemovalWarning,
+  type SidebarProjectAgent,
+} from './project-agent-row';
 import { SidebarMenuAction, SidebarMenuRow } from './sidebar-primitives';
 
 interface SidebarTaskItemProps {
@@ -31,16 +37,20 @@ interface SidebarTaskItemProps {
   projectId: string;
   /** Pinned strip uses tighter padding than tasks nested under a project. */
   rowVariant?: 'underProject' | 'pinned';
+  /** Set when the task is a Project Agent: adds the collapse chevron and rolled-up status. */
+  projectAgent?: SidebarProjectAgent;
 }
 
 export const SidebarTaskItem = observer(function SidebarTaskItem({
   taskId,
   projectId,
   rowVariant = 'underProject',
+  projectAgent,
 }: SidebarTaskItemProps) {
   const { navigate } = useNavigate();
   const openRename = useOpenModal('renameTaskModal');
   const openDeleteTask = useOpenModal('deleteTaskModal');
+  const openConfirm = useOpenModal('confirmActionModal');
 
   const { currentView } = useWorkspaceSlots();
   const params = useViewParams(taskViewDef);
@@ -57,9 +67,19 @@ export const SidebarTaskItem = observer(function SidebarTaskItem({
     navigate(taskViewDef({ projectId, taskId }));
   };
 
-  const handleArchive = () => {
+  const archive = () => {
     if (isActive) navigate(projectViewDef({ projectId }));
     void taskManager?.archiveTask(taskId);
+  };
+  const handleArchive = () => {
+    if (!projectAgent) return archive();
+    void openConfirm({
+      title: 'Archive Project Agent?',
+      description: `"${taskName}" will be archived. ${projectAgentRemovalWarning(projectAgent)}`,
+      confirmLabel: 'Archive',
+    }).then((outcome) => {
+      if (outcome.success) archive();
+    });
   };
 
   const handleRename = () => {
@@ -70,6 +90,7 @@ export const SidebarTaskItem = observer(function SidebarTaskItem({
     void openDeleteTask({
       projectId,
       tasks: [{ taskId, taskName }],
+      ...(projectAgent ? { note: projectAgentRemovalWarning(projectAgent) } : {}),
     }).then((outcome) => {
       if (!outcome.success) return;
       const { deleteWorktree, deleteBranch, deleteConversations } = outcome.data;
@@ -82,7 +103,8 @@ export const SidebarTaskItem = observer(function SidebarTaskItem({
     });
   };
 
-  const canPin = task.state !== 'unregistered';
+  // A pinned row leaves the project tree, which would hide a Project Agent's workers.
+  const canPin = task.state !== 'unregistered' && !projectAgent;
 
   const workspaceStore = getTaskWorkspace(projectId, taskId);
   const git = getTaskGitCheckoutStore(projectId, taskId);
@@ -116,6 +138,7 @@ export const SidebarTaskItem = observer(function SidebarTaskItem({
         onMouseDown={(e) => e.preventDefault()}
         onClick={openTask}
       >
+        {projectAgent ? <ProjectAgentChevron agent={projectAgent} /> : null}
         <SidebarMenuAction
           aria-label={`Open task ${taskName || 'task'}`}
           className="gap-1 overflow-hidden"
@@ -132,7 +155,14 @@ export const SidebarTaskItem = observer(function SidebarTaskItem({
         <div className="ml-2 flex shrink-0 items-center justify-end gap-1.5">
           {showLineChanges && <TaskGitDiffStats task={task} />}
           {showPrStatus && <RenderPrBadge task={task} />}
-          <TaskSidebarTrailingSlot task={task} showTimestamp={showTimestamps} />
+          {projectAgent ? (
+            <ProjectAgentTrailing
+              agent={projectAgent}
+              fallback={<TaskSidebarTrailingSlot task={task} showTimestamp={showTimestamps} />}
+            />
+          ) : (
+            <TaskSidebarTrailingSlot task={task} showTimestamp={showTimestamps} />
+          )}
         </div>
       </SidebarMenuRow>
     </TaskContextMenu>

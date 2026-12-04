@@ -1,0 +1,422 @@
+import '@emdash/ui/style.css';
+import { makeAutoObservable, observable } from 'mobx';
+import type { ReactNode } from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { page } from 'vitest/browser';
+import { projectAgentCollapseStore } from '@core/features/project-agent/api/browser/collapse-store';
+import {
+  makeAgent,
+  makeTeam,
+  makeWorker,
+  PROJECT_ID,
+  seedProjectAgentsSetting,
+  seedProjectAgentWire,
+  type ProjectAgentWireFake,
+} from '@core/features/project-agent/api/browser/testing/fixtures';
+
+// The sidebar list, its task rows and the nesting hook run for real against a seeded wire
+// fake; only the stores and neighbouring slices the rows read are replaced.
+
+type FakeTask = {
+  state: 'provisioned';
+  isBootstrapping: false;
+  data: { id: string; name: string; type: string; isPinned: boolean };
+  setPinned: () => void;
+};
+type Row =
+  | { kind: 'project'; projectId: string }
+  | { kind: 'task'; projectId: string; taskId: string };
+
+const h = vi.hoisted(() => ({
+  store: null as unknown,
+  tasks: new Map<string, unknown>(),
+  nav: { view: 'project' as 'project' | 'task', params: {} as Record<string, string> },
+  navigate: vi.fn(),
+  paneOpen: vi.fn(),
+  openModals: {} as Record<string, ReturnType<typeof vi.fn>>,
+  manager: { archiveTask: vi.fn(async () => {}), deleteTasks: vi.fn(async () => {}) },
+  conversations: new Map<string, { conversations: Map<string, unknown> }>(),
+}));
+
+vi.mock('@core/features/workbench/contributions/browser/app-stores', () => ({
+  getSidebarStore: () => h.store,
+}));
+vi.mock('./project-item', () => ({
+  SidebarProjectItem: ({ projectId }: { projectId: string }) => (
+    <div data-sidebar-row="project">{projectId}</div>
+  ),
+}));
+vi.mock('@core/primitives/navigation/browser/navigation-hooks', () => ({
+  useWorkspaceSlots: () => ({ currentView: h.nav.view }),
+  useViewParams: (def: { id: string }) => (h.nav.view === def.id ? h.nav.params : undefined),
+  useNavigate: () => ({ navigate: h.navigate }),
+}));
+vi.mock('@core/features/tasks/api/browser/task-state/task-selectors', () => ({
+  getTaskStore: (_projectId: string, taskId: string) => h.tasks.get(taskId),
+  getTaskManagerStore: () => h.manager,
+}));
+vi.mock('@core/features/source-control/api/browser/stores/task-source-control-selectors', () => ({
+  getTaskGitCheckoutStore: () => null,
+  getTaskPrAssociationStore: () => ({ pullRequests: [] }),
+}));
+vi.mock('@core/features/tasks/contributions/browser/task-context-menu', () => ({
+  // The real menu opens on right-click; the test reaches its two actions through buttons.
+  TaskContextMenu: (props: {
+    children: ReactNode;
+    canPin: boolean;
+    onArchive: () => void;
+    onDelete: () => void;
+  }) => (
+    <div data-can-pin={props.canPin}>
+      {props.children}
+      <button type="button" data-menu="archive" onClick={props.onArchive} />
+      <button type="button" data-menu="delete" onClick={props.onDelete} />
+    </div>
+  ),
+}));
+vi.mock('@core/features/tasks/contributions/browser/task-git-diff-stats', () => ({
+  TaskGitDiffStats: () => null,
+}));
+vi.mock('@core/features/workbench/api/browser/task-composition-selectors', () => ({
+  getTaskWorkspace: () => undefined,
+  getTaskComposition: () => ({ paneLayout: { open: h.paneOpen } }),
+}));
+vi.mock('@core/features/conversations/api/browser/stores/conversation-registry', () => ({
+  conversationRegistry: { get: (taskId: string) => h.conversations.get(taskId) },
+}));
+vi.mock('@core/features/workbench/browser/sidebar/task-sidebar-agent-status', () => ({
+  TaskSidebarTrailingSlot: () => <span data-trailing="task" />,
+}));
+vi.mock('@core/manifests/browser/modal-api', () => ({
+  useOpenModal: (id: string) => (h.openModals[id] ??= vi.fn(async () => ({ success: false }))),
+}));
+vi.mock('@core/features/settings/api/browser/use-app-settings-key', () => ({
+  useAppSettingsKey: () => ({ value: {} }),
+}));
+vi.mock('@root/src/core/services/pull-requests/api', () => ({ selectCurrentPr: () => null }));
+vi.mock('@root/src/core/services/pull-requests/browser/components/pr-badge', () => ({
+  PrBadge: () => null,
+}));
+
+import { SidebarVirtualList } from './sidebar-virtual-list';
+
+class FakeSidebarStore {
+  rows: Row[];
+  setTaskOrder = vi.fn();
+  setProjectOrder = vi.fn();
+  taskSortBy = 'created-at' as const;
+  constructor(rows: Row[]) {
+    this.rows = rows;
+    makeAutoObservable(this, { setTaskOrder: false, setProjectOrder: false, rows: observable.ref });
+  }
+  get sidebarRows(): Row[] {
+    return this.rows;
+  }
+  get expandedProjectIds(): ReadonlySet<string> {
+    return new Set([PROJECT_ID]);
+  }
+  get orderedProjects() {
+    return [{ state: 'unregistered', id: PROJECT_ID }];
+  }
+}
+
+function task(id: string, name: string, type = 'task'): FakeTask {
+  return {
+    state: 'provisioned',
+    isBootstrapping: false,
+    data: { id, name, type, isPinned: false },
+    setPinned: () => {},
+  };
+}
+
+const AGENT_TASK = 'task-agent-1';
+const workers = [
+  makeWorker({
+    id: 'w-investigate',
+    title: 'Investigate flaky test',
+    createdAt: 1,
+    status: 'reported',
+  }),
+  makeWorker({
+    id: 'w-fix',
+    title: 'Fix retry logic',
+    createdAt: 2,
+    role: 'implementer',
+    tier: 'standard',
+    ownsTask: true,
+    taskId: 'task-worker-fix',
+    conversationId: 'conversation-fix',
+  }),
+  makeWorker({
+    id: 'w-review',
+    title: 'Review: fix retry logic',
+    createdAt: 3,
+    role: 'reviewer',
+    tier: 'standard',
+    taskId: 'task-worker-fix',
+    conversationId: 'conversation-review',
+    targetWorkerId: 'w-fix',
+    status: 'spawning',
+  }),
+];
+
+let container: HTMLDivElement;
+let root: Root;
+let wire: ProjectAgentWireFake;
+let store: FakeSidebarStore;
+
+function mount() {
+  container = document.createElement('div');
+  container.style.cssText = 'width: 320px; height: 600px; display: flex; flex-direction: column;';
+  document.body.appendChild(container);
+  root = createRoot(container);
+  flushSync(() => root.render(<SidebarVirtualList />));
+}
+
+function unmount() {
+  flushSync(() => root.unmount());
+  container.remove();
+}
+
+function rowLabels(): string[] {
+  return Array.from(
+    container.querySelectorAll<HTMLElement>('[data-sidebar-row], [data-active], .group\\/row')
+  )
+    .filter((el) => el.matches('[data-sidebar-row="worker"], .group\\/row'))
+    .map((el) => el.querySelector('button[aria-label^="Open "]')?.getAttribute('aria-label') ?? '');
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.openModals = {};
+  h.nav = { view: 'project', params: {} };
+  h.tasks = new Map<string, unknown>([
+    [AGENT_TASK, task(AGENT_TASK, 'Release manager', 'project-agent')],
+    ['task-plain', task('task-plain', 'some ordinary task')],
+  ]);
+  h.conversations = new Map([
+    ['task-worker-fix', { conversations: new Map([['conversation-fix', {}]]) }],
+  ]);
+  store = new FakeSidebarStore([
+    { kind: 'project', projectId: PROJECT_ID },
+    { kind: 'task', projectId: PROJECT_ID, taskId: AGENT_TASK },
+    { kind: 'task', projectId: PROJECT_ID, taskId: 'task-plain' },
+  ]);
+  h.store = store;
+  projectAgentCollapseStore.resetForTests();
+  seedProjectAgentsSetting(true);
+  wire = seedProjectAgentWire(
+    {},
+    makeTeam({ agents: [makeAgent({ taskId: AGENT_TASK, rollup: 'working', workers })] })
+  );
+});
+
+afterEach(async () => {
+  unmount();
+  await wire.dispose();
+});
+
+const workerRow = (title: string) => page.getByRole('button', { name: `Open worker ${title}` });
+
+it('renders the workers indented under their Project Agent, in creation order', async () => {
+  mount();
+  await expect.element(workerRow('Review: fix retry logic')).toBeVisible();
+
+  await vi.waitFor(() =>
+    expect(rowLabels()).toEqual([
+      'Open task Release manager',
+      'Open worker Investigate flaky test',
+      'Open worker Fix retry logic',
+      'Open worker Review: fix retry logic',
+      'Open task some ordinary task',
+    ])
+  );
+  // Tailwind does not run in this test project, so the indent is checked by class: task rows
+  // under a project use pl-8, worker rows one step deeper.
+  const agentRow = container.querySelector<HTMLElement>('.group\\/row:not([data-sidebar-row])')!;
+  const firstWorker = container.querySelector<HTMLElement>('[data-sidebar-row="worker"]')!;
+  expect(agentRow.className).toContain('pl-8');
+  expect(firstWorker.className).toContain('pl-12');
+  // The tier of each worker is on its row.
+  expect(firstWorker.textContent).toContain('Light');
+});
+
+it('hides the workers when collapsed and stays collapsed across a remount', async () => {
+  mount();
+  await expect.element(workerRow('Fix retry logic')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Collapse Release manager' }).click();
+  await vi.waitFor(() => expect(container.querySelector('[data-sidebar-row="worker"]')).toBeNull());
+  await expect
+    .element(page.getByRole('button', { name: 'Open task Release manager' }))
+    .toBeVisible();
+
+  unmount();
+  mount();
+  await expect.element(page.getByRole('button', { name: 'Expand Release manager' })).toBeVisible();
+  expect(container.querySelector('[data-sidebar-row="worker"]')).toBeNull();
+
+  await page.getByRole('button', { name: 'Expand Release manager' }).click();
+  await expect.element(workerRow('Fix retry logic')).toBeVisible();
+});
+
+it('rolls the status up: awaiting input wins as soon as any worker awaits input', async () => {
+  mount();
+  await vi.waitFor(() =>
+    expect(
+      container.querySelector('[data-sidebar-rollup]')?.getAttribute('data-sidebar-rollup')
+    ).toBe('working')
+  );
+
+  wire.team.set(
+    makeTeam({
+      agents: [
+        makeAgent({
+          taskId: AGENT_TASK,
+          rollup: 'awaiting-input',
+          workers: workers.map((w) => (w.id === 'w-fix' ? { ...w, status: 'awaiting-input' } : w)),
+        }),
+      ],
+    })
+  );
+  await vi.waitFor(() =>
+    expect(
+      container.querySelector('[data-sidebar-rollup]')?.getAttribute('data-sidebar-rollup')
+    ).toBe('awaiting-input')
+  );
+  // The worker's own row shows it too.
+  const fixRow = workerRow('Fix retry logic').element().closest('[data-sidebar-row="worker"]')!;
+  expect(fixRow.querySelector('[data-status]')?.getAttribute('data-status')).toBe('awaiting-input');
+});
+
+it('opens the worker task and its chat tab on click', async () => {
+  mount();
+  await workerRow('Fix retry logic').click();
+
+  expect(h.navigate).toHaveBeenCalledTimes(1);
+  const ref = h.navigate.mock.calls[0]?.[0] as { viewId: string; params: unknown };
+  expect(ref.viewId).toBe('task');
+  expect(ref.params).toEqual({ projectId: PROJECT_ID, taskId: 'task-worker-fix' });
+  await vi.waitFor(() =>
+    expect(h.paneOpen).toHaveBeenCalledWith(
+      'acp-chat',
+      { conversationId: 'conversation-fix' },
+      { preview: false }
+    )
+  );
+});
+
+it('does nothing when a worker row is dragged', async () => {
+  mount();
+  await expect.element(workerRow('Fix retry logic')).toBeVisible();
+  const source = workerRow('Fix retry logic').element().getBoundingClientRect();
+  const target = page
+    .getByRole('button', { name: 'Open task some ordinary task' })
+    .element()
+    .getBoundingClientRect();
+
+  const pointer = (type: string, x: number, y: number, buttons: number) =>
+    document.elementFromPoint(x, y)!.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        isPrimary: true,
+        pointerId: 1,
+        button: 0,
+        buttons,
+        clientX: x,
+        clientY: y,
+      })
+    );
+  const x = source.left + 20;
+  pointer('pointerdown', x, source.top + 10, 1);
+  for (let step = 1; step <= 8; step++) {
+    document.dispatchEvent(
+      new PointerEvent('pointermove', {
+        bubbles: true,
+        isPrimary: true,
+        pointerId: 1,
+        buttons: 1,
+        clientX: x,
+        clientY: source.top + 10 + ((target.top - source.top) * step) / 8,
+      })
+    );
+  }
+  document.dispatchEvent(
+    new PointerEvent('pointerup', {
+      bubbles: true,
+      isPrimary: true,
+      pointerId: 1,
+      clientX: x,
+      clientY: target.top + 10,
+    })
+  );
+
+  await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+  expect(store.setTaskOrder).not.toHaveBeenCalled();
+  expect(store.setProjectOrder).not.toHaveBeenCalled();
+  expect(rowLabels()).toEqual([
+    'Open task Release manager',
+    'Open worker Investigate flaky test',
+    'Open worker Fix retry logic',
+    'Open worker Review: fix retry logic',
+    'Open task some ordinary task',
+  ]);
+  // A worker row is not part of the sortable list at all.
+  const row = workerRow('Fix retry logic').element().closest('[data-sidebar-row="worker"]')!;
+  expect(row.parentElement?.getAttribute('data-sidebar-sortable')).toBe('false');
+});
+
+it('still reorders ordinary tasks around a Project Agent by task id', async () => {
+  mount();
+  await expect.element(workerRow('Fix retry logic')).toBeVisible();
+  // Every draggable row is a task or project row; none is a worker.
+  const sortable = Array.from(container.querySelectorAll('[data-sidebar-sortable="true"]'));
+  expect(sortable).toHaveLength(3);
+  expect(sortable.some((el) => el.querySelector('[data-sidebar-row="worker"]'))).toBe(false);
+});
+
+it('states what goes with a Project Agent before deleting or archiving it', async () => {
+  mount();
+  await expect.element(workerRow('Fix retry logic')).toBeVisible();
+  const menus = container.querySelectorAll<HTMLElement>('[data-can-pin]');
+  const agentMenu = menus[0]!;
+  // A pinned Project Agent would leave the tree and lose its workers.
+  expect(agentMenu.getAttribute('data-can-pin')).toBe('false');
+  expect(menus[1]!.getAttribute('data-can-pin')).toBe('true');
+
+  agentMenu.querySelector<HTMLButtonElement>('[data-menu="delete"]')!.click();
+  expect(h.openModals.deleteTaskModal).toHaveBeenCalledWith({
+    projectId: PROJECT_ID,
+    tasks: [{ taskId: AGENT_TASK, taskName: 'Release manager' }],
+    note: 'This also removes 3 workers and 1 worktree.',
+  });
+
+  agentMenu.querySelector<HTMLButtonElement>('[data-menu="archive"]')!.click();
+  expect(h.openModals.confirmActionModal).toHaveBeenCalledTimes(1);
+  const confirm = h.openModals.confirmActionModal!.mock.calls[0]?.[0] as { description: string };
+  expect(confirm.description).toContain('This also removes 3 workers and 1 worktree.');
+  // Dismissed: nothing is archived.
+  await Promise.resolve();
+  expect(h.manager.archiveTask).not.toHaveBeenCalled();
+
+  // An ordinary task archives at once and its delete carries no note.
+  menus[1]!.querySelector<HTMLButtonElement>('[data-menu="archive"]')!.click();
+  expect(h.manager.archiveTask).toHaveBeenCalledWith('task-plain');
+  menus[1]!.querySelector<HTMLButtonElement>('[data-menu="delete"]')!.click();
+  expect(h.openModals.deleteTaskModal).toHaveBeenLastCalledWith({
+    projectId: PROJECT_ID,
+    tasks: [{ taskId: 'task-plain', taskName: 'some ordinary task' }],
+  });
+});
+
+it('shows no Project Agent rows while the setting is off', async () => {
+  seedProjectAgentsSetting(false);
+  mount();
+  await expect
+    .element(page.getByRole('button', { name: 'Open task some ordinary task' }))
+    .toBeVisible();
+  expect(rowLabels()).toEqual(['Open task some ordinary task']);
+});

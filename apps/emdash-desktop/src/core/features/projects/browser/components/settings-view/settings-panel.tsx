@@ -1,5 +1,6 @@
 import { Button, Spinner } from '@emdash/ui/react/primitives';
 import { observer } from 'mobx-react-lite';
+import { ProjectAgentProjectSettings } from '@core/features/project-agent/contributions/browser/project-agent-project-settings';
 import {
   asAvailableProject,
   getProjectSettingsStore,
@@ -10,6 +11,7 @@ import { getProjectLiveActionDisabledReason } from '@core/features/projects/cont
 import { useConfirmDeleteProject } from '@core/features/projects/contributions/browser/use-confirm-delete-project';
 import { projectViewDef } from '@core/features/projects/contributions/views';
 import { useCurrentViewParams } from '@core/primitives/navigation/browser/navigation-hooks';
+import { projectHostRef } from '@core/primitives/projects/api/projects';
 import type {
   ProjectDurableSettingsDomains,
   ProjectSettingsDomains,
@@ -93,19 +95,26 @@ export const SettingsPanel = observer(function SettingsPanel() {
   }
 
   return (
-    <ProjectSettingsForm
-      key={projectId}
-      projectId={projectId}
-      projectType={context.project.type}
-      domains={domains}
-      configMigrations={configMigrations}
-      hostActionReason={hostActionReason}
-      hostObservationKind={hostDomains?.kind ?? 'unavailable'}
-      onSuccess={() => {}}
-      save={(s) => store.save(s)}
-      writeConfigToRepo={(request) => store.writeConfigToRepo(request)}
-      migrateProjectConfig={(request) => store.migrateProjectConfig(request)}
-    />
+    <>
+      <ProjectSettingsForm
+        key={projectId}
+        projectId={projectId}
+        projectType={context.project.type}
+        domains={domains}
+        configMigrations={configMigrations}
+        hostActionReason={hostActionReason}
+        hostObservationKind={hostDomains?.kind ?? 'unavailable'}
+        onSuccess={() => {}}
+        save={(s) => store.save(s)}
+        writeConfigToRepo={(request) => store.writeConfigToRepo(request)}
+        migrateProjectConfig={(request) => store.migrateProjectConfig(request)}
+      />
+      <ProjectAgentProjectSettings
+        key={`agents:${projectId}`}
+        projectId={projectId}
+        host={projectHostRef(context.project)}
+      />
+    </>
   );
 });
 
