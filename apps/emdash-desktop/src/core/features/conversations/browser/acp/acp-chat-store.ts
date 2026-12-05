@@ -53,6 +53,7 @@ import {
   asValueSource,
 } from './acp-live-session';
 import { bindSessionTerminalOutputs } from './acp-terminal-output-binding';
+import { createChatItemMapping, type ChatItemMapping } from './chat-item-mapping';
 import { watchReturnedPrompts } from './returned-prompts-handback';
 
 export interface AgentAffordances {
@@ -135,6 +136,7 @@ export class AcpChatStore {
   private _attachmentRecovery: Scope | null = null;
   private _attachedHostGeneration: number | undefined;
   private _bootstrapFailed = false;
+  private readonly _itemMapping: ChatItemMapping;
 
   constructor(
     readonly conversationId: string,
@@ -149,6 +151,7 @@ export class AcpChatStore {
     this.chatState = getChatUiRuntime().createChatState(this.chatContext, {
       uri: conversationId,
     });
+    this._itemMapping = createChatItemMapping(this);
     this._draftSpace = getMementoClient().subject(conversationSubject({ conversationId }));
     this._draftHandle = this._draftSpace.handle(acpDraftMemento);
     registerConversationCommands(conversationId, () =>
@@ -606,6 +609,7 @@ export class AcpChatStore {
     unregisterConversationCommands(this.conversationId);
     this._unsubs.splice(0).forEach((unsub) => unsub());
     this.session?.dispose();
+    this._itemMapping.dispose();
     this.chatState.dispose();
     this._disposeComposerSubscription();
     this.composerModel.dispose();
@@ -664,7 +668,7 @@ export class AcpChatStore {
       if (this._disposed || this._historyEpoch !== epoch || this.session !== attachedSession)
         return;
       runInAction(() => {
-        const applied = this.chatState.transcript.applyPage(history.data);
+        const applied = this.chatState.transcript.applyPage(this._itemMapping.page(history.data));
         if (applied) this.historyKnown = true;
         this.historyLoading = false;
         this.loadError = null;
@@ -897,7 +901,7 @@ export class AcpChatStore {
       this.chatState,
       {
         plan: asValueSource(session.plan),
-        sessionState: asValueSource(session.sessionState),
+        sessionState: this._itemMapping.source(asValueSource(session.sessionState)),
       },
       {
         onTurnCommitted: () => this._requestHistoryRefresh(),
@@ -1022,7 +1026,7 @@ export class AcpChatStore {
         generation = position.generation;
         let applied = false;
         runInAction(() => {
-          applied = transcript.applyPage(history.data);
+          applied = transcript.applyPage(this._itemMapping.page(history.data));
           if (!applied) return;
           this.historyKnown = true;
           this.loadError = null;

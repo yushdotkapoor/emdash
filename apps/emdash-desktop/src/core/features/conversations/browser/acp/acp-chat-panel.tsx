@@ -71,6 +71,7 @@ import {
 } from './acp-dropped-file';
 import { openSubagentTab } from './acp-subagent-tabs';
 import { useAgentIconSrc } from './agent-icon-src';
+import { runChatEventAction } from './chat-event-action';
 import { appendDraftCommentsContext } from './draft-comments-context';
 import { buildIssueMentionHiddenContext } from './issue-mention-context';
 import { createTranscriptFileCommands } from './transcript-file-commands';
@@ -845,6 +846,7 @@ export const AcpChatPanel = observer(function AcpChatPanel() {
         });
       },
       subagentIcon: () => agentIconSrc,
+      onEventAction: (arg) => runChatEventAction(store, arg),
       onClickMention: (arg: Parameters<NonNullable<ChatCommands['onClickMention']>>[0]) => {
         if (!store) return;
         if (arg.kind === 'file') {
