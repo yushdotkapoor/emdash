@@ -1,7 +1,7 @@
 import type { ChatItemMapper } from '@core/features/conversations/api/browser/chat-item-mappers';
 import { parseEnvelope } from '@core/primitives/project-agent/api/event-envelope';
 import { envelopeItem } from './event-cards';
-import type { ChatTeamData } from './team-data';
+import type { ChatMapperOptions, ChatTeamData } from './team-data';
 import { emdashToolItem, emdashToolOf } from './tool-cards';
 
 const ENVELOPE_START = '[emdash-event ';
@@ -13,11 +13,40 @@ const ENVELOPE_START = '[emdash-event ';
  * when a message in it starts with an envelope; so is every message the user wrote.
  *
  * Reading the team is a map lookup, so a chat outside every team costs one lookup per item.
+ * With the "Project Agents" setting off nothing is mapped and no team is read or watched.
+ *
+ * A team chat can be opened before its team has loaded. Until then a prompt emdash sent is
+ * held as a neutral card instead of flashing as a raw labelled bubble, but only in a chat
+ * the app already knows to sit in a Project Agent's or a worker's task; any other chat is
+ * left alone until the team says otherwise.
  */
-export function createProjectAgentChatItemMapper(data: ChatTeamData): ChatItemMapper {
+export function createProjectAgentChatItemMapper(
+  data: ChatTeamData,
+  options: ChatMapperOptions = {}
+): ChatItemMapper {
+  const enabled = options.enabled ?? (() => true);
   return (item, ctx) => {
+    if (!enabled()) return null;
     const membership = data.membership(ctx);
-    if (!membership) return null;
+    if (!membership) {
+      if (
+        item.kind === 'message' &&
+        item.role === 'user' &&
+        item.text.startsWith(ENVELOPE_START) &&
+        data.loaded?.(ctx.projectId) === false &&
+        options.isTeamTask?.(ctx) === true &&
+        parseEnvelope(item.text)
+      ) {
+        return {
+          kind: 'event-card',
+          id: item.id,
+          tone: 'neutral',
+          title: 'emdash',
+          subtitle: 'Loading the team…',
+        };
+      }
+      return null;
+    }
 
     if (item.kind === 'message') {
       if (item.role !== 'user' || !item.text.startsWith(ENVELOPE_START)) return null;
@@ -28,7 +57,7 @@ export function createProjectAgentChatItemMapper(data: ChatTeamData): ChatItemMa
 
     if (item.kind === 'mcp-tool-call' || item.kind === 'unknown-tool-call') {
       const tool = emdashToolOf(item);
-      return tool ? emdashToolItem(item, tool, membership) : null;
+      return tool ? emdashToolItem(item, tool, membership, ctx) : null;
     }
 
     return null;

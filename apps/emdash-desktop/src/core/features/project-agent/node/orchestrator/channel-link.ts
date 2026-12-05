@@ -39,6 +39,16 @@ export type ChannelLinkOptions = {
    * still pending when a host re-attaches is not handled a second time.
    */
   inFlight: Map<string, Promise<void>>;
+  /**
+   * Told the answer to a call of a known conversation, just before the channel is. It runs
+   * for every answer, also one repeated from the record of applied calls. A throw is logged
+   * and the call is answered all the same.
+   */
+  onAnswered?(
+    call: ChannelCall,
+    identity: { projectAgent: ProjectAgent; worker: Worker | null },
+    outcome: RespondOutcome
+  ): void;
   /** An acknowledged call (its agent was told "accepted") turned out to be refused. */
   onRefused?(call: ChannelCall, outcome: Extract<RespondOutcome, { ok: false }>): void;
   logger: Logger;
@@ -195,7 +205,8 @@ export class ChannelLink {
       // Applied before (the answer was lost, or the host queued it again): answer the same.
       await this.respond(
         call,
-        isOutcome(processed.outcome) ? processed.outcome : { ok: true, result: null }
+        isOutcome(processed.outcome) ? processed.outcome : { ok: true, result: null },
+        this.options.identify(call.conversationId)
       );
       return;
     }
@@ -213,11 +224,15 @@ export class ChannelLink {
     }
     const handler = handlers[call.tool];
     if (!handler) {
-      await this.respond(call, {
-        ok: false,
-        code: 'unknown-tool',
-        message: `The tool ${call.tool} is not available.`,
-      });
+      await this.respond(
+        call,
+        {
+          ok: false,
+          code: 'unknown-tool',
+          message: `The tool ${call.tool} is not available.`,
+        },
+        identity
+      );
       return;
     }
     let committed: RespondOutcome | null = null;
@@ -244,11 +259,15 @@ export class ChannelLink {
       // An acknowledged call was already accepted from the agent; answering would drop it
       // from the host's durable queue. It stays queued and is tried again on the next attach.
       if (call.delivery === 'acknowledge') return;
-      await this.respond(call, {
-        ok: false,
-        code: 'internal-error',
-        message: 'The coordinator failed to handle this call. Retry it.',
-      });
+      await this.respond(
+        call,
+        {
+          ok: false,
+          code: 'internal-error',
+          message: 'The coordinator failed to handle this call. Retry it.',
+        },
+        identity
+      );
       return;
     }
     const outcome = committed ?? toOutcome(result);
@@ -256,10 +275,25 @@ export class ChannelLink {
     // The agent of an acknowledged call was answered "accepted" long ago; a refusal has to
     // reach it some other way.
     if (call.delivery === 'acknowledge' && !outcome.ok) this.options.onRefused?.(call, outcome);
-    await this.respond(call, outcome);
+    await this.respond(call, outcome, identity);
   }
 
-  private async respond(call: ChannelCall, outcome: RespondOutcome): Promise<void> {
+  private async respond(
+    call: ChannelCall,
+    outcome: RespondOutcome,
+    identity: { projectAgent: ProjectAgent; worker: Worker | null } | null = null
+  ): Promise<void> {
+    if (identity && this.options.onAnswered) {
+      try {
+        this.options.onAnswered(call, identity, outcome);
+      } catch (error) {
+        this.options.logger.warn('ChannelLink: onAnswered failed', {
+          callId: call.callId,
+          tool: call.tool,
+          error: errorMessage(error),
+        });
+      }
+    }
     const result = await this.options.client.respond({
       callId: call.callId,
       outcome,

@@ -5,7 +5,19 @@ export type ChatItemMapperContext = {
   conversationId: string;
   projectId: string;
   taskId: string;
+  /**
+   * How the turn the item is in was settled, when that is known: absent for the turn still
+   * running and for replayed history without an explicit end. The runtime marks every tool
+   * call still running as done when it commits a turn, so in a turn that did not end
+   * normally a "done" tool call may never have completed.
+   */
+  turnOutcome?: 'done' | 'cancelled' | 'error' | 'interrupted';
 };
+
+/** Told that a chat is about to show items, so a mapper can start loading what it reads. */
+export type ChatItemPrewarm = (
+  chat: Pick<ChatItemMapperContext, 'conversationId' | 'projectId' | 'taskId'>
+) => void;
 
 /**
  * Turns one transcript item into what the chat should draw for it, for example a prompt
@@ -24,6 +36,7 @@ export type ChatItemMapper = (
 export type ChatItemInvalidation = { projectId?: string; conversationId?: string };
 
 const mappers = new Set<ChatItemMapper>();
+const prewarms = new Set<ChatItemPrewarm>();
 const invalidationListeners = new Set<(scope: ChatItemInvalidation) => void>();
 
 /**
@@ -37,6 +50,19 @@ export const chatItemMappers = {
     return () => {
       mappers.delete(mapper);
     };
+  },
+
+  /** Registers a prewarm, called once when a chat's mapping is created. Returns the undo. */
+  registerPrewarm(prewarm: ChatItemPrewarm): () => void {
+    prewarms.add(prewarm);
+    return () => {
+      prewarms.delete(prewarm);
+    };
+  },
+
+  /** Lets the registered slices start loading the data their mappers read for `chat`. */
+  prewarm(chat: Pick<ChatItemMapperContext, 'conversationId' | 'projectId' | 'taskId'>): void {
+    for (const prewarm of [...prewarms]) prewarm(chat);
   },
 
   /**

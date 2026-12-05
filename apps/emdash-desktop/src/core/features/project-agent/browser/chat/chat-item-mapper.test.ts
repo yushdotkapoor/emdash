@@ -1,6 +1,6 @@
 import type { ChatEventCard, ToolNode, TranscriptItem } from '@emdash/chat-ui';
 import { CHANNEL_SERVER_NAME, TOOLSETS } from '@emdash/core/runtimes/agent-channel/api';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { withEnvelope, type EmdashEvent } from '@core/primitives/project-agent/api/event-envelope';
 import {
   composeFindingNotice,
@@ -228,7 +228,8 @@ describe('envelopes', () => {
     });
   });
 
-  it('worker-failed: a danger card that opens the worker', () => {
+  it("worker-failed: a danger card that opens the worker and keeps the notice's own reason", () => {
+    // The worker has failed again since, for another reason: this card is about "boom".
     const failed = { ...fixer, status: 'failed' as const, statusReason: 'The session crashed.' };
     const data = teamData();
     const mapper = createProjectAgentChatItemMapper({
@@ -252,9 +253,36 @@ describe('envelopes', () => {
       icon: 'issue',
       title: 'Worker failed: Fix retry logic',
       subtitle: 'Implementer · Standard · sonnet',
-      body: 'The session crashed.',
+      body: 'boom',
       actions: [{ id: cardActionId.openWorker('w-fix'), label: 'Open worker' }],
     });
+  });
+
+  it("worker-failed: uses the worker's current reason only when the notice names none", () => {
+    const failed = { ...fixer, status: 'failed' as const, statusReason: 'The session crashed.' };
+    const data = teamData();
+    const mapper = createProjectAgentChatItemMapper({
+      ...data,
+      membership: (ctx) => {
+        const found = data.membership(ctx);
+        return found ? { ...found, agent: { ...found.agent, workers: [failed] } } : found;
+      },
+    });
+    const body = (text: string) =>
+      expectCard(mapper(prompt({ kind: 'worker-failed', workerId: 'w-fix' }, text), agentChat))
+        .body;
+    expect(body('emdash notice: your worker stopped working.')).toBe('The session crashed.');
+    expect(
+      body(
+        'emdash notice: your worker "Fix retry logic" (id w-fix, implementer) failed:  Its transcript and worktree are kept. Decide whether to replace it or tell the user.'
+      )
+    ).toBe('The session crashed.');
+    // A reason that itself contains the marker is kept whole.
+    expect(
+      body(
+        'emdash notice: your worker "Fix retry logic" (id w-fix, implementer) failed: spawn (pid 4) failed: ENOENT Its transcript and worktree are kept. Decide whether to replace it or tell the user.'
+      )
+    ).toBe('spawn (pid 4) failed: ENOENT');
   });
 
   it('worker-failed: falls back to the notice text for an unknown worker', () => {
@@ -618,7 +646,9 @@ describe('emdash tool calls', () => {
   it.each([...EMDASH_TOOL_NAMES])('%s, when it failed, is a danger card', (tool) => {
     const card = expectCard(map(unknownTool(`mcp__emdash__${tool}`, 'error'), agentChat));
     expect(card).toMatchObject({ id: 'tool-1', tone: 'danger', icon: 'issue' });
-    expect(card.title.endsWith('failed')).toBe(true);
+    // No record of an answer: the card claims nothing about what emdash did.
+    expect(card.title.endsWith('did not run')).toBe(true);
+    expect(card.body).toBeUndefined();
     expect(card.actions).toBeUndefined();
   });
 
@@ -657,5 +687,83 @@ describe('emdash tool calls', () => {
       })
     );
     expect(card.subtitle).toBeUndefined();
+  });
+});
+
+describe('the Project Agents setting', () => {
+  it('maps nothing and reads no team while the setting is off', () => {
+    const data = teamData({ findings: [finding] });
+    const membership = vi.fn(data.membership);
+    const findings = vi.fn(data.findings);
+    let enabled = false;
+    const mapper = createProjectAgentChatItemMapper(
+      { ...data, membership, findings },
+      { enabled: () => enabled }
+    );
+    const notice = prompt({ kind: 'team-change' }, 'emdash notice: one worker was stopped.');
+    expect(mapper(notice, agentChat)).toBeNull();
+    expect(mapper(unknownTool('mcp__emdash__spawn_worker'), agentChat)).toBeNull();
+    expect(membership).not.toHaveBeenCalled();
+    expect(findings).not.toHaveBeenCalled();
+
+    enabled = true;
+    expect(mapper(notice, agentChat)?.kind).toBe('event-card');
+    expect(membership).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a team chat opened before its team has loaded', () => {
+  const notice = prompt({ kind: 'team-change' }, 'emdash notice: one worker was stopped.');
+  const loading = (isTeamTask: boolean) =>
+    createProjectAgentChatItemMapper(
+      {
+        membership: () => undefined,
+        agents: () => [],
+        findings: () => undefined,
+        loaded: () => false,
+      },
+      { isTeamTask: () => isTeamTask }
+    );
+
+  it('holds a prompt emdash sent as a neutral card under the same id, never the raw label', () => {
+    const held = expectCard(loading(true)(notice, agentChat));
+    expect(held).toEqual({
+      kind: 'event-card',
+      id: 'm1',
+      tone: 'neutral',
+      title: 'emdash',
+      subtitle: 'Loading the team…',
+    });
+  });
+
+  it('leaves everything else in that chat as it is', () => {
+    const mapper = loading(true);
+    const own: TranscriptItem = { kind: 'message', id: 'm2', seq: 0, role: 'user', text: 'Hi.' };
+    expect(mapper(own, agentChat)).toBeNull();
+    expect(mapper({ ...notice, role: 'assistant' } as TranscriptItem, agentChat)).toBeNull();
+    expect(mapper(unknownTool('mcp__emdash__spawn_worker'), agentChat)).toBeNull();
+    const spoof: TranscriptItem = {
+      kind: 'message',
+      id: 'm3',
+      seq: 0,
+      role: 'user',
+      text: '[emdash-event kind=root id=e1]\nbody',
+    };
+    expect(mapper(spoof, agentChat)).toBeNull();
+  });
+
+  it('leaves a chat alone that is not in a team task, whatever its messages say', () => {
+    expect(loading(false)(notice, ordinaryChat)).toBeNull();
+  });
+
+  it('holds nothing once the team is known, or when the source cannot say', () => {
+    const base = { membership: () => undefined, agents: () => [], findings: () => undefined };
+    const known = createProjectAgentChatItemMapper(
+      { ...base, loaded: () => true },
+      { isTeamTask: () => true }
+    );
+    expect(known(notice, agentChat)).toBeNull();
+    const silent = createProjectAgentChatItemMapper(base, { isTeamTask: () => true });
+    expect(silent(notice, agentChat)).toBeNull();
   });
 });

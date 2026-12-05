@@ -114,8 +114,11 @@ function mapToolGroup(group: ToolGroup, ctx: ChatItemMapperContext): TranscriptI
 /** A turn with every item passed through the mappers; the same object when none applies. */
 export function mapTurnItems(
   turn: ChatTranscriptTurn,
-  ctx: ChatItemMapperContext
+  chat: ChatItemMapperContext
 ): ChatTranscriptTurn {
+  const ctx: ChatItemMapperContext = turn.outcome
+    ? { ...chat, turnOutcome: turn.outcome.kind }
+    : chat;
   let items: TranscriptItem[] | null = null;
   for (let i = 0; i < turn.items.length; i++) {
     const item = turn.items[i] as TranscriptItem;
@@ -167,6 +170,8 @@ export function createChatItemMapping(
     taskId: target.taskId,
   };
   const { chatState } = target;
+  // Before the first page arrives: a mapper's data is usually there by the time it is read.
+  chatItemMappers.prewarm(ctx);
   // The runtime's turn behind each mapped turn handed to chat-ui, to map it again later.
   const sources = new WeakMap<ChatTranscriptTurn, ChatTranscriptTurn>();
   const refreshers = new Set<() => void>();

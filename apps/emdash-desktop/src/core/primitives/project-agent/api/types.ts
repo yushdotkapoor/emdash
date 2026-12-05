@@ -157,7 +157,10 @@ export type ProjectAgentSettings = {
 // Findings
 // ---------------------------------------------------------------------------
 
-export const evidenceSchema = z.object({ claim: z.string(), source: z.string() });
+export const evidenceSchema = z.object({
+  claim: z.string(),
+  source: z.string(),
+});
 export type Evidence = z.infer<typeof evidenceSchema>;
 
 export const findingArtifactsSchema = z.object({
@@ -266,6 +269,46 @@ export const planItemSchema = z.object({
   createdAt: z.number(),
   updatedAt: z.number(),
 }) satisfies z.ZodType<PlanItem>;
+
+// ---------------------------------------------------------------------------
+// Tool call records
+// ---------------------------------------------------------------------------
+
+/** Records kept per Project Agent. The card of an older call falls back to its plain form. */
+export const TOOL_CALL_RECORDS_PER_AGENT = 300;
+export const TOOL_CALL_LABEL_MAX = 200;
+export const TOOL_CALL_ERROR_CODE_MAX = 100;
+export const TOOL_CALL_ERROR_MESSAGE_MAX = 600;
+
+/**
+ * What one call to an emdash tool was about and how it was answered, kept so the chat can
+ * say so on the call's card. `toolUseId` is the provider's own id of the tool use, which the
+ * transcript shows as the tool item's `toolCallId`. It is text the calling CLI wrote: it ties
+ * a card to a record of the same conversation and decides nothing else.
+ */
+export const toolCallRecordSchema = z.object({
+  toolUseId: z.string(),
+  /** The conversation the call came from: the Project Agent's or one of its workers'. */
+  conversationId: z.string(),
+  projectAgentId: z.string(),
+  tool: z.string(),
+  ok: z.boolean(),
+  /** The team's worker the call created or was about; null when there is none. */
+  workerId: z.string().nullable(),
+  /** The agent's plan item the call was about; null when there is none. */
+  planItemId: z.string().nullable(),
+  /** The title of that worker, or else of that plan item, when the call was answered. */
+  label: z.string().nullable(),
+  /** The status a `plan_update` call set. */
+  planStatus: planItemStatusSchema.nullable(),
+  /** How many items the plan had after a `plan_set` call. */
+  itemCount: z.number().int().nullable(),
+  /** What a refused call was answered with. */
+  errorCode: z.string().nullable(),
+  errorMessage: z.string().nullable(),
+  createdAt: z.number(),
+});
+export type ToolCallRecord = z.infer<typeof toolCallRecordSchema>;
 
 export const projectAgentSchema = z.object({
   id: z.string(),

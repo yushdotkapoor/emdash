@@ -61,6 +61,7 @@ describe('openProjectAgentStore', () => {
       'project_agent_settings',
       'project_agent_workers',
       'project_agents',
+      'tool_call_records',
     ]);
   });
 

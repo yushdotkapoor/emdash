@@ -9,7 +9,14 @@ import {
   type CallToolResult,
 } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { CHANNEL_SERVER_NAME, TOOLSETS, type ChannelToolDef, type ToolsetId } from '../api';
+import {
+  CHANNEL_SERVER_NAME,
+  parseToolUseId,
+  TOOL_USE_ID_META_KEY,
+  TOOLSETS,
+  type ChannelToolDef,
+  type ToolsetId,
+} from '../api';
 import { parseBearer } from './tokens';
 
 export const TOOL_SERVER_PATH = '/mcp';
@@ -22,6 +29,12 @@ export type ToolCallResult =
   | { ok: true; value: unknown }
   | { ok: false; code: string; message: string };
 
+/** What a `tools/call` request said about itself, beyond the tool and its input. */
+export type ToolCallMeta = {
+  /** The caller's id of this tool use, when the request carried a well-formed one. */
+  toolUseId?: string;
+};
+
 export type ToolServerOptions = {
   /** Maps a presented bearer token to its session, or `null` when it is not valid. */
   authenticate(token: string): ToolServerSession | null;
@@ -30,7 +43,8 @@ export type ToolServerOptions = {
     session: ToolServerSession,
     tool: ChannelToolDef,
     input: unknown,
-    signal: AbortSignal
+    signal: AbortSignal,
+    meta: ToolCallMeta
   ): Promise<ToolCallResult>;
   logger: Logger;
 };
@@ -178,7 +192,13 @@ export class ToolServer {
       tools: this.listed[session.toolset],
     }));
     mcp.setRequestHandler(CallToolRequestSchema, async (request, extra) =>
-      this.callTool(session, request.params.name, request.params.arguments ?? {}, extra.signal)
+      this.callTool(
+        session,
+        request.params.name,
+        request.params.arguments ?? {},
+        extra.signal,
+        callMeta(request.params._meta)
+      )
     );
     return mcp;
   }
@@ -187,7 +207,8 @@ export class ToolServer {
     session: ToolServerSession,
     name: string,
     rawInput: unknown,
-    signal: AbortSignal
+    signal: AbortSignal,
+    meta: ToolCallMeta
   ): Promise<CallToolResult> {
     const tool = TOOLSETS[session.toolset].find((candidate) => candidate.name === name);
     if (!tool) return toolError('unknown-tool', 'this tool is not available to this session');
@@ -202,7 +223,7 @@ export class ToolServer {
 
     let result: ToolCallResult;
     try {
-      result = await this.options.handleCall(session, tool, input.data, signal);
+      result = await this.options.handleCall(session, tool, input.data, signal, meta);
     } catch (error) {
       this.options.logger.error('AgentChannel: tool call handler failed', {
         tool: tool.name,
@@ -216,6 +237,12 @@ export class ToolServer {
       content: [{ type: 'text', text: JSON.stringify(result.value ?? null) }],
     };
   }
+}
+
+function callMeta(meta: unknown): ToolCallMeta {
+  if (typeof meta !== 'object' || meta === null) return {};
+  const toolUseId = parseToolUseId((meta as Record<string, unknown>)[TOOL_USE_ID_META_KEY]);
+  return toolUseId === undefined ? {} : { toolUseId };
 }
 
 function listTool(tool: ChannelToolDef): ListedTool {

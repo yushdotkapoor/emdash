@@ -2,7 +2,11 @@ import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SEED_RULES } from '@core/primitives/project-agent/api/rules';
 import { DEFAULT_SETTINGS } from '@core/primitives/project-agent/api/tiers';
-import type { ProjectAgentSettings, RuleProposal } from '@core/primitives/project-agent/api/types';
+import type {
+  ProjectAgentSettings,
+  RuleProposal,
+  ToolCallRecord,
+} from '@core/primitives/project-agent/api/types';
 import type { ProjectAgentDb } from '../store/open-store';
 import {
   agentFixture,
@@ -24,7 +28,7 @@ import {
   markDelivered,
 } from './messages-repo';
 import { getProcessedCall, isCallProcessed, markCallProcessed } from './processed-calls-repo';
-import { deleteProjectData, sweepMissingProjects } from './project-data';
+import { deleteAgentData, deleteProjectData, sweepMissingProjects } from './project-data';
 import {
   deleteRule,
   getProposal,
@@ -39,6 +43,7 @@ import {
   updateRule,
 } from './rules-repo';
 import { getSettings, putSettings } from './settings-repo';
+import { listToolCalls, pruneToolCalls, putToolCall } from './tool-calls-repo';
 import {
   getWorker,
   getWorkerByConversation,
@@ -421,6 +426,118 @@ describe('processedCallsRepo', () => {
     });
     markCallProcessed(db, 'c2', 30);
     expect(getProcessedCall(db, 'c2')).toEqual({ callId: 'c2', processedAt: 30, outcome: null });
+  });
+});
+
+function toolCall(patch: Partial<ToolCallRecord> = {}): ToolCallRecord {
+  return {
+    toolUseId: 'toolu_1',
+    conversationId: 'conv-pa1',
+    projectAgentId: 'pa1',
+    tool: 'spawn_worker',
+    ok: true,
+    workerId: 'w1',
+    planItemId: null,
+    label: 'Fix retry logic',
+    planStatus: null,
+    itemCount: null,
+    errorCode: null,
+    errorMessage: null,
+    createdAt: 10,
+    ...patch,
+  };
+}
+
+describe('toolCallsRepo', () => {
+  it("lists a Project Agent's records oldest first, and no other agent's", () => {
+    putToolCall(db, toolCall({ toolUseId: 'toolu_a' }));
+    putToolCall(
+      db,
+      toolCall({
+        toolUseId: 'toolu_b',
+        tool: 'plan_update',
+        workerId: null,
+        planItemId: 'item-1',
+        label: 'Write the fix',
+        planStatus: 'in-review',
+      })
+    );
+    putToolCall(
+      db,
+      toolCall({ toolUseId: 'toolu_a', projectAgentId: 'pa2', conversationId: 'c2' })
+    );
+    expect(listToolCalls(db, 'pa1').map((record) => record.toolUseId)).toEqual([
+      'toolu_a',
+      'toolu_b',
+    ]);
+    expect(listToolCalls(db, 'pa1')[1]).toEqual(
+      toolCall({
+        toolUseId: 'toolu_b',
+        tool: 'plan_update',
+        workerId: null,
+        planItemId: 'item-1',
+        label: 'Write the fix',
+        planStatus: 'in-review',
+      })
+    );
+    expect(listToolCalls(db, 'pa2')).toHaveLength(1);
+    expect(listToolCalls(db, 'pa3')).toEqual([]);
+  });
+
+  it('keeps one record per tool use of a conversation: the latest answer', () => {
+    putToolCall(db, toolCall());
+    putToolCall(
+      db,
+      toolCall({ ok: false, workerId: null, label: null, errorCode: 'x', errorMessage: 'y' })
+    );
+    expect(listToolCalls(db, 'pa1')).toEqual([
+      toolCall({ ok: false, workerId: null, label: null, errorCode: 'x', errorMessage: 'y' }),
+    ]);
+  });
+
+  it('prunes to the newest records of one agent and leaves the others', () => {
+    for (let index = 0; index < 5; index += 1) {
+      putToolCall(db, toolCall({ toolUseId: `toolu_${index}` }));
+    }
+    putToolCall(db, toolCall({ projectAgentId: 'pa2', conversationId: 'c2' }));
+    expect(pruneToolCalls(db, 'pa1', 2)).toBe(3);
+    expect(listToolCalls(db, 'pa1').map((record) => record.toolUseId)).toEqual([
+      'toolu_3',
+      'toolu_4',
+    ]);
+    expect(pruneToolCalls(db, 'pa1', 2)).toBe(0);
+    expect(listToolCalls(db, 'pa2')).toHaveLength(1);
+  });
+
+  it('lists at most the given number, the newest', () => {
+    for (let index = 0; index < 4; index += 1) {
+      putToolCall(db, toolCall({ toolUseId: `toolu_${index}` }));
+    }
+    expect(listToolCalls(db, 'pa1', 2).map((record) => record.toolUseId)).toEqual([
+      'toolu_2',
+      'toolu_3',
+    ]);
+  });
+
+  it('reads a status it does not know as none', () => {
+    putToolCall(db, toolCall());
+    db.run(sql`UPDATE tool_call_records SET plan_status = 'sideways'`);
+    expect(listToolCalls(db, 'pa1')[0]?.planStatus).toBeNull();
+  });
+
+  it('goes with its Project Agent and with its project', () => {
+    insertAgent(db, agentFixture({ id: 'pa1', projectId: 'p1', taskId: 't1' }));
+    insertAgent(db, agentFixture({ id: 'pa2', projectId: 'p1', taskId: 't2' }));
+    insertAgent(db, agentFixture({ id: 'pa3', projectId: 'p2', taskId: 't3' }));
+    putToolCall(db, toolCall({ projectAgentId: 'pa1' }));
+    putToolCall(db, toolCall({ projectAgentId: 'pa2', conversationId: 'c2' }));
+    putToolCall(db, toolCall({ projectAgentId: 'pa3', conversationId: 'c3' }));
+    deleteAgentData(db, 'pa1');
+    expect(listToolCalls(db, 'pa1')).toEqual([]);
+    expect(listToolCalls(db, 'pa2')).toHaveLength(1);
+    deleteProjectData(db, 'p1');
+    expect(listToolCalls(db, 'pa2')).toEqual([]);
+    expect(listToolCalls(db, 'pa3')).toHaveLength(1);
   });
 });
 

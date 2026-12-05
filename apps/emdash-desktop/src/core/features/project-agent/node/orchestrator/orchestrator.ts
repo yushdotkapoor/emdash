@@ -47,6 +47,7 @@ import {
 import { createSessionObserver, type SessionObserver } from './session-observer';
 import { createSpawner } from './spawner';
 import { createTeamTools } from './team-tools';
+import { recordToolCall } from './tool-call-recorder';
 import { createToolHandlers } from './tool-handlers';
 import { createWorkerControl, type WorkerControl } from './worker-control';
 
@@ -237,6 +238,17 @@ export class ProjectAgentOrchestrator {
       store: processed,
       identify: (conversationId) => this.identify(conversationId),
       inFlight: this.inFlight,
+      onAnswered: (call, identity, outcome) => {
+        // For the call's chat card. Who called is `identity`, from the registered conversation.
+        const stored = recordToolCall(this.deps.service.db, {
+          call,
+          projectAgent: identity.projectAgent,
+          worker: identity.worker,
+          outcome,
+          now: this.deps.now(),
+        });
+        if (stored) this.deps.service.pokeTeam(identity.projectAgent.projectId);
+      },
       onRefused: (call, outcome) => this.tellRefused(call, outcome),
       logger: this.deps.logger,
       scope,

@@ -114,6 +114,11 @@ function createTeamDirectory() {
       return byConversation.get(conversationId);
     },
 
+    /** Whether a project's team has arrived. False also for a project never asked about. */
+    loaded(projectId: string): boolean {
+      return teams.has(projectId);
+    },
+
     agents(projectId: string): readonly TeamAgent[] {
       return teams.get(projectId)?.agents ?? [];
     },

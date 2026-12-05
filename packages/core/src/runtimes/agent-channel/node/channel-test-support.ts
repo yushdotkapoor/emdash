@@ -87,7 +87,12 @@ export async function startChannel(options: ChannelHarnessOptions) {
 
 export type AgentClient = {
   listToolNames(): Promise<string[]>;
-  call(tool: string, input: unknown): Promise<{ isError: boolean; text: string }>;
+  /** `meta` is sent as the request's `_meta`, where a provider CLI puts its own fields. */
+  call(
+    tool: string,
+    input: unknown,
+    meta?: Record<string, unknown>
+  ): Promise<{ isError: boolean; text: string }>;
   close(): Promise<void>;
 };
 
@@ -105,10 +110,11 @@ export async function connectAgent(server: InjectedServer): Promise<AgentClient>
       const listed = await client.listTools();
       return listed.tools.map((tool) => tool.name);
     },
-    async call(tool, input) {
+    async call(tool, input, meta) {
       const result = await client.callTool({
         name: tool,
         arguments: input as Record<string, unknown>,
+        ...(meta ? { _meta: meta } : {}),
       });
       const content = Array.isArray(result.content) ? result.content : [];
       const text = content

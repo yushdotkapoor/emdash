@@ -24,6 +24,7 @@ import { generateToken, hashToken, tokenMatchesHash } from './tokens';
 import {
   TOOL_SERVER_PATH,
   ToolServer,
+  type ToolCallMeta,
   type ToolCallResult,
   type ToolServerSession,
 } from './tool-server';
@@ -81,7 +82,8 @@ export class AgentChannelRuntime {
       options.maxQueuedCallsPerConversation ?? MAX_QUEUED_CALLS_PER_CONVERSATION;
     this.server = new ToolServer({
       authenticate: (token) => this.authenticate(token),
-      handleCall: (session, tool, input, signal) => this.handleCall(session, tool, input, signal),
+      handleCall: (session, tool, input, signal, meta) =>
+        this.handleCall(session, tool, input, signal, meta),
       logger: this.logger,
     });
     // Both models publish their first value only once the stored state has been loaded.
@@ -242,7 +244,8 @@ export class AgentChannelRuntime {
     session: ToolServerSession,
     tool: ChannelToolDef,
     input: unknown,
-    signal: AbortSignal
+    signal: AbortSignal,
+    meta: ToolCallMeta
   ): Promise<ToolCallResult> {
     const store = this.store;
     if (!store || this.disposed) return COORDINATOR_OFFLINE;
@@ -258,14 +261,14 @@ export class AgentChannelRuntime {
           message: `${queued} earlier calls from this session are still undelivered; retry later`,
         };
       }
-      const call = this.newCall(store, session, tool, input);
+      const call = this.newCall(store, session, tool, input, meta);
       // On disk before the agent is told it was accepted.
       store.appendCall(call);
       this.publishPending(store);
       return { ok: true, value: { accepted: true, callId: call.callId } };
     }
 
-    const call = this.newCall(store, session, tool, input);
+    const call = this.newCall(store, session, tool, input, meta);
     return new Promise<ToolCallResult>((resolve) => {
       const settle = (result: ToolCallResult) => {
         if (!this.held.delete(call.callId)) return;
@@ -287,7 +290,8 @@ export class AgentChannelRuntime {
     store: ChannelStore,
     session: ToolServerSession,
     tool: ChannelToolDef,
-    input: unknown
+    input: unknown,
+    meta: ToolCallMeta
   ): ChannelCall {
     return {
       callId: randomUUID(),
@@ -297,6 +301,7 @@ export class AgentChannelRuntime {
       input,
       delivery: tool.delivery,
       receivedAt: Date.now(),
+      ...(meta.toolUseId !== undefined ? { toolUseId: meta.toolUseId } : {}),
     };
   }
 

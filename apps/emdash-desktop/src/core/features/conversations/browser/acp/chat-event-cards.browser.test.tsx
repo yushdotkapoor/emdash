@@ -9,10 +9,12 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { page } from 'vitest/browser';
 import { chatEventActions } from '@core/features/conversations/api/browser/chat-item-mappers';
 import { installChatUiRuntime } from '@core/features/conversations/api/browser/chat/chat-ui-runtime';
+import { teamDirectory } from '@core/features/project-agent/api/browser/team-directory';
 import {
   makeAgent,
   makeTeam,
   makeWorker,
+  seedProjectAgentsSetting,
   seedProjectAgentWire,
   type ProjectAgentWireFake,
 } from '@core/features/project-agent/api/browser/testing/fixtures';
@@ -189,7 +191,11 @@ function liveValue<T>(initial: T) {
   };
 }
 
-function sessionStateOf(turns: Turn[], activeTurn: Turn | null = null): SessionState {
+function sessionStateOf(
+  turns: Turn[],
+  activeTurn: Turn | null = null,
+  historyRevision = 1
+): SessionState {
   return {
     lifecycle: 'ready',
     canSubmit: true,
@@ -197,7 +203,7 @@ function sessionStateOf(turns: Turn[], activeTurn: Turn | null = null): SessionS
     queuedPrompts: [],
     transcript: {
       generation: 'g1',
-      historyRevision: 1,
+      historyRevision,
       lastCommittedTurnSeq: turns.at(-1)?.seq ?? null,
       activeTurn,
     },
@@ -214,17 +220,21 @@ async function openChat(conversationId: string, turns: Turn[]) {
   const context = chatUi.createChatContext();
   fixture.context = context;
   const sessionState = liveValue(sessionStateOf(turns));
-  const historyPage: HistoryPage = {
-    kind: 'available',
-    turns,
-    nextCursor: null,
-    position: {
-      generation: 'g1',
-      historyRevision: 1,
-      lastCommittedTurnSeq: turns.at(-1)?.seq ?? null,
-    },
-    coverage: { fromSeq: null, beforeSeq: null },
-  } as HistoryPage;
+  // What the runtime's history holds now; a test commits a turn by replacing it.
+  const history = { turns, revision: 1 };
+  const loadHistory = vi.fn(async () =>
+    ok({
+      kind: 'available',
+      turns: history.turns,
+      nextCursor: null,
+      position: {
+        generation: 'g1',
+        historyRevision: history.revision,
+        lastCommittedTurnSeq: history.turns.at(-1)?.seq ?? null,
+      },
+      coverage: { fromSeq: null, beforeSeq: null },
+    } as HistoryPage)
+  );
   const session = {
     usable: true,
     conversationId,
@@ -235,7 +245,7 @@ async function openChat(conversationId: string, turns: Turn[]) {
     terminals: liveValue([]),
     mcpServers: liveValue([]),
     startSession: async () => ok({ sessionId: 's1' }),
-    loadHistory: async () => ok(historyPage),
+    loadHistory,
     sendPrompt: async () => ok({ queued: false }),
     dispose: () => {},
   } as unknown as AcpLiveSession;
@@ -259,7 +269,7 @@ async function openChat(conversationId: string, turns: Turn[]) {
     parent.remove();
     create.mockRestore();
   });
-  return { store, parent, sessionState };
+  return { store, parent, sessionState, history, loadHistory };
 }
 
 const cardOf = (parent: HTMLElement, itemId: string) =>
@@ -267,6 +277,7 @@ const cardOf = (parent: HTMLElement, itemId: string) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  seedProjectAgentsSetting(true);
   wire = seedProjectAgentWire({}, makeTeam({ agents: [agent] }));
   cleanup.push(registerProjectAgentChat());
 });
@@ -333,9 +344,11 @@ describe('event cards in the chat transcript', () => {
   });
 
   it('draws a live notice as a card and keeps it when its turn is committed', async () => {
-    const { parent, sessionState } = await openChat(agent.conversationId, [
-      userTurn(1, 'm-goal', 'Please ship the retry fix.'),
-    ]);
+    const first = userTurn(1, 'm-goal', 'Please ship the retry fix.');
+    const { parent, store, sessionState, history, loadHistory } = await openChat(
+      agent.conversationId,
+      [first]
+    );
     await vi.waitFor(() => expect(parent.textContent).toContain('Please ship the retry fix.'));
     const live: Turn = {
       id: 'turn-live',
@@ -343,9 +356,60 @@ describe('event cards in the chat transcript', () => {
       initiator: 'user',
       items: [{ kind: 'message', id: 'm-live', seq: 0, role: 'user', text: NOTICE }],
     };
-    await act(async () => sessionState.set(sessionStateOf([userTurn(1, 'm-goal', 'x')], live)));
+    await act(async () => sessionState.set(sessionStateOf([first], live)));
     await vi.waitFor(() => expect(cardOf(parent, 'm-live')).not.toBeNull());
     expect(parent.textContent).not.toContain('[emdash-event');
+
+    // The turn ends: the runtime commits it and the store reads the history again.
+    const committed: Turn = { ...live, outcome: { kind: 'done' } };
+    history.turns = [first, committed];
+    history.revision = 2;
+    const loadsBefore = loadHistory.mock.calls.length;
+    await act(async () => sessionState.set(sessionStateOf([first, committed], null, 2)));
+    await vi.waitFor(() => expect(loadHistory.mock.calls.length).toBeGreaterThan(loadsBefore));
+    await vi.waitFor(() =>
+      expect(
+        store.chatState.transcript.state.displayTurns
+          .flatMap((turn) => turn.items)
+          .map((item) => `${item.kind}:${item.id}`)
+      ).toEqual(['message:m-goal', 'message:m-goal-reply', 'event-card:m-live'])
+    );
+    expect(store.chatState.transcript.state.activeTurnSnapshot).toBeNull();
+    const card = cardOf(parent, 'm-live') as HTMLElement;
+    expect(card.querySelector('[data-event-card-title]')?.textContent).toBe('Team changed');
+    expect(parent.querySelectorAll('[data-event-card="m-live"]')).toHaveLength(1);
+    expect(parent.textContent).not.toContain('[emdash-event');
+    expect(parent.textContent).not.toContain('emdash notice:');
+  });
+
+  it('maps nothing and watches no team while the Project Agents setting is off', async () => {
+    seedProjectAgentsSetting(false);
+    const membership = vi.spyOn(teamDirectory, 'membership');
+    cleanup.push(() => membership.mockRestore());
+    const { parent } = await openChat(agent.conversationId, [userTurn(1, 'm-notice', NOTICE)]);
+    await vi.waitFor(() => expect(parent.textContent).toContain('[emdash-event kind=team-change'));
+    await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 150)));
+    expect(parent.querySelector('[data-event-card]')).toBeNull();
+    // Neither the prewarm nor the mapper asked for the team, so no watch was started.
+    expect(membership).not.toHaveBeenCalled();
+    expect(teamDirectory.loaded(PROJECT)).toBe(false);
+
+    // Turned on: the open chat is mapped again and the notice becomes a card.
+    await act(async () => seedProjectAgentsSetting(true));
+    await vi.waitFor(() => expect(cardOf(parent, 'm-notice')).not.toBeNull());
+    expect(parent.textContent).not.toContain('[emdash-event');
+  });
+
+  it("starts watching the team when the chat's store is created, before any page is read", async () => {
+    const membership = vi.spyOn(teamDirectory, 'membership');
+    cleanup.push(() => membership.mockRestore());
+    const store = new AcpChatStore(agent.conversationId, PROJECT, 'task-1');
+    cleanup.push(() => store.dispose());
+    expect(membership).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: agent.conversationId, projectId: PROJECT })
+    );
+    // Nothing was bootstrapped, and the team still arrives.
+    await vi.waitFor(() => expect(teamDirectory.loaded(PROJECT)).toBe(true));
   });
 
   it('leaves an ordinary chat alone, even when a message starts with an envelope', async () => {
@@ -360,5 +424,84 @@ describe('event cards in the chat transcript', () => {
     expect(parent.textContent).toContain('[emdash-event kind=team-change');
     const items = store.chatState.transcript.state.displayTurns.flatMap((turn) => turn.items);
     expect(items.every((item) => item.kind === 'message')).toBe(true);
+  });
+
+  it('draws a completed spawn_worker call as a card that names the worker and opens it', async () => {
+    const toolItemId = `${agent.conversationId}:turn:2:tool:toolu_01Spawn`;
+    const spawnTurn = (toolCallId: string, id: string): Turn =>
+      ({
+        id: `turn-${id}`,
+        seq: 2,
+        initiator: 'user',
+        items: [
+          { kind: 'message', id: `${id}-ask`, seq: 0, role: 'user', text: 'Start on the fix.' },
+          {
+            kind: 'mcp-tool-call',
+            id,
+            seq: 1,
+            toolCallId,
+            title: 'spawn_worker',
+            tool: 'spawn_worker',
+            server: 'emdash',
+            status: 'done',
+          },
+        ],
+        outcome: { kind: 'done' },
+      }) as Turn;
+    // The record the orchestrator kept for that tool use, as the team view carries it.
+    wire.team.set(
+      makeTeam({
+        agents: [
+          makeAgent({
+            workers: [worker],
+            toolCalls: [
+              {
+                toolUseId: 'toolu_01Spawn',
+                conversationId: agent.conversationId,
+                projectAgentId: agent.id,
+                tool: 'spawn_worker',
+                ok: true,
+                workerId: worker.id,
+                planItemId: null,
+                label: worker.title,
+                planStatus: null,
+                itemCount: null,
+                errorCode: null,
+                errorMessage: null,
+                createdAt: 2_000,
+              },
+            ],
+          }),
+        ],
+      })
+    );
+    const { parent } = await openChat(agent.conversationId, [
+      userTurn(1, 'm-goal', 'Please ship the retry fix.'),
+      spawnTurn('toolu_01Spawn', toolItemId),
+      // A call the team has no record of keeps the plain card.
+      { ...spawnTurn('toolu_02Unknown', 'tool-unknown'), id: 'turn-3', seq: 3 },
+    ]);
+
+    await vi.waitFor(() =>
+      expect(
+        cardOf(parent, toolItemId)?.querySelector('[data-event-card-title]')?.textContent
+      ).toBe('Worker created: Fix retry logic')
+    );
+    const card = cardOf(parent, toolItemId) as HTMLElement;
+    expect(card.textContent).toContain('Investigator · Light · sonnet');
+    expect(card.textContent).toContain('Find out why the retry test is flaky.');
+    const button = card.querySelector<HTMLButtonElement>('[data-event-action]');
+    expect(button?.textContent).toBe('Open worker');
+    await act(async () => button?.click());
+    expect(fixture.openAgentChat).toHaveBeenCalledTimes(1);
+    expect(fixture.openAgentChat.mock.calls[0]?.[0]).toMatchObject({
+      id: worker.id,
+      conversationId: worker.conversationId,
+    });
+    expect(fixture.openTeamPanel).not.toHaveBeenCalled();
+
+    const plain = cardOf(parent, 'tool-unknown') as HTMLElement;
+    expect(plain.querySelector('[data-event-card-title]')?.textContent).toBe('Worker created');
+    expect(plain.querySelector('[data-event-action]')?.textContent).toBe('Open team');
   });
 });

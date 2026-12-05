@@ -19,4 +19,20 @@ export type ChatTeamData = {
   agents(projectId: string): readonly TeamAgent[];
   /** A worker's stored findings; undefined while they are not loaded. */
   findings(worker: TeamWorker): readonly Finding[] | undefined;
+  /**
+   * False while the team of a project has not arrived yet, so "no membership" is not an
+   * answer yet. Absent means always loaded.
+   */
+  loaded?(projectId: string): boolean;
+};
+
+/** What the mapper needs to know beyond the team. */
+export type ChatMapperOptions = {
+  /** The "Project Agents" setting. While it is off no chat is mapped and no team is read. */
+  enabled?: () => boolean;
+  /**
+   * Whether a chat sits in the task of a Project Agent or a worker, as far as the app knows
+   * without the team. Such a chat is a team chat whose team may not have loaded yet.
+   */
+  isTeamTask?: (chat: { projectId: string; taskId: string }) => boolean;
 };

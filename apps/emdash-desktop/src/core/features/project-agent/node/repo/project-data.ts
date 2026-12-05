@@ -9,6 +9,7 @@ import {
   projectAgents,
   projectAgentSettings,
   projectAgentWorkers,
+  toolCallRecords,
 } from '../store/schema';
 
 /**
@@ -30,6 +31,7 @@ export function deleteProjectData(db: ProjectAgentDb, projectId: string): void {
       .from(projectAgents)
       .where(eq(projectAgents.projectId, projectId));
     tx.delete(planItems).where(inArray(planItems.projectAgentId, agentIds)).run();
+    tx.delete(toolCallRecords).where(inArray(toolCallRecords.projectAgentId, agentIds)).run();
     tx.delete(projectAgents).where(eq(projectAgents.projectId, projectId)).run();
     tx.delete(projectAgentRuleProposals)
       .where(eq(projectAgentRuleProposals.projectId, projectId))
@@ -39,7 +41,10 @@ export function deleteProjectData(db: ProjectAgentDb, projectId: string): void {
   });
 }
 
-/** Removes a Project Agent with its workers, their findings, its plan and the team's messages. */
+/**
+ * Removes a Project Agent with its workers, their findings, its plan, its tool call records
+ * and the team's messages.
+ */
 export function deleteAgentData(db: ProjectAgentDb, projectAgentId: string): void {
   db.transaction((tx) => {
     const workerIds = tx
@@ -54,6 +59,7 @@ export function deleteAgentData(db: ProjectAgentDb, projectAgentId: string): voi
       .where(eq(projectAgentWorkers.projectAgentId, projectAgentId))
       .run();
     tx.delete(planItems).where(eq(planItems.projectAgentId, projectAgentId)).run();
+    tx.delete(toolCallRecords).where(eq(toolCallRecords.projectAgentId, projectAgentId)).run();
     tx.delete(projectAgents).where(eq(projectAgents.id, projectAgentId)).run();
   });
 }

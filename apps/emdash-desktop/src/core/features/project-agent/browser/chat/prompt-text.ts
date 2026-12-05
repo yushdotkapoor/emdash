@@ -75,6 +75,27 @@ export function noticeText(body: string): string {
   return stripFenceLines(text).trim();
 }
 
+const FAILED_MARK = ') failed: ';
+const FAILED_TAIL =
+  ' Its transcript and worktree are kept. Decide whether to replace it or tell the user.';
+
+/**
+ * The reason in a "worker failed" notice as emdash writes it (`failWorker` in the
+ * orchestrator's session observer), or undefined when the notice has another shape or
+ * names none.
+ */
+export function failureReason(body: string): string | undefined {
+  const text = noticeText(body);
+  const at = text.indexOf(FAILED_MARK);
+  if (at === -1) return undefined;
+  let reason = text.slice(at + FAILED_MARK.length);
+  if (reason.endsWith(FAILED_TAIL.trim())) {
+    reason = reason.slice(0, reason.length - FAILED_TAIL.trim().length);
+  }
+  reason = reason.trim();
+  return reason === '' ? undefined : reason;
+}
+
 const OUTCOMES = ['done', 'blocked', 'failed', 'needs-decision'] as const;
 export type NoticeOutcome = (typeof OUTCOMES)[number];
 

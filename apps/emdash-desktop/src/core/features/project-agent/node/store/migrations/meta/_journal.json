@@ -15,6 +15,13 @@
       "when": 1796435985248,
       "tag": "0001_complex_jean_grey",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796438901061,
+      "tag": "0002_fresh_mauler",
+      "breakpoints": true
     }
   ]
 }
