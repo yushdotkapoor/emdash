@@ -3,11 +3,12 @@ import { useProjectAgentTeam } from '../api/browser/use-project-agent-team';
 import { useProjectAgentsEnabled } from '../api/browser/use-project-agents-enabled';
 import { countNoun } from '../api/browser/worker-display';
 import { MessageLog } from './message-log';
+import { PlanSection } from './plan-section';
 import { WorkerCard } from './worker-card';
 
 /**
- * The Team tab of a Project Agent's task: its workers, what they found, and the messages
- * between them (spec 5.14).
+ * The Team tab of a Project Agent's task: its plan, its workers, what they found, and the
+ * messages between them (spec 5.14).
  */
 export function TeamPanel({ projectId, taskId }: { projectId: string; taskId: string }) {
   const enabled = useProjectAgentsEnabled();
@@ -51,6 +52,7 @@ export function TeamPanel({ projectId, taskId }: { projectId: string; taskId: st
           <Alert.Description>{warning}</Alert.Description>
         </Alert.Root>
       ))}
+      <PlanSection agent={agent} />
       {workers.length === 0 ? (
         <span className="text-xs text-foreground-muted">No workers yet</span>
       ) : (

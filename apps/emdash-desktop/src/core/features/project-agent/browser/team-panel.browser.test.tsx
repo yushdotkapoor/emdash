@@ -23,6 +23,8 @@ const h = vi.hoisted(() => ({
 
 vi.mock('@core/manifests/browser/modal-api', () => ({
   useOpenModal: () => h.confirm,
+  // The plan's worker chips reach the task view, whose modules import this.
+  openModal: vi.fn(),
 }));
 
 import { TeamPanel } from './team-panel';

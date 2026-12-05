@@ -3,6 +3,10 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
 import type { ReactNode } from 'react';
 import { projectAgentCollapseStore } from '@core/features/project-agent/api/browser/collapse-store';
+import {
+  planProgress,
+  planProgressLabel,
+} from '@core/features/project-agent/api/browser/plan-display';
 import { projectAgentRemovalNote } from '@core/features/project-agent/api/browser/worker-display';
 import type { SidebarTeamAgent } from './use-agent-sidebar-rows';
 
@@ -36,9 +40,10 @@ export const ProjectAgentChevron = observer(function ProjectAgentChevron({
 });
 
 /**
- * The trailing slot of a Project Agent row: the status rolled up over the agent and its
- * workers, through the same indicator ordinary task rows use. With nothing to roll up it
- * falls back to the ordinary task slot.
+ * The trailing slot of a Project Agent row: how far its plan is, as a small count such as
+ * "3/7" when it has one, then the status rolled up over the agent and its workers, through
+ * the same indicator ordinary task rows use. With nothing to roll up the ordinary task slot
+ * takes that place.
  */
 export function ProjectAgentTrailing({
   agent,
@@ -47,14 +52,35 @@ export function ProjectAgentTrailing({
   agent: SidebarProjectAgent;
   fallback: ReactNode;
 }) {
-  if (!agent.rollup || agent.rollup === 'idle') return <>{fallback}</>;
+  const progress = planProgress(agent.plan);
+  const count =
+    agent.plan.length > 0 ? (
+      <span
+        data-sidebar-plan-progress
+        aria-label={`Plan: ${planProgressLabel(progress)}`}
+        className="shrink-0 text-xs text-foreground-passive tabular-nums"
+      >
+        {progress.done}/{progress.total}
+      </span>
+    ) : null;
+  if (!agent.rollup || agent.rollup === 'idle') {
+    return (
+      <>
+        {count}
+        {fallback}
+      </>
+    );
+  }
   return (
-    <span
-      data-sidebar-rollup={agent.rollup}
-      className="flex w-[3ch] shrink-0 items-center justify-end"
-    >
-      <AgentStatus status={agent.rollup} tooltip />
-    </span>
+    <>
+      {count}
+      <span
+        data-sidebar-rollup={agent.rollup}
+        className="flex w-[3ch] shrink-0 items-center justify-end"
+      >
+        <AgentStatus status={agent.rollup} tooltip />
+      </span>
+    </>
   );
 }
 
