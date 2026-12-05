@@ -15,6 +15,7 @@ import { isTerminalWorkerStatus } from '@core/primitives/project-agent/api/worke
 import { getAgent } from '../repo/agents-repo';
 import { insertFinding } from '../repo/findings-repo';
 import { getWorker, updateWorker } from '../repo/workers-repo';
+import { withEventLabel, type EventLabel } from './event-labels';
 import {
   errorMessage,
   toolFailure,
@@ -119,11 +120,13 @@ export function createSessionObserver(runtime: TeamRuntime) {
 
   /**
    * Sends a prompt to a conversation, starting or waking its session the way the renderer
-   * does: the conversations slice builds the ACP input, then attach, start, send.
+   * does: the conversations slice builds the ACP input, then attach, start, send. The prompt
+   * goes out behind the event envelope of `label`; `text` is what the agent reads.
    */
   function deliver(
     projectId: string,
     conversationId: string,
+    label: EventLabel,
     text: string,
     promptId: string = randomUUID()
   ): Promise<Result<void, Failure>> {
@@ -141,7 +144,11 @@ export function createSessionObserver(runtime: TeamRuntime) {
           { timeoutMs: 0 }
         );
         if (!started.success) return err({ message: describeAcpError(started.error) });
-        const sent = await acp.sendPrompt({ conversationId, promptId, prompt: { text } });
+        const sent = await acp.sendPrompt({
+          conversationId,
+          promptId,
+          prompt: { text: withEventLabel(label, text) },
+        });
         if (!sent.success) return err({ message: describeAcpError(sent.error) });
         return ok<void>(undefined);
       } catch (error) {
@@ -151,10 +158,14 @@ export function createSessionObserver(runtime: TeamRuntime) {
   }
 
   /** Sends a worker a prompt that owes a report, and counts it as an assignment. */
-  async function sendAssigned(worker: Worker, text: string): Promise<Result<void, Failure>> {
+  async function sendAssigned(
+    worker: Worker,
+    label: EventLabel,
+    text: string
+  ): Promise<Result<void, Failure>> {
     const promptId = randomUUID();
     recordAssignment(worker.id, promptId);
-    const sent = await deliver(worker.projectId, worker.conversationId, text, promptId);
+    const sent = await deliver(worker.projectId, worker.conversationId, label, text, promptId);
     if (!sent.success) {
       workers.get(worker.id)?.assigned.delete(promptId);
       return sent;
@@ -165,8 +176,12 @@ export function createSessionObserver(runtime: TeamRuntime) {
   }
 
   /** Wakes a Project Agent with a prompt. Returns false when it could not be delivered. */
-  async function notifyProjectAgent(agent: ProjectAgent, text: string): Promise<boolean> {
-    const sent = await deliver(agent.projectId, agent.conversationId, text);
+  async function notifyProjectAgent(
+    agent: ProjectAgent,
+    label: EventLabel,
+    text: string
+  ): Promise<boolean> {
+    const sent = await deliver(agent.projectId, agent.conversationId, label, text);
     if (!sent.success) {
       deps.logger.warn('Project Agent: could not deliver a notice', {
         projectAgentId: agent.id,
@@ -205,7 +220,13 @@ export function createSessionObserver(runtime: TeamRuntime) {
     const watch = workers.get(worker.id);
     if (watch) watch.reminded = false;
     const agent = getAgent(db, worker.projectAgentId);
-    if (agent) await notifyProjectAgent(agent, composeFindingNotice(worker, finding));
+    if (agent) {
+      await notifyProjectAgent(
+        agent,
+        { kind: 'worker-report', workerId: worker.id, findingId: finding.id },
+        composeFindingNotice(worker, finding)
+      );
+    }
     return true;
   }
 
@@ -292,6 +313,7 @@ export function createSessionObserver(runtime: TeamRuntime) {
     if (agent) {
       await notifyProjectAgent(
         agent,
+        { kind: 'worker-failed', workerId: worker.id },
         `emdash notice: your worker "${worker.title}" (id ${worker.id}, ${worker.role}) failed: ${reason} Its transcript and worktree are kept. Decide whether to replace it or tell the user.`
       );
     }
@@ -306,7 +328,11 @@ export function createSessionObserver(runtime: TeamRuntime) {
     }
     if (!watch.reminded) {
       watch.reminded = true;
-      const sent = await sendAssigned(worker, REMINDER_TEXT);
+      const sent = await sendAssigned(
+        worker,
+        { kind: 'reminder', workerId: worker.id },
+        REMINDER_TEXT
+      );
       if (sent.success) return;
       deps.logger.warn('Project Agent: could not remind a worker to report', {
         workerId: worker.id,

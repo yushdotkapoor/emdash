@@ -168,6 +168,7 @@ export function createTeamTools(parts: TeamToolParts): ToolHandlers {
       deps.service.pokeTeam(worker.projectId);
       const told = await observer.sendAssigned(
         { ...worker, tier: input.tier, requestedModel: model },
+        { kind: 'notice', workerId: worker.id },
         [
           `emdash notice: your Project Agent moved you to the ${input.tier} model tier (${model}). Its reason follows. Carry on with your assignment and report with report_findings.`,
           wrapAgentMessage({
@@ -276,7 +277,11 @@ export function createTeamTools(parts: TeamToolParts): ToolHandlers {
           wrapAgentMessage({ fromName: worker.title, fromRole: worker.role, body: input.note })
         );
       }
-      const told = await observer.notifyProjectAgent(ctx.projectAgent, lines.join('\n'));
+      const told = await observer.notifyProjectAgent(
+        ctx.projectAgent,
+        { kind: 'notice', workerId: worker.id },
+        lines.join('\n')
+      );
       if (!told) {
         return err(
           toolFailure(
