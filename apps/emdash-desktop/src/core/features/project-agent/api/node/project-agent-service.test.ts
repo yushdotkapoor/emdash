@@ -7,6 +7,7 @@ import type { ProjectAgentSettings, Worker } from '@core/primitives/project-agen
 import { getAgent, insertAgent } from '../../node/repo/agents-repo';
 import { insertFinding } from '../../node/repo/findings-repo';
 import { insertMessage } from '../../node/repo/messages-repo';
+import { setPlan, updatePlanItem } from '../../node/repo/plan-repo';
 import { getProposal } from '../../node/repo/rules-repo';
 import { getWorker, insertWorker } from '../../node/repo/workers-repo';
 import {
@@ -17,6 +18,7 @@ import {
   workerFixture,
   type TempProjectAgentStore,
 } from '../../node/store/test-support';
+import { teamViewSchema } from '../contract';
 import { ProjectAgentService } from './project-agent-service';
 
 let store: TempProjectAgentStore;
@@ -401,6 +403,36 @@ describe('team view', () => {
     expect(view.agents[0].workers.map((w) => w.id)).toEqual(['w1', 'w2']);
     expect(view.agents[0].rollup).toBe('awaiting-input');
     expect(view.agents[1]).toMatchObject({ workers: [], rollup: null });
+  });
+
+  it('gives each agent its own plan, ordered by position', () => {
+    insertAgent(store.db, agentFixture());
+    insertAgent(store.db, agentFixture({ id: 'pa2', taskId: 'task-pa2', createdAt: 2_000 }));
+    let next = 0;
+    const options = { newId: () => `item-${(next += 1)}`, now: () => 5_000 };
+    setPlan(store.db, 'pa1', [{ title: 'First' }, { title: 'Second', detail: 'More.' }], options);
+    updatePlanItem(store.db, 'item-2', { position: 0, status: 'blocked', note: 'Waiting.' }, 6_000);
+
+    const view = service.teamView('p1');
+
+    expect(view.agents[0].plan).toEqual([
+      {
+        id: 'item-2',
+        projectAgentId: 'pa1',
+        title: 'Second',
+        detail: 'More.',
+        status: 'blocked',
+        position: 0,
+        workerIds: [],
+        note: 'Waiting.',
+        createdAt: 5_000,
+        updatedAt: 6_000,
+      },
+      expect.objectContaining({ id: 'item-1', title: 'First', position: 1 }),
+    ]);
+    expect(view.agents[1].plan).toEqual([]);
+    // The view is what the contract sends: it parses unchanged.
+    expect(teamViewSchema.parse(view)).toEqual(view);
   });
 
   it("rolls the Project Agent's own status in", () => {

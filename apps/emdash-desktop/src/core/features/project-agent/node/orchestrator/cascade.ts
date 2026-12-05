@@ -195,8 +195,14 @@ export function createCascade(
           const names = workers
             .map((worker) => `"${worker.title}" (id ${worker.id}, ${worker.role})`)
             .join(', ');
+          const [only] = workers;
           await observer.notifyProjectAgent(
             agent,
+            // The label names a worker only when the notice is about exactly one.
+            {
+              kind: 'worker-stopped',
+              ...(workers.length === 1 && only ? { workerId: only.id } : {}),
+            },
             `emdash notice: the task these workers ran on was removed, so they were stopped: ${names}. Their findings so far are kept. Decide whether to replace them or tell the user.`
           );
         }

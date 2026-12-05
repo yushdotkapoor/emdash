@@ -1,6 +1,7 @@
 import { LOCAL_HOST_REF } from '@emdash/core/primitives/host/api';
 import { afterEach, describe, expect, it } from 'vitest';
 import { sessionMcpServerProviders } from '@core/features/conversations/api/node/session-mcp-servers';
+import { parseEnvelope } from '@core/primitives/project-agent/api/event-envelope';
 import { listFindings } from '../repo/findings-repo';
 import { listWorkers } from '../repo/workers-repo';
 import { startE2e, type E2e } from './e2e-support';
@@ -96,13 +97,19 @@ describe('orchestration end to end, on the real agent channel', () => {
     const { host } = e2e;
     await e2e.attach();
     const manager = await e2e.createAgent();
-    const worker = await e2e.spawn(manager, { role: 'investigator', title: 'Find the cause' });
+    const worker = await e2e.spawn(manager, {
+      role: 'investigator',
+      title: 'Find the cause',
+    });
 
     host.acp.beginTurn(worker.conversationId, 'brief');
     host.acp.endTurn(worker.conversationId);
     await e2e.waitFor(() => e2e?.promptsTo(worker.conversationId).length === 1);
     const reminder = e2e.promptsTo(worker.conversationId)[0];
-    expect(reminder?.text).toBe(REMINDER_TEXT);
+    expect(parseEnvelope(reminder?.text ?? '')).toEqual({
+      event: { kind: 'reminder', id: expect.any(String), workerId: worker.id },
+      body: REMINDER_TEXT,
+    });
     expect(listFindings(host.store.db, worker.id)).toEqual([]);
 
     host.acp.lastAssistantText.set(worker.conversationId, 'I think the counter is the cause.');
@@ -149,7 +156,10 @@ describe('a host without the agent channel', () => {
         provider: 'claude',
         mode: 'auto',
       });
-      expect(created).toMatchObject({ success: false, error: { type: 'host-unsupported' } });
+      expect(created).toMatchObject({
+        success: false,
+        error: { type: 'host-unsupported' },
+      });
       expect(host.tasks.size).toBe(0);
       // An ordinary conversation on that host starts as before, with nothing injected.
       await expect(

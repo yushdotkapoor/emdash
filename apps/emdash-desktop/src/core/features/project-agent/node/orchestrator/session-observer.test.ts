@@ -2,6 +2,7 @@ import { LOCAL_HOST_REF } from '@emdash/core/primitives/host/api';
 import { waitFor } from '@emdash/shared/testing';
 import { snapshot } from '@emdash/wire/state';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { parseEnvelope } from '@core/primitives/project-agent/api/event-envelope';
 import type { ProjectAgent, Worker } from '@core/primitives/project-agent/api/types';
 import { listFindings } from '../repo/findings-repo';
 import { getWorker } from '../repo/workers-repo';
@@ -116,7 +117,10 @@ describe('session observer', () => {
     host.acp.endTurn(worker.conversationId);
     await waitFor(() => promptsTo(worker.conversationId).length === 1);
     const [reminder] = promptsTo(worker.conversationId);
-    expect(reminder?.text).toBe(REMINDER_TEXT);
+    expect(parseEnvelope(reminder?.text ?? '')).toEqual({
+      event: { kind: 'reminder', id: expect.any(String), workerId: worker.id },
+      body: REMINDER_TEXT,
+    });
     expect(status(worker)).toBe('running');
     expect(listFindings(host.store.db, worker.id)).toEqual([]);
 

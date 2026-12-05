@@ -1,6 +1,7 @@
 import { LOCAL_HOST_REF } from '@emdash/core/primitives/host/api';
 import { waitFor } from '@emdash/shared/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { parseEnvelope } from '@core/primitives/project-agent/api/event-envelope';
 import type { ProjectAgent, Worker } from '@core/primitives/project-agent/api/types';
 import { listForTeam, listUndelivered } from '../repo/messages-repo';
 import { getWorker } from '../repo/workers-repo';
@@ -113,7 +114,14 @@ describe('send_message', () => {
     );
     expect(outcome).toMatchObject({ ok: true, result: { messageId: expect.any(String) } });
     await waitFor(() => promptsTo(agent.conversationId).length === 1);
-    const text = promptsTo(agent.conversationId)[0]?.text ?? '';
+    const delivered = parseEnvelope(promptsTo(agent.conversationId)[0]?.text ?? '');
+    expect(delivered?.event).toEqual({
+      kind: 'agent-message',
+      id: expect.any(String),
+      fromAgentId: worker.id,
+      messageId: outcome.ok ? (outcome.result as { messageId: string }).messageId : '',
+    });
+    const text = delivered?.body ?? '';
     const header = /^\[Message from Find the cause \(investigator\) #([0-9a-f]{8})\]\n/.exec(text);
     expect(header).not.toBeNull();
     expect(header?.[1]).not.toBe('00000000');

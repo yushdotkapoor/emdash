@@ -49,3 +49,8 @@ export const storedOpenQuestions = defineVersionedSchema()
 export const storedArtifacts = defineVersionedSchema()
   .initial('1', z.object({ version: z.literal('1'), artifacts: findingArtifactsSchema }))
   .build();
+
+/** `plan_items.worker_ids`: the workers assigned to a plan item, in assignment order. */
+export const storedPlanWorkerIds = defineVersionedSchema()
+  .initial('1', z.object({ version: z.literal('1'), ids: z.array(z.string()) }))
+  .build();

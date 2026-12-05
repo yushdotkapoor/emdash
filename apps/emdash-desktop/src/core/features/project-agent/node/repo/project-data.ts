@@ -1,6 +1,7 @@
 import { eq, inArray } from 'drizzle-orm';
 import type { ProjectAgentDb } from '../store/open-store';
 import {
+  planItems,
   projectAgentFindings,
   projectAgentMessages,
   projectAgentRuleProposals,
@@ -23,6 +24,12 @@ export function deleteProjectData(db: ProjectAgentDb, projectId: string): void {
     tx.delete(projectAgentFindings).where(inArray(projectAgentFindings.workerId, workerIds)).run();
     tx.delete(projectAgentMessages).where(eq(projectAgentMessages.projectId, projectId)).run();
     tx.delete(projectAgentWorkers).where(eq(projectAgentWorkers.projectId, projectId)).run();
+    // Plan rows carry no project id: they go by their agent, while its row is still there.
+    const agentIds = tx
+      .select({ id: projectAgents.id })
+      .from(projectAgents)
+      .where(eq(projectAgents.projectId, projectId));
+    tx.delete(planItems).where(inArray(planItems.projectAgentId, agentIds)).run();
     tx.delete(projectAgents).where(eq(projectAgents.projectId, projectId)).run();
     tx.delete(projectAgentRuleProposals)
       .where(eq(projectAgentRuleProposals.projectId, projectId))
@@ -32,7 +39,7 @@ export function deleteProjectData(db: ProjectAgentDb, projectId: string): void {
   });
 }
 
-/** Removes a Project Agent with its workers, their findings and the team's messages. */
+/** Removes a Project Agent with its workers, their findings, its plan and the team's messages. */
 export function deleteAgentData(db: ProjectAgentDb, projectAgentId: string): void {
   db.transaction((tx) => {
     const workerIds = tx
@@ -46,6 +53,7 @@ export function deleteAgentData(db: ProjectAgentDb, projectAgentId: string): voi
     tx.delete(projectAgentWorkers)
       .where(eq(projectAgentWorkers.projectAgentId, projectAgentId))
       .run();
+    tx.delete(planItems).where(eq(planItems.projectAgentId, projectAgentId)).run();
     tx.delete(projectAgents).where(eq(projectAgents.id, projectAgentId)).run();
   });
 }

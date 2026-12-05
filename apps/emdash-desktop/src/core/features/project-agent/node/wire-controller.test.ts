@@ -253,7 +253,7 @@ describe('createProjectAgentWireController', () => {
       'p1',
       emptyView({
         hostSupport: 'supported',
-        agents: [{ ...agentFixture(), rollup: 'working', workers: [workerFixture()] }],
+        agents: [{ ...agentFixture(), rollup: 'working', plan: [], workers: [workerFixture()] }],
       })
     );
     const state = client.team.state({ projectId: 'p1' }, 'value');

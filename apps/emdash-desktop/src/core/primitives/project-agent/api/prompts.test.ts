@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   composeFindingNotice,
   composeWorkerPrompt,
+  EVENT_LABEL_NOTE,
   MANAGER_BRIEF,
   MANAGER_BRIEF_VERSION,
   wrapAgentMessage,
@@ -192,7 +193,29 @@ describe('composeFindingNotice', () => {
 });
 
 describe('MANAGER_BRIEF', () => {
-  it('is version 1', () => expect(MANAGER_BRIEF_VERSION).toBe(1));
+  it('is version 2', () => expect(MANAGER_BRIEF_VERSION).toBe(2));
+
+  it('tells the agent to plan first and to keep the plan current', () => {
+    expect(MANAGER_BRIEF).toContain('plan_set');
+    expect(MANAGER_BRIEF).toContain('plan_update');
+    expect(MANAGER_BRIEF).toContain('planItemId');
+    expect(MANAGER_BRIEF).toMatch(/more than one step/);
+    expect(MANAGER_BRIEF).toMatch(/one item per unit of work a worker could own/);
+  });
 
   it('manager brief snapshot', () => expect(MANAGER_BRIEF).toMatchSnapshot());
+
+  it('says one thing about event envelopes: that they are labels to ignore', () => {
+    expect(MANAGER_BRIEF.split('emdash-event')).toHaveLength(2);
+    expect(MANAGER_BRIEF).toContain(EVENT_LABEL_NOTE);
+    const worker = composeWorkerPrompt({
+      role: 'implementer',
+      projectAgentName: 'PA',
+      title: 't',
+      brief: 'b',
+      rules,
+    });
+    expect(worker.split('emdash-event')).toHaveLength(2);
+    expect(worker).toContain(EVENT_LABEL_NOTE);
+  });
 });

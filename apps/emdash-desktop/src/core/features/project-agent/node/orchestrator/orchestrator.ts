@@ -24,6 +24,7 @@ import { getWorker, getWorkerByConversation } from '../repo/workers-repo';
 import { createCascade, type Cascade } from './cascade';
 import { ChannelLink } from './channel-link';
 import { probeChannelSupport } from './channel-support';
+import { withEventLabel } from './event-labels';
 import { createMessageRouter, type MessageRouter } from './message-router';
 import {
   errorMessage,
@@ -279,7 +280,7 @@ export class ProjectAgentOrchestrator {
         if (appStart) {
           this.heldNotices.set(agent.id, [...(this.heldNotices.get(agent.id) ?? []), text]);
         } else {
-          await this.observer.notifyProjectAgent(agent, text);
+          await this.observer.notifyProjectAgent(agent, { kind: 'team-change' }, text);
         }
       },
     };
@@ -322,6 +323,10 @@ export class ProjectAgentOrchestrator {
         .deliver(
           projectId,
           call.conversationId,
+          {
+            kind: 'delivery-problem',
+            ...(identity.worker ? { workerId: identity.worker.id } : {}),
+          },
           `emdash notice: ${what} was not delivered (${outcome.code}): ${outcome.message}`
         )
         .then(() => undefined)
@@ -336,7 +341,9 @@ export class ProjectAgentOrchestrator {
     this.heldNotices.delete(agent.id);
     this.background(
       (async () => {
-        for (const text of notices) await this.observer.notifyProjectAgent(agent, text);
+        for (const text of notices) {
+          await this.observer.notifyProjectAgent(agent, { kind: 'team-change' }, text);
+        }
       })()
     );
   }
@@ -523,7 +530,10 @@ export class ProjectAgentOrchestrator {
               // opens with it in context before the user's first message.
               initialQueue: [
                 {
-                  text: `You are the Project Agent "${name.replace(/"/g, "'")}". Acknowledge briefly and wait for the goal.`,
+                  text: withEventLabel(
+                    { kind: 'brief' },
+                    `You are the Project Agent "${name.replace(/"/g, "'")}". Acknowledge briefly and wait for the goal.`
+                  ),
                   hiddenContext: MANAGER_BRIEF,
                 },
               ],

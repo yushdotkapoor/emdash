@@ -5,6 +5,7 @@ import { projectAgentErrorSchema } from '@core/primitives/project-agent/api/erro
 import {
   agentMessageSchema,
   findingSchema,
+  planItemSchema,
   projectAgentSchema,
   projectAgentSettingsSchema,
   ruleDraftSchema,
@@ -39,6 +40,11 @@ export const teamViewSchema = z.object({
     projectAgentSchema.extend({
       /** Status rolled up over the agent and its workers; null when there is nothing to show. */
       rollup: agentStatusSchema.nullable(),
+      /**
+       * The agent's plan, ordered by position. Defaults to empty when read, so a view sent
+       * without one (an older peer, a test fixture) still parses.
+       */
+      plan: z.array(planItemSchema).default([]),
       workers: z.array(
         workerSchema.extend({
           /** How many findings the worker has; changes whenever one is stored. */

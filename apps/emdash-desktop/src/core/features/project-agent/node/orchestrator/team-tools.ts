@@ -18,6 +18,7 @@ import { listFindings } from '../repo/findings-repo';
 import { listFor } from '../repo/messages-repo';
 import { getWorker, listWorkers, updateWorker } from '../repo/workers-repo';
 import type { MessageRouter } from './message-router';
+import { createPlanTools } from './plan-tools';
 import {
   tool,
   toolFailure,
@@ -47,6 +48,7 @@ export function createTeamTools(parts: TeamToolParts): ToolHandlers {
   const { runtime, observer, spawner, router, control } = parts;
   const { deps } = runtime;
   const { db } = deps.service;
+  const plans = createPlanTools(runtime);
 
   /** One of the calling Project Agent's own workers. */
   function ownWorker(agent: ProjectAgent, workerId: string): Worker | ToolFailure {
@@ -62,11 +64,61 @@ export function createTeamTools(parts: TeamToolParts): ToolHandlers {
   const isFailure = (value: Worker | ToolFailure): value is ToolFailure => 'code' in value;
 
   return {
-    spawn_worker: tool<SpawnWorkerInput>((ctx, input) => spawner.spawn(ctx.projectAgent, input)),
+    ...plans.handlers,
+
+    spawn_worker: tool<SpawnWorkerInput>(async (ctx, input): Promise<ToolResult> => {
+      if (input.planItemId === undefined) return spawner.spawn(ctx.projectAgent, input);
+      // Checked before anything is started: no worker for an item that is not the caller's.
+      const item = plans.ownItem(ctx.projectAgent, input.planItemId);
+      if ('code' in item) return err(item);
+      const spawned = await spawner.spawn(ctx.projectAgent, input);
+      if (!spawned.success) return spawned;
+      // Only a worker whose session started takes the item up.
+      const worker = getWorker(db, spawned.data.workerId);
+      const assigned = worker ? plans.assign(worker, item.id, { start: true }) : null;
+      deps.service.pokeTeam(ctx.projectAgent.projectId);
+      return ok({ ...spawned.data, ...(assigned ? { planItemId: assigned.id } : {}) });
+    }),
 
     report_findings: tool<ReportFindingsInput>((ctx, input) => observer.reportFindings(ctx, input)),
 
-    send_message: tool<SendMessageInput>((ctx, input) => router.send(ctx, input)),
+    send_message: tool<SendMessageInput>(async (ctx, input): Promise<ToolResult> => {
+      const { planItemId } = input;
+      if (planItemId === undefined) return router.send(ctx, input);
+      if (ctx.worker) {
+        return err(
+          toolFailure(
+            'not-allowed',
+            'Only a Project Agent assigns plan items. Send the message without planItemId.'
+          )
+        );
+      }
+      const recipient = getWorker(db, input.to.trim());
+      if (!recipient || recipient.projectAgentId !== ctx.projectAgent.id) {
+        return err(
+          toolFailure(
+            'not-allowed',
+            'planItemId assigns a worker to a plan item, so it can only go with a message to one of your own workers.'
+          )
+        );
+      }
+      const item = plans.ownItem(ctx.projectAgent, planItemId);
+      if ('code' in item) return err(item);
+      // The assignment is written with the message, so a redelivered call assigns once.
+      const sent = await router.send(
+        {
+          ...ctx,
+          commit: (outcome, writes) =>
+            ctx.commit(outcome, () => {
+              writes?.();
+              plans.assign(recipient, item.id, { start: false });
+            }),
+        },
+        input
+      );
+      if (sent.success) deps.service.pokeTeam(ctx.projectAgent.projectId);
+      return sent;
+    }),
 
     read_messages: tool<ReadMessagesInput>(async (ctx, input) => {
       const self: AgentRef = ctx.worker
@@ -168,6 +220,7 @@ export function createTeamTools(parts: TeamToolParts): ToolHandlers {
       deps.service.pokeTeam(worker.projectId);
       const told = await observer.sendAssigned(
         { ...worker, tier: input.tier, requestedModel: model },
+        { kind: 'notice', workerId: worker.id },
         [
           `emdash notice: your Project Agent moved you to the ${input.tier} model tier (${model}). Its reason follows. Carry on with your assignment and report with report_findings.`,
           wrapAgentMessage({
@@ -276,7 +329,11 @@ export function createTeamTools(parts: TeamToolParts): ToolHandlers {
           wrapAgentMessage({ fromName: worker.title, fromRole: worker.role, body: input.note })
         );
       }
-      const told = await observer.notifyProjectAgent(ctx.projectAgent, lines.join('\n'));
+      const told = await observer.notifyProjectAgent(
+        ctx.projectAgent,
+        { kind: 'notice', workerId: worker.id },
+        lines.join('\n')
+      );
       if (!told) {
         return err(
           toolFailure(

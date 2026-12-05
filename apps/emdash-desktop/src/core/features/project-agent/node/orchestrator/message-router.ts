@@ -12,6 +12,7 @@ import { isTerminalWorkerStatus } from '@core/primitives/project-agent/api/worke
 import { getAgent } from '../repo/agents-repo';
 import { countSince, insertMessage, listUndelivered, markDelivered } from '../repo/messages-repo';
 import { getWorker } from '../repo/workers-repo';
+import type { EventLabel } from './event-labels';
 import {
   errorMessage,
   toolFailure,
@@ -119,17 +120,22 @@ export function createMessageRouter(runtime: TeamRuntime, observer: SessionObser
       wrapAgentMessage({ ...senderLabel(message.from), body: message.body }),
       `(Message id ${message.id}. Answer with send_message and inReplyTo set to this id.)`,
     ].join('\n');
+    const label: EventLabel = {
+      kind: 'agent-message',
+      fromAgentId: message.from.id,
+      messageId: message.id,
+    };
     if (message.to.kind === 'project-agent') {
       const agent = getAgent(db, message.to.id);
       if (!agent) return 'drop';
-      return observer.deliver(agent.projectId, agent.conversationId, text);
+      return observer.deliver(agent.projectId, agent.conversationId, label, text);
     }
     const worker = getWorker(db, message.to.id);
     if (!worker) return 'drop';
     const fromOwnManager =
       message.from.kind === 'project-agent' && message.from.id === worker.projectAgentId;
     if (!fromOwnManager) {
-      return observer.deliver(worker.projectId, worker.conversationId, text);
+      return observer.deliver(worker.projectId, worker.conversationId, label, text);
     }
     // A message from its Project Agent is work: it owes a report, and it brings a stopped or
     // failed worker back (the prompt wakes its saved session).
@@ -138,14 +144,14 @@ export function createMessageRouter(runtime: TeamRuntime, observer: SessionObser
       if (!access.success) return err({ message: access.error.message });
       const resumed = applyWorkerEvent(deps, worker.id, 'resumed');
       if (resumed) observer.watch(resumed, access.data.client, { mode: 'resumed' });
-      const sent = await observer.sendAssigned(resumed ?? worker, text);
+      const sent = await observer.sendAssigned(resumed ?? worker, label, text);
       if (!sent.success && resumed) {
         observer.unwatch(worker.id);
         applyWorkerEvent(deps, worker.id, 'stopped', worker.statusReason);
       }
       return sent;
     }
-    return observer.sendAssigned(worker, text);
+    return observer.sendAssigned(worker, label, text);
   }
 
   /** Delivers a recipient's undelivered messages in send order, stopping at the first failure. */

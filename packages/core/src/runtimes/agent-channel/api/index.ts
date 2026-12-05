@@ -25,8 +25,14 @@ export {
   type RespondOutcome,
 } from './schemas';
 export {
+  PLAN_DETAIL_MAX,
+  PLAN_MAX_ITEMS,
+  PLAN_NOTE_MAX,
+  PLAN_TITLE_MAX,
   TOOLSETS,
   escalateWorkerInputSchema,
+  planSetInputSchema,
+  planUpdateInputSchema,
   proposeRuleChangeInputSchema,
   readMessagesInputSchema,
   reportFindingsInputSchema,
@@ -37,6 +43,8 @@ export {
   workerRefInputSchema,
   type ChannelToolDef,
   type EscalateWorkerInput,
+  type PlanSetInput,
+  type PlanUpdateInput,
   type ProposeRuleChangeInput,
   type ReadMessagesInput,
   type ReportFindingsInput,

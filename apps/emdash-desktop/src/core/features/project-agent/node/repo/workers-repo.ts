@@ -12,7 +12,16 @@ import { projectAgentWorkers } from '../store/schema';
 type WorkerRow = typeof projectAgentWorkers.$inferSelect;
 
 export type WorkerPatch = Partial<
-  Pick<Worker, 'status' | 'statusReason' | 'effectiveModel' | 'requestedModel' | 'tier' | 'endedAt'>
+  Pick<
+    Worker,
+    | 'status'
+    | 'statusReason'
+    | 'effectiveModel'
+    | 'requestedModel'
+    | 'tier'
+    | 'endedAt'
+    | 'planItemId'
+  >
 >;
 
 function toWorker(row: WorkerRow): Worker {
@@ -38,6 +47,8 @@ function toWorker(row: WorkerRow): Worker {
     statusReason: row.statusReason,
     createdAt: row.createdAt,
     endedAt: row.endedAt,
+    // Absent, not null, without one: a worker reads as it did before plans existed.
+    ...(row.planItemId === null ? {} : { planItemId: row.planItemId }),
   };
 }
 
@@ -104,6 +115,7 @@ export function updateWorker(db: ProjectAgentDb, id: string, patch: WorkerPatch)
   if (patch.requestedModel !== undefined) set.requestedModel = patch.requestedModel;
   if (patch.tier !== undefined) set.tier = patch.tier;
   if (patch.endedAt !== undefined) set.endedAt = patch.endedAt;
+  if (patch.planItemId !== undefined) set.planItemId = patch.planItemId;
   if (Object.keys(set).length === 0) return;
   db.update(projectAgentWorkers).set(set).where(eq(projectAgentWorkers.id, id)).run();
 }

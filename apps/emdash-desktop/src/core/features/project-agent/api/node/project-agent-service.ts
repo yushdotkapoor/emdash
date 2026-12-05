@@ -25,6 +25,7 @@ import {
 import { listAgents } from '../../node/repo/agents-repo';
 import { countFindings, listFindings } from '../../node/repo/findings-repo';
 import { listForTeam } from '../../node/repo/messages-repo';
+import { listPlan } from '../../node/repo/plan-repo';
 import { deleteProjectData } from '../../node/repo/project-data';
 import {
   deleteRule,
@@ -385,6 +386,7 @@ export class ProjectAgentService {
         return {
           ...agent,
           rollup: rollupStatus(workers, this.ownStatus.get(agent.id) ?? null),
+          plan: listPlan(this.db, agent.id),
           workers: workers.map((worker) => ({
             ...worker,
             findingCount: counts.get(worker.id) ?? 0,

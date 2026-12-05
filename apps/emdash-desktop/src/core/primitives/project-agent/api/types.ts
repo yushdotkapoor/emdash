@@ -206,8 +206,66 @@ export const workerSchema = z.object({
   statusReason: z.string().nullable(),
   createdAt: z.number(),
   endedAt: z.number().nullable(),
+  /** The plan item the worker was last assigned to; absent when it has none. */
+  planItemId: z.string().optional(),
 });
 export type Worker = z.infer<typeof workerSchema>;
+
+// ---------------------------------------------------------------------------
+// The plan
+// ---------------------------------------------------------------------------
+
+/** Limits of a Project Agent's plan; the channel tools enforce the same ones. */
+export const PLAN_MAX_ITEMS = 200;
+export const PLAN_TITLE_MAX = 200;
+export const PLAN_DETAIL_MAX = 4_000;
+export const PLAN_NOTE_MAX = 2_000;
+
+export const planItemStatusSchema = z.enum([
+  'planned',
+  'in-progress',
+  'in-review',
+  'done',
+  'blocked',
+  'dropped',
+]);
+export type PlanItemStatus =
+  | 'planned'
+  | 'in-progress'
+  | 'in-review'
+  | 'done'
+  | 'blocked'
+  | 'dropped';
+
+/** One sub-task of a Project Agent's plan: a unit of work a worker could own. */
+export type PlanItem = {
+  id: string;
+  projectAgentId: string;
+  title: string;
+  detail: string;
+  status: PlanItemStatus;
+  /** 0-based place in the plan; the positions of a plan are 0..n-1 without gaps. */
+  position: number;
+  /** The workers assigned to the item, in the order they were assigned. */
+  workerIds: string[];
+  /** The latest status note; null when there is none. */
+  note: string | null;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export const planItemSchema = z.object({
+  id: z.string(),
+  projectAgentId: z.string(),
+  title: z.string(),
+  detail: z.string(),
+  status: planItemStatusSchema,
+  position: z.number(),
+  workerIds: z.array(z.string()),
+  note: z.string().nullable(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+}) satisfies z.ZodType<PlanItem>;
 
 export const projectAgentSchema = z.object({
   id: z.string(),
