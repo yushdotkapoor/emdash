@@ -74,6 +74,7 @@ import { useAgentIconSrc } from './agent-icon-src';
 import { appendDraftCommentsContext } from './draft-comments-context';
 import { buildIssueMentionHiddenContext } from './issue-mention-context';
 import { createTranscriptFileCommands } from './transcript-file-commands';
+import { UnknownSlashCommandHint, useLocalSlashCommands } from './use-local-slash-commands';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -222,6 +223,7 @@ const ComposerForStore = observer(function ComposerForStore({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const attachments = store.draftAttachments.map(toComposerAttachment);
   const { value: promptLibrary } = usePromptLibrary();
+  const localSlash = useLocalSlashCommands(store, promptLibrary);
   const disabledReason = projectAvailabilityUi.getLiveActionDisabledReason(store.projectId);
   const draftComments = getTaskStore(store.projectId, store.taskId)?.get(draftCommentsStoreToken);
 
@@ -265,6 +267,7 @@ const ComposerForStore = observer(function ComposerForStore({
     (value: string) => {
       const promptAttachments = store.draftAttachments;
       if (!value.trim() && promptAttachments.length === 0) return;
+      if (localSlash.interceptSubmit(value)) return;
       const comments = hasDiffCommentsMention(value) ? (draftComments?.comments ?? []) : [];
       const hiddenContext = appendDraftCommentsContext(buildHiddenIssueContext(value), comments);
       // Only consume the comments that were sent; ones added or edited mid-flight stay drafted.
@@ -272,7 +275,7 @@ const ComposerForStore = observer(function ComposerForStore({
         draftComments?.deleteSent(comments)
       );
     },
-    [store, buildHiddenIssueContext, draftComments]
+    [store, buildHiddenIssueContext, draftComments, localSlash.interceptSubmit]
   );
 
   const handleStop = useCallback(() => {
@@ -584,9 +587,9 @@ const ComposerForStore = observer(function ComposerForStore({
           insertText: prompt.prompt,
           section: SLASH_PROMPTS_SECTION,
         }));
-      return [...commands, ...prompts];
+      return localSlash.withLocalItems([...commands, ...prompts], query);
     },
-    [store, promptLibrary]
+    [store, promptLibrary, localSlash.withLocalItems]
   );
 
   const a = store.affordances;
@@ -618,6 +621,7 @@ const ComposerForStore = observer(function ComposerForStore({
           )}
         </div>
       )}
+      <UnknownSlashCommandHint word={localSlash.unknownCommand} />
       <div>
         <ChatComposer
           model={store.composerModel}
@@ -659,6 +663,7 @@ const ComposerForStore = observer(function ComposerForStore({
           mentionProvider={mentionProvider}
           renderMentionIcon={renderMentionIcon}
           queryCommands={querySlashItems}
+          onCommand={localSlash.onCommand}
           attachments={attachments}
           onAttachmentsChange={handleAttachmentsChange}
           onAttach={store.liveActionsEnabled ? handleAttach : undefined}
