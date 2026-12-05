@@ -25,8 +25,9 @@ export function planProgress(plan: readonly Pick<PlanItem, 'status'>[]): PlanPro
   return { done, total };
 }
 
-/** "3 of 7 done". */
+/** "3 of 7 done"; a plan whose every item was dropped has nothing to count. */
 export function planProgressLabel(progress: PlanProgress): string {
+  if (progress.total === 0) return 'Nothing left to do';
   return `${progress.done} of ${progress.total} done`;
 }
 

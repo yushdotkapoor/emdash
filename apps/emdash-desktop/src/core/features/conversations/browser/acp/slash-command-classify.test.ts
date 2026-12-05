@@ -21,10 +21,18 @@ const cases: Array<[text: string, expected: SlashClassification]> = [
   ['/mcp:tool arg', { kind: 'provider', name: 'mcp:tool' }],
   // Unknown commands.
   ['/nope', { kind: 'unknown', word: 'nope' }],
-  ['/nope with arguments', { kind: 'unknown', word: 'nope' }],
+  // With anything after the word it is a sentence, not a mistyped command.
+  ['/nope with arguments', { kind: 'plain' }],
+  ['/login page crashes on submit', { kind: 'plain' }],
+  ['/api returns 500', { kind: 'plain' }],
   ['/my-cmd_2:x', { kind: 'unknown', word: 'my-cmd_2:x' }],
-  ['/Usage', { kind: 'unknown', word: 'Usage' }],
-  ['/nope\nsecond line', { kind: 'unknown', word: 'nope' }],
+  // The provider has `/usage`, and its names match whatever the case.
+  ['/Usage', { kind: 'provider', name: 'Usage' }],
+  ['/Nope', { kind: 'unknown', word: 'Nope' }],
+  ['/nope\nsecond line', { kind: 'plain' }],
+  // The provider's names match whatever the case.
+  ['/Review this', { kind: 'provider', name: 'Review' }],
+  ['/COMPACT', { kind: 'provider', name: 'COMPACT' }],
   // Paths and other text that merely starts with a slash are ordinary messages.
   ['/Users/me/file.ts is broken', { kind: 'plain' }],
   ['/tmp/x', { kind: 'plain' }],

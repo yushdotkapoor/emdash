@@ -6,7 +6,7 @@ export type SlashClassification =
   | { kind: 'local'; name: string }
   /** Starts with a command or prompt the provider reported: send it. */
   | { kind: 'provider'; name: string }
-  /** Starts with `/<word>` that nobody defines: do not send it. */
+  /** Exactly `/<word>` for a word nobody defines: hold it back once, as a likely typo. */
   | { kind: 'unknown'; word: string };
 
 export type KnownSlashNames = {
@@ -30,8 +30,12 @@ export function classifySubmittedText(text: string, known: KnownSlashNames): Sla
   if (isLocal && !hasArguments) return { kind: 'local', name: word };
   // The provider has not said what it offers: send as before this check existed.
   if (known.provider === null) return { kind: 'plain' };
-  if (known.provider.includes(word)) return { kind: 'provider', name: word };
-  // Local commands take no arguments. With some, the text is sent as written.
-  if (isLocal) return { kind: 'plain' };
+  const lower = word.toLowerCase();
+  if (known.provider.some((name) => name.toLowerCase() === lower)) {
+    return { kind: 'provider', name: word };
+  }
+  // Anything after the word makes it a sentence, such as "/login page crashes on submit" or a
+  // local command given arguments it does not take: sent as written.
+  if (hasArguments) return { kind: 'plain' };
   return { kind: 'unknown', word };
 }

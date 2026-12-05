@@ -128,12 +128,18 @@ export function useLocalSlashCommands(
         return true;
       }
       if (result.kind === 'unknown') {
-        setHint({ word: result.word, text: store.composerModel.getText() });
+        const held = store.composerModel.getText();
+        // Advisory only: submitting the same text again sends it as an ordinary message.
+        if (hint && hint.text === held) {
+          setHint(null);
+          return false;
+        }
+        setHint({ word: result.word, text: held });
         return true;
       }
       return false;
     },
-    [ctx, store, prompts]
+    [ctx, store, prompts, hint]
   );
 
   return { withLocalItems, onCommand, interceptSubmit, unknownCommand: hint?.word ?? null };
@@ -144,7 +150,7 @@ export function UnknownSlashCommandHint({ word }: { word: string | null }) {
   if (!word) return null;
   return (
     <div role="status" className="mx-3 mb-1 truncate px-2 text-xs text-foreground-muted">
-      {`Unknown command /${word}`}
+      {`Unknown command /${word}. Press Enter again to send it as a message.`}
     </div>
   );
 }

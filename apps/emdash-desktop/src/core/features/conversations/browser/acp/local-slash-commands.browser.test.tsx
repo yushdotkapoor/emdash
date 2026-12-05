@@ -265,30 +265,54 @@ describe('emdash slash commands in the chat composer', () => {
 
   it('holds back an unknown command with a hint that clears on the next edit', async () => {
     const { store, sendPrompt } = await mount(providerCommands);
-    await act(async () => store.setDraftText('/nope please'));
+    await act(async () => store.setDraftText('/nope'));
     await send();
-    const hint = page.getByText('Unknown command /nope', { exact: true });
+    const hint = page.getByText(
+      'Unknown command /nope. Press Enter again to send it as a message.',
+      {
+        exact: true,
+      }
+    );
     await expect.element(hint).toBeVisible();
-    expect(store.draftText).toBe('/nope please');
+    expect(store.draftText).toBe('/nope');
     await settle();
     expect(sendPrompt).not.toHaveBeenCalled();
     expect(run).not.toHaveBeenCalled();
 
     await type(store, '!');
     await expect.element(hint).not.toBeInTheDocument();
-    expect(store.draftText).toBe('/nope please!');
+    expect(store.draftText).toBe('/nope!');
+  });
+
+  it('sends an unknown command as a message when it is submitted a second time', async () => {
+    const { store, sendPrompt } = await mount(providerCommands);
+    await act(async () => store.setDraftText('/tmp'));
+    await send();
+    await settle();
+    expect(sendPrompt).not.toHaveBeenCalled();
+
+    await send();
+    await vi.waitFor(() =>
+      expect(sendPrompt.mock.calls.map((call) => call[0].text)).toContain('/tmp')
+    );
   });
 
   it('still sends provider commands, paths and ordinary messages', async () => {
     const { store, sendPrompt, parent } = await mount(providerCommands);
     const sent = () => sendPrompt.mock.calls.map((call) => call[0].text);
-    for (const text of ['/compact now', '/Users/me/file.ts is broken', '/tmp/x', 'hello']) {
+    for (const text of [
+      '/compact now',
+      '/Users/me/file.ts is broken',
+      '/tmp/x',
+      '/login page crashes on submit',
+      'hello',
+    ]) {
       await act(async () => store.setDraftText(text));
       await send();
       await vi.waitFor(() => expect(sent()).toContain(text));
       expect(store.draftText).toBe('');
     }
-    expect(sendPrompt).toHaveBeenCalledTimes(4);
+    expect(sendPrompt).toHaveBeenCalledTimes(5);
     expect(parent.textContent).not.toContain('Unknown command');
     expect(run).not.toHaveBeenCalled();
   });

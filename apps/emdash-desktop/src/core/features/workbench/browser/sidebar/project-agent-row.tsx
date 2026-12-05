@@ -53,8 +53,9 @@ export function ProjectAgentTrailing({
   fallback: ReactNode;
 }) {
   const progress = planProgress(agent.plan);
+  // No count for no plan, or for one whose every item was dropped.
   const count =
-    agent.plan.length > 0 ? (
+    progress.total > 0 ? (
       <span
         data-sidebar-plan-progress
         aria-label={`Plan: ${planProgressLabel(progress)}`}

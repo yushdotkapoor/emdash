@@ -115,6 +115,34 @@ describe('planRepo.setPlan', () => {
     ]);
   });
 
+  it('takes an item without an id for the existing item of the same title', () => {
+    const [a, b] = set('pa1', [{ title: 'A' }, { title: 'B' }, { title: 'C' }]).items;
+    updatePlanItem(db, a?.id ?? '', { status: 'done', note: 'Merged.' }, 1_500);
+    assignPlanWorker(db, b?.id ?? '', 'w1', { now: 1_600, start: true });
+
+    const { items } = set('pa1', [{ title: 'A' }, { title: 'B' }, { title: 'C' }, { title: 'D' }]);
+
+    expect(items.map((item) => [item.title, item.status])).toEqual([
+      ['A', 'done'],
+      ['B', 'in-progress'],
+      ['C', 'planned'],
+      ['D', 'planned'],
+    ]);
+    expect(items[0]).toMatchObject({ id: a?.id, note: 'Merged.' });
+    expect(items[1]).toMatchObject({ id: b?.id, workerIds: ['w1'] });
+  });
+
+  it('matches a title once, and never an item another entry names by id', () => {
+    const [a] = set('pa1', [{ title: 'A' }]).items;
+    updatePlanItem(db, a?.id ?? '', { status: 'done' }, 1_500);
+
+    const { items } = set('pa1', [{ title: 'A' }, { id: a?.id, title: 'A' }, { title: 'A' }]);
+
+    expect(items.map((item) => item.status)).toEqual(['planned', 'done', 'planned']);
+    expect(items[1]?.id).toBe(a?.id);
+    expect(new Set(items.map((item) => item.id)).size).toBe(3);
+  });
+
   it('creates a new planned row for an unknown id and never takes the id it was given', () => {
     const { items } = set('pa1', [{ id: 'made-up', title: 'A' }]);
     expect(items).toMatchObject([{ id: 'item-1', title: 'A', status: 'planned' }]);

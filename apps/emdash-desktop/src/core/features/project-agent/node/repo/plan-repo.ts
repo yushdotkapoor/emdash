@@ -135,9 +135,18 @@ export function setPlan(
     const existing = listIn(tx, projectAgentId);
     const byId = new Map(existing.map((item) => [item.id, item]));
     const reused = new Set<string>();
+    // Items another input entry names by id are not up for matching by title.
+    const named = new Set(
+      input.flatMap((entry) => (entry.id && byId.has(entry.id) ? [entry.id] : []))
+    );
+    // An agent often rewrites its plan with the same titles and no ids. Such an entry is the
+    // existing item of that title, so its status, note and workers are not thrown away.
+    const sameTitle = (title: string): PlanItem | undefined =>
+      existing.find((item) => item.title === title && !reused.has(item.id) && !named.has(item.id));
 
     const listed = input.map((entry): { item: PlanItem; isNew: boolean } => {
-      const known = entry.id === undefined ? undefined : byId.get(entry.id);
+      const byGivenId = entry.id === undefined ? undefined : byId.get(entry.id);
+      const known = byGivenId && !reused.has(byGivenId.id) ? byGivenId : sameTitle(entry.title);
       if (known && !reused.has(known.id)) {
         reused.add(known.id);
         return {
