@@ -746,6 +746,7 @@
   --chat-fg: var(--foreground);
   --chat-fg-muted: var(--foreground-muted);
   --chat-fg-passive: var(--foreground-passive);
+  --chat-fg-error: var(--foreground-destructive);
   --chat-bg: var(--em-surface-paper);
   --chat-bg-1: var(--background-1);
   --chat-bg-2: var(--background-2);
@@ -794,6 +795,7 @@
   --chat-fg: var(--foreground);
   --chat-fg-muted: var(--foreground-muted);
   --chat-fg-passive: var(--foreground-passive);
+  --chat-fg-error: var(--foreground-destructive);
   --chat-bg: var(--em-surface-paper);
   --chat-bg-1: var(--background-1);
   --chat-bg-2: var(--background-2);
