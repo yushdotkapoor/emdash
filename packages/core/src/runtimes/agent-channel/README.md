@@ -31,6 +31,12 @@ runtime recognises a tool call aimed at a server the desktop injected
 - Tool errors reach the agent as an MCP error result whose text is `<code>: <message>`
   (`invalid-input`, `unknown-tool`, `queue-full`, `coordinator-offline`, `internal-error`, or
   the `code` given to `respond`).
+- A `tools/call` request may carry the caller's own id of the tool use in `params._meta`
+  under `claudecode/toolUseId` (Claude Code's MCP client does; the id equals the ACP
+  `toolCallId` that `claude-agent-acp` reports). A well-formed one (letters, digits, `_`, `-`,
+  at most 128) is kept on the call as `toolUseId`; anything else is dropped and the call is
+  handled all the same. It is the caller's text: the desktop uses it to tie a chat card to the
+  call and for nothing else. A daemon published before this field existed sends none.
 - Responses carry `Connection: close`, so a provider CLI never reuses a pooled connection to
   a channel process that has since restarted on the same port.
 

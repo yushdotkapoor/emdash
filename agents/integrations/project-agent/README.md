@@ -241,11 +241,43 @@ its button handler and `/team` and `/plan` from `contributions/browser.ts`; the 
 `features/project-agent/browser/chat/` and reads the team through
 `api/browser/team-directory.ts`.
 
-A transcript tool item carries a tool's name and status only: not its input, its result or
-its error text, and nothing ties a `spawn_worker` call to the worker it created. So a card for
-an emdash tool call says what happened and opens the team or the plan; it cannot name the
-worker. Closing that needs the runtime to keep the call's input or result on the item, or the
-channel to record the provider's tool call id.
+The registry also takes a prewarm (`chatItemMappers.registerPrewarm`), which the chat's mapping
+calls once when it is created, and hands each mapper the outcome of the turn an item is in
+(`turnOutcome`). The Project Agent slice uses the first to start watching a project's team
+before the chat's first page is mapped, and the second to leave a tool call alone that the
+runtime marked done only because its turn was cancelled. While the "Project Agents" setting is
+off the slice maps nothing and watches no team.
+
+#### Tool call cards
+
+A transcript tool item carries a tool's name, its status and the provider's id of the call
+(`toolCallId`), but not its input, its result or its error text. The card of an emdash tool
+call gets those from a record, with no change to upstream files:
+
+1. Claude Code's MCP client sends the id of the tool use in the `_meta` of its `tools/call`
+   request, under `claudecode/toolUseId`. `claude-agent-acp` reports the same id as the ACP
+   `toolCallId`, which the transcript keeps on the tool item. Observed on 2026-12-04 with
+   adapter 0.114.0 and Claude Code 2.1.337: two `spawn_worker` calls carried
+   `toolu_...` ids equal to the `toolCallId` of their `tool_call` updates.
+2. The channel's tool server checks the id's shape (`parseToolUseId`: letters, digits, `_` and
+   `-`, at most 128) and puts it on the channel call as the optional `toolUseId`.
+3. When the orchestrator answers a held call it stores a row in `tool_call_records` of the
+   slice's own database (`node/orchestrator/tool-call-recorder.ts`): the id, the calling
+   conversation, its Project Agent, the tool, whether it succeeded, the worker or plan item it
+   was about (only one of that agent's own), and the error code and message of a refusal. A
+   Project Agent keeps its newest 300; they go with the agent and the project.
+4. The team view carries an agent's records (`toolCalls`). The mapper
+   (`browser/chat/tool-cards.ts`) uses a record only when it has the item's id, the chat's
+   own conversation, the chat's own Project Agent and the same tool, and is the only one.
+
+The id is text the calling CLI wrote. It labels a record and decides nothing: who called comes
+from the registered conversation, and a record is read only from the chat's own team.
+
+A call without such a record keeps a plain card: a transcript from before this, a provider
+that sends no id (only Claude was observed), a daemon without `toolUseId`, a record pruned
+since, or an error the channel answered itself (`invalid-input`, `coordinator-offline`). A
+plain card never says a call succeeded in a turn that was cancelled or interrupted, and for a
+failed call it says only that the call did not run.
 
 `settings-panel.tsx` is the one most likely to conflict: the form is wrapped in a fragment, so
 its body is re-indented.
