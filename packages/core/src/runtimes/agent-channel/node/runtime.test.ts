@@ -133,6 +133,33 @@ describe('agent channel runtime', () => {
     await h.waitForPending((calls) => calls.length === 0);
   });
 
+  it("records the caller's tool-use id on a held call and on a queued one", async () => {
+    const h = await channel({ stateFile: stateFile() });
+    const manager = await agent(await h.register('conv-pa', 'manager'));
+    const worker = await agent(await h.register('conv-w', 'worker'));
+
+    const answer = manager.call('list_rules', {}, { 'claudecode/toolUseId': 'toolu_held1' });
+    await worker.call('report_findings', validReport, { 'claudecode/toolUseId': 'toolu_queued1' });
+    const calls = await h.waitForPending((pending) => pending.length === 2);
+    expect(calls.find((call) => call.tool === 'list_rules')?.toolUseId).toBe('toolu_held1');
+    expect(calls.find((call) => call.tool === 'report_findings')?.toolUseId).toBe('toolu_queued1');
+
+    await h.client.respond({
+      callId: calls.find((call) => call.tool === 'list_rules')!.callId,
+      outcome: { ok: true, result: {} },
+    });
+    await answer;
+  });
+
+  it('leaves the tool-use id off a call whose request carried none or a malformed one', async () => {
+    const h = await channel({ stateFile: stateFile() });
+    const worker = await agent(await h.register('conv-w', 'worker'));
+    await worker.call('report_findings', validReport);
+    await worker.call('report_findings', validReport, { 'claudecode/toolUseId': 'not an id!' });
+    const calls = await h.waitForPending((pending) => pending.length === 2);
+    for (const call of calls) expect('toolUseId' in call).toBe(false);
+  });
+
   it('returns a typed error to the agent when the coordinator responds with one', async () => {
     const h = await channel({ stateFile: stateFile() });
     const manager = await agent(await h.register('conv-pa', 'manager'));

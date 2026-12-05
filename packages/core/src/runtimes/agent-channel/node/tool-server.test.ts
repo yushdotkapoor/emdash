@@ -275,6 +275,29 @@ describe('ToolServer', () => {
     expect(result.text).not.toContain('secret internal detail');
   });
 
+  it("hands the caller's tool-use id to the handler", async () => {
+    const h = await startServer();
+    const manager = await h.connect('manager');
+    await manager.call('list_rules', {}, { 'claudecode/toolUseId': 'toolu_01AbC-xyz' });
+    expect(h.handleCall).toHaveBeenCalledTimes(1);
+    expect(h.handleCall.mock.calls[0]?.[4]).toEqual({ toolUseId: 'toolu_01AbC-xyz' });
+  });
+
+  it.each([
+    ['no _meta', undefined],
+    ['another key only', { other: 'toolu_1' }],
+    ['a non-string id', { 'claudecode/toolUseId': 42 }],
+    ['an empty id', { 'claudecode/toolUseId': '' }],
+    ['an id with other characters', { 'claudecode/toolUseId': 'toolu_1:turn:2 <b>' }],
+    ['an overlong id', { 'claudecode/toolUseId': 'a'.repeat(129) }],
+  ])('passes no tool-use id for %s, and still handles the call', async (_label, meta) => {
+    const h = await startServer();
+    const manager = await h.connect('manager');
+    const result = await manager.call('list_rules', {}, meta);
+    expect(result.isError).toBe(false);
+    expect(h.handleCall.mock.calls[0]?.[4]).toEqual({});
+  });
+
   it('publishes an object JSON schema for every tool', async () => {
     const h = await startServer();
     const response = await fetch(h.url, {

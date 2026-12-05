@@ -13,6 +13,24 @@ export const MAX_QUEUED_CALLS_PER_CONVERSATION = 1000;
 export const COORDINATOR_OFFLINE_MESSAGE =
   'coordinator-offline: the Project Agent coordinator is not reachable; retry later';
 
+/**
+ * Where Claude Code's MCP client puts the id of the tool use in the `params._meta` of the
+ * `tools/call` request it sends for it. `claude-agent-acp` reports the same id to the ACP
+ * client as the tool call's `toolCallId` (observed with adapter 0.114.0, Claude Code 2.1.337).
+ */
+export const TOOL_USE_ID_META_KEY = 'claudecode/toolUseId';
+
+const TOOL_USE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+
+/**
+ * The tool-use id in a value a caller supplied, or undefined when it is not shaped like
+ * one. The id is written by the calling CLI, so it is untrusted text: it may label a call
+ * for display and must never decide who the caller is or what it may do.
+ */
+export function parseToolUseId(value: unknown): string | undefined {
+  return typeof value === 'string' && TOOL_USE_ID_PATTERN.test(value) ? value : undefined;
+}
+
 export type ChannelCall = {
   callId: string;
   seq: number;
@@ -21,6 +39,8 @@ export type ChannelCall = {
   input: unknown;
   delivery: ToolDelivery;
   receivedAt: number;
+  /** The caller's own id of this tool use, when it sent a well-formed one. Display only. */
+  toolUseId?: string;
 };
 
 export const channelCallSchema = z.object({
@@ -31,6 +51,7 @@ export const channelCallSchema = z.object({
   input: z.unknown(),
   delivery: z.enum(['acknowledge', 'wait']),
   receivedAt: z.number(),
+  toolUseId: z.string().regex(TOOL_USE_ID_PATTERN).optional(),
 });
 
 export type InjectedServer = {
