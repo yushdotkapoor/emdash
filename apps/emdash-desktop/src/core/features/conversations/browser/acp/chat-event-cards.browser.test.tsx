@@ -361,4 +361,83 @@ describe('event cards in the chat transcript', () => {
     const items = store.chatState.transcript.state.displayTurns.flatMap((turn) => turn.items);
     expect(items.every((item) => item.kind === 'message')).toBe(true);
   });
+
+  it('draws a completed spawn_worker call as a card that names the worker and opens it', async () => {
+    const toolItemId = `${agent.conversationId}:turn:2:tool:toolu_01Spawn`;
+    const spawnTurn = (toolCallId: string, id: string): Turn =>
+      ({
+        id: `turn-${id}`,
+        seq: 2,
+        initiator: 'user',
+        items: [
+          { kind: 'message', id: `${id}-ask`, seq: 0, role: 'user', text: 'Start on the fix.' },
+          {
+            kind: 'mcp-tool-call',
+            id,
+            seq: 1,
+            toolCallId,
+            title: 'spawn_worker',
+            tool: 'spawn_worker',
+            server: 'emdash',
+            status: 'done',
+          },
+        ],
+        outcome: { kind: 'done' },
+      }) as Turn;
+    // The record the orchestrator kept for that tool use, as the team view carries it.
+    wire.team.set(
+      makeTeam({
+        agents: [
+          makeAgent({
+            workers: [worker],
+            toolCalls: [
+              {
+                toolUseId: 'toolu_01Spawn',
+                conversationId: agent.conversationId,
+                projectAgentId: agent.id,
+                tool: 'spawn_worker',
+                ok: true,
+                workerId: worker.id,
+                planItemId: null,
+                label: worker.title,
+                planStatus: null,
+                itemCount: null,
+                errorCode: null,
+                errorMessage: null,
+                createdAt: 2_000,
+              },
+            ],
+          }),
+        ],
+      })
+    );
+    const { parent } = await openChat(agent.conversationId, [
+      userTurn(1, 'm-goal', 'Please ship the retry fix.'),
+      spawnTurn('toolu_01Spawn', toolItemId),
+      // A call the team has no record of keeps the plain card.
+      { ...spawnTurn('toolu_02Unknown', 'tool-unknown'), id: 'turn-3', seq: 3 },
+    ]);
+
+    await vi.waitFor(() =>
+      expect(
+        cardOf(parent, toolItemId)?.querySelector('[data-event-card-title]')?.textContent
+      ).toBe('Worker created: Fix retry logic')
+    );
+    const card = cardOf(parent, toolItemId) as HTMLElement;
+    expect(card.textContent).toContain('Investigator · Light · sonnet');
+    expect(card.textContent).toContain('Find out why the retry test is flaky.');
+    const button = card.querySelector<HTMLButtonElement>('[data-event-action]');
+    expect(button?.textContent).toBe('Open worker');
+    await act(async () => button?.click());
+    expect(fixture.openAgentChat).toHaveBeenCalledTimes(1);
+    expect(fixture.openAgentChat.mock.calls[0]?.[0]).toMatchObject({
+      id: worker.id,
+      conversationId: worker.conversationId,
+    });
+    expect(fixture.openTeamPanel).not.toHaveBeenCalled();
+
+    const plain = cardOf(parent, 'tool-unknown') as HTMLElement;
+    expect(plain.querySelector('[data-event-card-title]')?.textContent).toBe('Worker created');
+    expect(plain.querySelector('[data-event-action]')?.textContent).toBe('Open team');
+  });
 });

@@ -329,7 +329,8 @@ export function createFakeChannel() {
       tool: string,
       input: unknown,
       delivery: ToolDelivery = 'wait',
-      callId?: string
+      callId?: string,
+      toolUseId?: string
     ): ChannelCall {
       seq += 1;
       const call: ChannelCall = {
@@ -340,6 +341,7 @@ export function createFakeChannel() {
         input,
         delivery,
         receivedAt: seq,
+        ...(toolUseId !== undefined ? { toolUseId } : {}),
       };
       pending.update((list) => [...list, call]);
       return call;
@@ -629,9 +631,10 @@ export async function callTool(
   conversationId: string,
   tool: string,
   input: unknown,
-  delivery: ToolDelivery = TOOL_DELIVERY.get(tool) ?? 'wait'
+  delivery: ToolDelivery = TOOL_DELIVERY.get(tool) ?? 'wait',
+  toolUseId?: string
 ): Promise<RespondOutcome> {
-  const call = host.channel.pushCall(conversationId, tool, input, delivery);
+  const call = host.channel.pushCall(conversationId, tool, input, delivery, undefined, toolUseId);
   return host.channel.waitForResponse(call.callId);
 }
 

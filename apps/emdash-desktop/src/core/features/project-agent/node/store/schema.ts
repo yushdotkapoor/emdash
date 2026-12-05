@@ -192,3 +192,33 @@ export const planItems = sqliteTable(
   },
   (table) => [index('plan_items_agent_idx').on(table.projectAgentId, table.position)]
 );
+
+/**
+ * What a call to an emdash tool was about and how it was answered, for the chat card of that
+ * call. One row per tool use of a conversation; a Project Agent keeps only its newest rows.
+ */
+export const toolCallRecords = sqliteTable(
+  'tool_call_records',
+  {
+    /** Insertion order: pruning keeps the highest. */
+    seq: integer('seq').primaryKey({ autoIncrement: true }),
+    /** The provider's id of the tool use. Written by the calling CLI: display only. */
+    toolUseId: text('tool_use_id').notNull(),
+    conversationId: text('conversation_id').notNull(),
+    projectAgentId: text('project_agent_id').notNull(),
+    tool: text('tool').notNull(),
+    ok: integer('ok', { mode: 'boolean' }).notNull(),
+    workerId: text('worker_id'),
+    planItemId: text('plan_item_id'),
+    label: text('label'),
+    planStatus: text('plan_status'),
+    itemCount: integer('item_count'),
+    errorCode: text('error_code'),
+    errorMessage: text('error_message'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('tool_call_records_tool_use_unique').on(table.conversationId, table.toolUseId),
+    index('tool_call_records_agent_idx').on(table.projectAgentId, table.seq),
+  ]
+);

@@ -41,6 +41,7 @@ import {
   updateRule,
 } from '../../node/repo/rules-repo';
 import { getSettings, putSettings } from '../../node/repo/settings-repo';
+import { listToolCalls } from '../../node/repo/tool-calls-repo';
 import { listWorkers } from '../../node/repo/workers-repo';
 import type { ProjectAgentDb } from '../../node/store/open-store';
 import type { CreateProjectAgentInput, HostSupport, TeamView } from '../contract';
@@ -387,6 +388,7 @@ export class ProjectAgentService {
           ...agent,
           rollup: rollupStatus(workers, this.ownStatus.get(agent.id) ?? null),
           plan: listPlan(this.db, agent.id),
+          toolCalls: listToolCalls(this.db, agent.id),
           workers: workers.map((worker) => ({
             ...worker,
             findingCount: counts.get(worker.id) ?? 0,

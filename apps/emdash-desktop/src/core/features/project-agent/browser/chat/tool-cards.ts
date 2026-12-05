@@ -1,14 +1,27 @@
 import type { ChatEventCard, ToolNode, TranscriptItem } from '@emdash/chat-ui';
-import { planProgress, planProgressLabel } from '../../api/browser/plan-display';
+import type { ToolCallRecord } from '@core/primitives/project-agent/api/types';
+import {
+  PLAN_STATUS_LABELS,
+  planProgress,
+  planProgressLabel,
+} from '../../api/browser/plan-display';
+import {
+  countNoun,
+  ROLE_LABELS,
+  TIER_LABELS,
+  workerModelLabel,
+} from '../../api/browser/worker-display';
 import { cardActionId } from './card-actions';
-import type { TeamMembership } from './team-data';
+import type { TeamMembership, TeamWorker } from './team-data';
 
 /**
  * How calls to emdash's own tools (the agent channel) are drawn in a team chat.
  *
- * A transcript tool item carries the tool's name and status and nothing of its input or
- * result, and nothing links it to the worker or plan item the call was about. So these cards
- * say what happened and open the team; they cannot name the worker.
+ * A transcript tool item carries the tool's name, its status and the provider's id of the
+ * call (`toolCallId`), and nothing of its input or result. What the call was about comes from
+ * the record the orchestrator kept under that id (`toolCalls` on the team's Project Agent).
+ * A call without a record that is plainly its own is drawn in a plain form that names no
+ * worker: an old transcript, a provider that sends no id, a record pruned since.
  */
 
 /** The channel's MCP server name (`CHANNEL_SERVER_NAME`); a test holds the two together. */
@@ -85,6 +98,8 @@ export function emdashToolOf(item: TranscriptItem): string | null {
 }
 
 type CardTool = (typeof EMDASH_CARD_TOOLS)[number];
+type ToolItem = Extract<ToolNode, { kind: 'mcp-tool-call' | 'unknown-tool-call' }>;
+type Action = NonNullable<ChatEventCard['actions']>[number];
 
 const DONE_CARDS: Record<CardTool, Pick<ChatEventCard, 'tone' | 'icon' | 'title'>> = {
   spawn_worker: { tone: 'info', icon: 'worker', title: 'Worker created' },
@@ -99,6 +114,9 @@ const DONE_CARDS: Record<CardTool, Pick<ChatEventCard, 'tone' | 'icon' | 'title'
   plan_update: { tone: 'info', icon: 'plan', title: 'Plan updated' },
 };
 
+const BRIEF_LINES = 4;
+const BRIEF_CHARS = 400;
+
 function isCardTool(tool: string): tool is CardTool {
   return (EMDASH_CARD_TOOLS as readonly string[]).includes(tool);
 }
@@ -108,46 +126,182 @@ function isReadOnlyTool(tool: string): tool is keyof typeof READ_ONLY_SUMMARIES 
 }
 
 /**
- * What to draw for a call of the emdash tool `tool`; null leaves the ordinary tool row.
- * `item` is known to be that call (see `emdashToolOf`).
+ * The record of the call `item` shows, or undefined. A record is used only when it is
+ * plainly this call's: it carries the item's provider id, was written for this very
+ * conversation and for the Project Agent whose team the chat belongs to, names the same
+ * tool, agrees with the item on whether the call succeeded, and is the only such record.
+ * Only the chat's own team is searched, so another team's record is never read.
  */
-export function emdashToolItem(
-  item: Extract<ToolNode, { kind: 'mcp-tool-call' | 'unknown-tool-call' }>,
+function recordOf(
+  item: ToolItem,
   tool: string,
-  membership: TeamMembership
-): TranscriptItem | null {
-  if (item.status === 'running') return null;
-  const { agent } = membership;
+  membership: TeamMembership,
+  conversationId: string
+): ToolCallRecord | undefined {
+  const id = item.toolCallId;
+  if (!id) return undefined;
+  const succeeded = item.status !== 'error';
+  let found: ToolCallRecord | undefined;
+  for (const record of membership.agent.toolCalls) {
+    if (
+      record.toolUseId !== id ||
+      record.conversationId !== conversationId ||
+      record.projectAgentId !== membership.agent.id ||
+      record.tool !== tool ||
+      record.ok !== succeeded
+    ) {
+      continue;
+    }
+    if (found) return undefined;
+    found = record;
+  }
+  return found;
+}
 
-  if (item.status === 'error') {
+function workerLine(worker: TeamWorker): string {
+  return [ROLE_LABELS[worker.role], TIER_LABELS[worker.tier], workerModelLabel(worker)].join(' · ');
+}
+
+/** The first lines of a brief, without blank ones, bounded; `…` marks a cut. */
+function firstLines(text: string): string {
+  const lines = text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
+  let shown = lines.slice(0, BRIEF_LINES).join('\n');
+  let cut = lines.length > BRIEF_LINES;
+  if (shown.length > BRIEF_CHARS - 1) {
+    shown = shown.slice(0, BRIEF_CHARS - 1);
+    cut = true;
+  }
+  return cut ? `${shown}…` : shown;
+}
+
+/** What a record says the call was about, as far as the chat's own team still has it. */
+function subjectOf(record: ToolCallRecord | undefined, membership: TeamMembership) {
+  const { agent } = membership;
+  const worker =
+    record?.workerId != null
+      ? agent.workers.find((candidate) => candidate.id === record.workerId)
+      : undefined;
+  const planItem =
+    record?.planItemId != null
+      ? agent.plan.find((candidate) => candidate.id === record.planItemId)
+      : undefined;
+  // A card in a worker's own chat has no other worker to open.
+  const actions: Action[] | undefined =
+    worker && worker.id !== membership.worker?.id
+      ? [{ id: cardActionId.openWorker(worker.id), label: 'Open worker' }]
+      : undefined;
+  return { worker, planItem, actions };
+}
+
+function failedCard(
+  item: ToolItem,
+  tool: string,
+  record: ToolCallRecord | undefined,
+  membership: TeamMembership
+): TranscriptItem {
+  const activity = `${ACTIVITIES[tool] ?? 'An emdash tool call'} failed`;
+  if (!record) {
     return {
       kind: 'event-card',
       id: item.id,
       tone: 'danger',
       icon: 'issue',
-      title: `${ACTIVITIES[tool] ?? 'An emdash tool call'} failed`,
+      title: activity,
       body: 'emdash did not complete this call. The agent was told why.',
     };
   }
+  const { worker, planItem, actions } = subjectOf(record, membership);
+  const name = worker?.title ?? planItem?.title ?? record.label;
+  return {
+    kind: 'event-card',
+    id: item.id,
+    tone: 'danger',
+    icon: 'issue',
+    title: name ? `${activity}: ${name}` : activity,
+    ...(record.errorCode ? { subtitle: record.errorCode } : {}),
+    body: record.errorMessage || 'emdash did not complete this call. The agent was told why.',
+    ...(actions ? { actions } : {}),
+  };
+}
+
+function planCard(
+  item: ToolItem,
+  tool: 'plan_set' | 'plan_update',
+  record: ToolCallRecord | undefined,
+  membership: TeamMembership
+): TranscriptItem {
+  const { agent } = membership;
+  const base = DONE_CARDS[tool];
+  const now = agent.plan.length > 0 ? `Now ${planProgressLabel(planProgress(agent.plan))}` : null;
+  const parts: string[] = [];
+  let title = base.title;
+  if (record && tool === 'plan_update') {
+    const name = subjectOf(record, membership).planItem?.title ?? record.label;
+    if (name) title = `${base.title}: ${name}`;
+    if (record.planStatus) parts.push(`Set to ${PLAN_STATUS_LABELS[record.planStatus]}`);
+  }
+  if (record && tool === 'plan_set' && record.itemCount !== null) {
+    parts.push(countNoun(record.itemCount, 'item'));
+  }
+  if (now) parts.push(now);
+  return {
+    kind: 'event-card',
+    id: item.id,
+    ...base,
+    title,
+    ...(parts.length > 0 ? { subtitle: parts.join(' · ') } : {}),
+    actions: [{ id: cardActionId.openPlan(agent.id), label: 'Open plan' }],
+  };
+}
+
+function workerCard(
+  item: ToolItem,
+  tool: Exclude<CardTool, 'plan_set' | 'plan_update'>,
+  record: ToolCallRecord | undefined,
+  membership: TeamMembership
+): TranscriptItem {
+  const { agent } = membership;
+  const base = DONE_CARDS[tool];
+  const { worker, planItem, actions } = subjectOf(record, membership);
+  const name = worker?.title ?? record?.label;
+  const subtitle = worker
+    ? [workerLine(worker), ...(planItem ? [`Plan item: ${planItem.title}`] : [])].join(' · ')
+    : undefined;
+  const body = worker && tool === 'spawn_worker' ? firstLines(worker.brief) : '';
+  return {
+    kind: 'event-card',
+    id: item.id,
+    ...base,
+    title: name ? `${base.title}: ${name}` : base.title,
+    ...(subtitle ? { subtitle } : {}),
+    ...(body ? { body } : {}),
+    actions: actions ?? [{ id: cardActionId.openTeam(agent.id), label: 'Open team' }],
+  };
+}
+
+/**
+ * What to draw for a call of the emdash tool `tool` in the chat `conversationId` of the team
+ * `membership`; null leaves the ordinary tool row. `item` is known to be that call (see
+ * `emdashToolOf`). Every string of a card goes into a plain-text field.
+ */
+export function emdashToolItem(
+  item: ToolItem,
+  tool: string,
+  membership: TeamMembership,
+  conversationId: string
+): TranscriptItem | null {
+  if (item.status === 'running') return null;
+  const record = recordOf(item, tool, membership, conversationId);
+
+  if (item.status === 'error') return failedCard(item, tool, record, membership);
 
   if (isCardTool(tool)) {
-    const base = DONE_CARDS[tool];
-    if (tool === 'plan_set' || tool === 'plan_update') {
-      const progress = planProgress(agent.plan);
-      return {
-        kind: 'event-card',
-        id: item.id,
-        ...base,
-        ...(agent.plan.length > 0 ? { subtitle: `Now ${planProgressLabel(progress)}` } : {}),
-        actions: [{ id: cardActionId.openPlan(agent.id), label: 'Open plan' }],
-      };
-    }
-    return {
-      kind: 'event-card',
-      id: item.id,
-      ...base,
-      actions: [{ id: cardActionId.openTeam(agent.id), label: 'Open team' }],
-    };
+    return tool === 'plan_set' || tool === 'plan_update'
+      ? planCard(item, tool, record, membership)
+      : workerCard(item, tool, record, membership);
   }
 
   if (isReadOnlyTool(tool)) {

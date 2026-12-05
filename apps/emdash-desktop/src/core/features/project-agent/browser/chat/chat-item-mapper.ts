@@ -28,7 +28,7 @@ export function createProjectAgentChatItemMapper(data: ChatTeamData): ChatItemMa
 
     if (item.kind === 'mcp-tool-call' || item.kind === 'unknown-tool-call') {
       const tool = emdashToolOf(item);
-      return tool ? emdashToolItem(item, tool, membership) : null;
+      return tool ? emdashToolItem(item, tool, membership, ctx.conversationId) : null;
     }
 
     return null;

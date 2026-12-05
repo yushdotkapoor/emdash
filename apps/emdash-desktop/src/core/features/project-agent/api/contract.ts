@@ -12,6 +12,7 @@ import {
   rulePatchSchema,
   ruleProposalSchema,
   ruleSchema,
+  toolCallRecordSchema,
   workerSchema,
 } from '@core/primitives/project-agent/api/types';
 
@@ -45,6 +46,11 @@ export const teamViewSchema = z.object({
        * without one (an older peer, a test fixture) still parses.
        */
       plan: z.array(planItemSchema).default([]),
+      /**
+       * What the team's recent calls to emdash's tools were about and how they were answered,
+       * oldest first, for the chat cards of those calls. Defaults to empty when read.
+       */
+      toolCalls: z.array(toolCallRecordSchema).default([]),
       workers: z.array(
         workerSchema.extend({
           /** How many findings the worker has; changes whenever one is stored. */

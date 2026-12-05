@@ -16,4 +16,11 @@ export const migrations: readonly BundledMigration[] = [
     hash: '1c80fc720c50bb3946907989859bab7d9d36bf621aa2fcf6ebd0c988ffaafbb9',
     sql: 'CREATE TABLE `plan_items` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`project_agent_id` text NOT NULL,\n\t`title` text NOT NULL,\n\t`detail` text NOT NULL,\n\t`status` text NOT NULL,\n\t`position` integer NOT NULL,\n\t`worker_ids` text NOT NULL,\n\t`note` text,\n\t`created_at` integer NOT NULL,\n\t`updated_at` integer NOT NULL\n);\n--> statement-breakpoint\nCREATE INDEX `plan_items_agent_idx` ON `plan_items` (`project_agent_id`,`position`);--> statement-breakpoint\nALTER TABLE `project_agent_workers` ADD `plan_item_id` text;',
   },
+  {
+    idx: 2,
+    tag: '0002_fresh_mauler',
+    when: 1796438901061,
+    hash: 'efa55c5c951c98e2fab92da5058ecf64d3d00172c2f1918aacc98a0ac4c0586f',
+    sql: 'CREATE TABLE `tool_call_records` (\n\t`seq` integer PRIMARY KEY AUTOINCREMENT NOT NULL,\n\t`tool_use_id` text NOT NULL,\n\t`conversation_id` text NOT NULL,\n\t`project_agent_id` text NOT NULL,\n\t`tool` text NOT NULL,\n\t`ok` integer NOT NULL,\n\t`worker_id` text,\n\t`plan_item_id` text,\n\t`label` text,\n\t`plan_status` text,\n\t`item_count` integer,\n\t`error_code` text,\n\t`error_message` text,\n\t`created_at` integer NOT NULL\n);\n--> statement-breakpoint\nCREATE UNIQUE INDEX `tool_call_records_tool_use_unique` ON `tool_call_records` (`conversation_id`,`tool_use_id`);--> statement-breakpoint\nCREATE INDEX `tool_call_records_agent_idx` ON `tool_call_records` (`project_agent_id`,`seq`);',
+  },
 ];
