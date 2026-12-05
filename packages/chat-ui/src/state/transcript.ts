@@ -1,7 +1,11 @@
-import type { HistoryPage, TranscriptSnapshot } from '@emdash/core/runtimes/acp/api/client';
 import { batch, createSignal } from 'solid-js';
 import { createStore, reconcile, unwrap } from 'solid-js/store';
-import type { ChatItem, TranscriptTurn } from '@/model';
+import type {
+  ChatHistoryPage,
+  ChatItem,
+  ChatTranscriptSnapshot,
+  ChatTranscriptTurn,
+} from '@/model';
 
 /**
  * Global turn lifecycle status.
@@ -13,10 +17,10 @@ import type { ChatItem, TranscriptTurn } from '@/model';
 export type TurnStatus = 'generating' | 'cancelled' | 'done';
 
 export type TranscriptState = {
-  readonly committedTurns: readonly TranscriptTurn[];
+  readonly committedTurns: readonly ChatTranscriptTurn[];
   /** History plus observed outgoing turns awaiting authoritative history. */
-  readonly displayTurns: readonly TranscriptTurn[];
-  readonly activeTurnSnapshot: TranscriptTurn | null;
+  readonly displayTurns: readonly ChatTranscriptTurn[];
+  readonly activeTurnSnapshot: ChatTranscriptTurn | null;
   readonly turnStatus: TurnStatus;
 };
 
@@ -24,25 +28,25 @@ export type TranscriptState = {
 
 export type ChatHistory = {
   /** All committed turns. Reactive: reading inside a memo/effect tracks identity changes. */
-  get(): readonly TranscriptTurn[];
+  get(): readonly ChatTranscriptTurn[];
   /**
    * Replace the entire committed history and reset activeTurn.
    * Rebuilds the id map. Prefer for initial load / session replay.
    */
-  seed(turns: readonly TranscriptTurn[]): void;
+  seed(turns: readonly ChatTranscriptTurn[]): void;
   /** Replace history, preserving the live turn unless that same turn is now committed. */
-  replace(turns: readonly TranscriptTurn[]): void;
+  replace(turns: readonly ChatTranscriptTurn[]): void;
   /**
    * Prepend older turns before the current committed history (pagination).
    * Stable object references required — identity-keyed caches key by ref.
    * Rebuilds the id map (O(total)).
    */
-  prepend(turns: readonly TranscriptTurn[]): void;
+  prepend(turns: readonly ChatTranscriptTurn[]): void;
   /**
    * Append turns after the current committed history (commit path / bulk add).
    * Patches the id map incrementally (O(new)).
    */
-  append(turns: readonly TranscriptTurn[]): void;
+  append(turns: readonly ChatTranscriptTurn[]): void;
 };
 
 // ── ActiveTurn ─────────────────────────────────────────────────────────────────
@@ -53,7 +57,7 @@ export type ActiveTurn = {
    * text that may still be buffered in an overlying smoother. Callers that want
    * to extend the turn should read from here.
    */
-  get(): TranscriptTurn | null;
+  get(): ChatTranscriptTurn | null;
   /**
    * Replace the active turn with a full snapshot and set the status.
    *
@@ -64,7 +68,7 @@ export type ActiveTurn = {
    * - Stable item `id` fields are required for reconcile to work correctly.
    * - The host is authoritative; chat-ui does not assume it is the sole writer.
    */
-  set(turn: TranscriptTurn | null, _status?: TurnStatus): void;
+  set(turn: ChatTranscriptTurn | null, _status?: TurnStatus): void;
   commit(status?: 'done' | 'cancelled'): void;
 };
 
@@ -74,9 +78,9 @@ export type TranscriptApi = {
   /** Imperative history write surface (seed / prepend / append). */
   history: ChatHistory;
   /** Apply a coherent live snapshot. Returns whether history needs catching up. */
-  observe(snapshot: TranscriptSnapshot | null): boolean;
+  observe(snapshot: ChatTranscriptSnapshot | null): boolean;
   /** Merge only the page's authoritative range; reject obsolete responses. */
-  applyPage(page: HistoryPage): boolean;
+  applyPage(page: ChatHistoryPage): boolean;
   readonly needsHistory: boolean;
   /** Controlled active-turn write surface (set / commit). */
   activeTurn: ActiveTurn;
@@ -99,12 +103,12 @@ function finalizeCompatItem(item: ChatItem): ChatItem {
   return item;
 }
 
-function assertOrderedTurns(turns: readonly TranscriptTurn[], source: string): void {
+function assertOrderedTurns(turns: readonly ChatTranscriptTurn[], source: string): void {
   if (!import.meta.env.DEV) return;
   for (let i = 1; i < turns.length; i++) {
     if (turns[i - 1].seq > turns[i].seq) {
       console.error(
-        `[chat-ui] ${source} received out-of-order TranscriptTurn seq values: ` +
+        `[chat-ui] ${source} received out-of-order ChatTranscriptTurn seq values: ` +
           `${turns[i - 1].id} (${turns[i - 1].seq}) before ${turns[i].id} (${turns[i].seq}).`
       );
       return;
@@ -112,15 +116,17 @@ function assertOrderedTurns(turns: readonly TranscriptTurn[], source: string): v
   }
 }
 
-function assertOrderedItems(turn: TranscriptTurn): void {
+function assertOrderedItems(turn: ChatTranscriptTurn): void {
   if (!import.meta.env.DEV) return;
-  for (let i = 1; i < turn.items.length; i++) {
-    const prevSeq = (turn.items[i - 1] as { seq?: number }).seq ?? 0;
-    const nextSeq = (turn.items[i] as { seq?: number }).seq ?? 0;
+  // Host event cards carry no seq: they sit wherever the host placed them.
+  const items = turn.items.filter((item) => item.kind !== 'event-card');
+  for (let i = 1; i < items.length; i++) {
+    const prevSeq = (items[i - 1] as { seq?: number }).seq ?? 0;
+    const nextSeq = (items[i] as { seq?: number }).seq ?? 0;
     if (prevSeq > nextSeq) {
       console.error(
         `[chat-ui] turn "${turn.id}" received out-of-order item seq values: ` +
-          `${turn.items[i - 1].id} (${prevSeq}) before ${turn.items[i].id} (${nextSeq}).`
+          `${items[i - 1].id} (${prevSeq}) before ${items[i].id} (${nextSeq}).`
       );
       return;
     }
@@ -133,12 +139,12 @@ export function createTranscript(): TranscriptApi {
   // Committed items are immutable after placement — only ever swapped as a whole
   // array identity (seed/prepend/append). A plain signal gives coarse tracking
   // with zero store-proxy overhead on the hot measure/render path.
-  const [committed, setCommitted] = createSignal<readonly TranscriptTurn[]>([]);
+  const [committed, setCommitted] = createSignal<readonly ChatTranscriptTurn[]>([]);
 
-  const [retained, setRetained] = createSignal<readonly TranscriptTurn[]>([]);
-  let displayedHistory: readonly TranscriptTurn[] | undefined;
-  let displayedRetained: readonly TranscriptTurn[] | undefined;
-  let displayed: readonly TranscriptTurn[] = [];
+  const [retained, setRetained] = createSignal<readonly ChatTranscriptTurn[]>([]);
+  let displayedHistory: readonly ChatTranscriptTurn[] | undefined;
+  let displayedRetained: readonly ChatTranscriptTurn[] | undefined;
+  let displayed: readonly ChatTranscriptTurn[] = [];
   const display = () => {
     const history = committed();
     const outgoing = retained();
@@ -150,7 +156,7 @@ export function createTranscript(): TranscriptApi {
     }
     return displayed;
   };
-  let head: TranscriptSnapshot | undefined;
+  let head: ChatTranscriptSnapshot | undefined;
   let unavailable = true;
   let historyGeneration: string | undefined;
   let displayGeneration: string | undefined;
@@ -160,7 +166,7 @@ export function createTranscript(): TranscriptApi {
   // activeTurn + turnStatus mutate in place during streaming; fine-grained
   // store tracking is warranted here.
   const [live, setLive] = createStore<{
-    activeTurn: TranscriptTurn | null;
+    activeTurn: ChatTranscriptTurn | null;
     turnStatus: TurnStatus;
   }>({
     activeTurn: null,
@@ -189,7 +195,7 @@ export function createTranscript(): TranscriptApi {
   const itemMap = new Map<string, ChatItem>();
   const committedIds = new Set<string>();
 
-  const rebuildItemMap = (turns: readonly TranscriptTurn[]): void => {
+  const rebuildItemMap = (turns: readonly ChatTranscriptTurn[]): void => {
     itemMap.clear();
     committedIds.clear();
     for (const turn of turns) {
@@ -295,12 +301,12 @@ export function createTranscript(): TranscriptApi {
       const raw = live.activeTurn;
       if (!raw) return;
       const turn = {
-        ...(unwrap(raw) as TranscriptTurn),
+        ...(unwrap(raw) as ChatTranscriptTurn),
         items: (unwrap(raw).items as ChatItem[]).map((item) =>
           finalizeCompatItem(item)
-        ) as TranscriptTurn['items'],
+        ) as ChatTranscriptTurn['items'],
         outcome: { kind: status },
-      } satisfies TranscriptTurn;
+      } satisfies ChatTranscriptTurn;
       batch(() => {
         history.append([turn]);
         setLive({ activeTurn: null, turnStatus: status });
@@ -355,7 +361,7 @@ export function createTranscript(): TranscriptApi {
       const newGeneration = historyGeneration !== position.generation;
       if (!newGeneration && position.historyRevision < appliedRevision) return false;
       const { fromSeq, beforeSeq } = page.coverage;
-      const covered = (turn: TranscriptTurn) =>
+      const covered = (turn: ChatTranscriptTurn) =>
         (fromSeq === null || turn.seq >= fromSeq) && (beforeSeq === null || turn.seq < beforeSeq);
       const next = new Map(
         (newGeneration ? [] : committed())

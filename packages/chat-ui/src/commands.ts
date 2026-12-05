@@ -102,6 +102,12 @@ export type ChatCommands = {
 
   /** Image source for the agent icon shown on subagent rows. */
   subagentIcon?: () => string | undefined;
+
+  /**
+   * Called when the user activates a button on an event card. `itemId` is the
+   * card's id and `actionId` the id of the entry in its `actions`.
+   */
+  onEventAction?: (arg: { itemId: string; actionId: string }) => void;
 };
 
 export type ScrollToItemOptions = {

@@ -324,6 +324,30 @@ describe('collectUserTurnUnits', () => {
     ).not.toContain('working');
   });
 
+  it('keeps the working indicator while only host event cards precede the reply', () => {
+    const segmenters = { ...STUB_SEGMENTERS, 'event-card': passthrough('event-card') };
+    const eventCard: ChatItem = {
+      kind: 'event-card',
+      id: 'card',
+      tone: 'info',
+      title: 'Worker reported',
+    };
+    const active = turn('active', 0, eventCard);
+    expect(
+      flattenTier([active], { ...segCtx, active: true }, segmenters).map((unit) => unit.kind)
+    ).toEqual(['event-card', 'working']);
+    active.items.push({
+      kind: 'message',
+      id: 'reply',
+      seq: 2,
+      role: 'assistant',
+      text: 'Responding',
+    });
+    expect(
+      flattenTier([active], { ...segCtx, active: true }, segmenters).map((unit) => unit.kind)
+    ).toEqual(['event-card', 'message']);
+  });
+
   it('returns empty array when no user messages', () => {
     const tx = createTranscript();
     tx.history.seed([turn('t1', 0, tool('a'))]);

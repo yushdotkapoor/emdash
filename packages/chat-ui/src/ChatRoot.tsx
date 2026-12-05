@@ -59,7 +59,7 @@ import { genericEstimate } from './core/layout/generic-estimate';
 import { STICK_THRESHOLD_PX } from './core/stick-to-bottom';
 import { unitReservedHeight } from './core/units';
 import { Virtualizer } from './core/virtualizer';
-import type { ChatItem, ChatMessage, TranscriptTurn } from './model';
+import type { ChatItem, ChatMessage, ChatTranscriptTurn } from './model';
 import type { ChatState, ScrollMode } from './state/chat-state';
 import { flattenTier, makeUnitsView, collectUserTurnUnits } from './state/flatten';
 import type { UnitsView } from './state/flatten';
@@ -140,7 +140,7 @@ function resolveComposerPlacement(
   return value === undefined ? 'bottom' : typeof value === 'function' ? value() : value;
 }
 
-function findLastUserMessageId(turns: readonly TranscriptTurn[]): string | null {
+function findLastUserMessageId(turns: readonly ChatTranscriptTurn[]): string | null {
   for (let turnIndex = turns.length - 1; turnIndex >= 0; turnIndex--) {
     const turn = turns[turnIndex];
     for (let itemIndex = turn.items.length - 1; itemIndex >= 0; itemIndex--) {
@@ -162,7 +162,7 @@ export type EngineControls = {
   scrollToTop(opts?: { behavior?: ScrollBehavior }): void;
   scrollToBottom(opts?: { behavior?: ScrollBehavior }): void;
   scrollToItem(id: string, opts?: ScrollToItemOptions): void;
-  loadOlder(turns: TranscriptTurn[]): void;
+  loadOlder(turns: ChatTranscriptTurn[]): void;
   /** Toggle collapse for an item by id (for view.toggleCollapsed). */
   toggleCollapsed?(id: string): void;
   /**
@@ -498,7 +498,7 @@ export function ChatRoot(props: ChatRootProps) {
   // items are handled by a small scan in firstUnitIndexOf since activeTurn is
   // always short (≤ a handful of items per streaming turn).
   const committedIndexById = new Map<string, number>();
-  let lastCommitted: readonly TranscriptTurn[] = [];
+  let lastCommitted: readonly ChatTranscriptTurn[] = [];
   // Identity of the model this effect last built from. A change signals a
   // view.setModel swap and drives the snapshot + incremental-cache reset.
   let lastState: ChatState | undefined;
@@ -594,9 +594,9 @@ export function ChatRoot(props: ChatRootProps) {
               role: 'user',
               text: pendingPrompt.text,
               attachments: pendingPrompt.attachments,
-            } as TranscriptTurn['items'][number],
+            } as ChatTranscriptTurn['items'][number],
           ],
-        } satisfies TranscriptTurn)
+        } satisfies ChatTranscriptTurn)
       : null;
     const turns = [...(at ? [at] : []), ...(pendingTurn ? [pendingTurn] : [])];
     return flattenTier(turns, segmentCtx(true), SEGMENTERS, UNIT_REGISTRY, prevKind);
@@ -1387,7 +1387,7 @@ export function ChatRoot(props: ChatRootProps) {
     }
   };
 
-  const doLoadOlder = (turns: TranscriptTurn[]) => {
+  const doLoadOlder = (turns: ChatTranscriptTurn[]) => {
     const el = scrollEl;
     if (!el || turns.length === 0) return;
 
