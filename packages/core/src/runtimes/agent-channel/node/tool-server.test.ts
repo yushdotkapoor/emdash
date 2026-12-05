@@ -128,7 +128,7 @@ describe('ToolServer', () => {
     ]);
   });
 
-  it('lists the ten manager tools for a manager token', async () => {
+  it('lists the thirteen manager tools for a manager token', async () => {
     const h = await startServer();
     const manager = await h.connect('manager');
     await expect(manager.listToolNames()).resolves.toEqual([
@@ -142,7 +142,40 @@ describe('ToolServer', () => {
       'list_rules',
       'propose_rule_change',
       'list_project_agents',
+      'plan_set',
+      'plan_update',
+      'get_plan',
     ]);
+  });
+
+  it('refuses a plan tool called with a worker token', async () => {
+    const h = await startServer();
+    const worker = await h.connect('worker');
+    for (const [name, input] of [
+      ['plan_set', { items: [] }],
+      ['plan_update', { itemId: 'i1', status: 'done' }],
+      ['get_plan', {}],
+    ] as const) {
+      const result = await worker.call(name, input);
+      expect(result.isError).toBe(true);
+      expect(result.text).toMatch(/^unknown-tool: /);
+    }
+    expect(h.handleCall).not.toHaveBeenCalled();
+  });
+
+  it('rejects an oversized plan without invoking the handler', async () => {
+    const h = await startServer();
+    const manager = await h.connect('manager');
+    const tooMany = await manager.call('plan_set', {
+      items: Array.from({ length: 201 }, (_, index) => ({ title: `Step ${index}` })),
+    });
+    expect(tooMany.isError).toBe(true);
+    expect(tooMany.text).toMatch(/^invalid-input: /);
+    const tooLong = await manager.call('plan_update', { itemId: 'i1', note: 'n'.repeat(2_001) });
+    expect(tooLong.isError).toBe(true);
+    expect(tooLong.text).toMatch(/^invalid-input: /);
+    expect(tooLong.text).toContain('note');
+    expect(h.handleCall).not.toHaveBeenCalled();
   });
 
   it('refuses a manager tool called with a worker token', async () => {

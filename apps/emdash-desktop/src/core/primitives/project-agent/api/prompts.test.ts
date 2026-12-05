@@ -193,7 +193,15 @@ describe('composeFindingNotice', () => {
 });
 
 describe('MANAGER_BRIEF', () => {
-  it('is version 1', () => expect(MANAGER_BRIEF_VERSION).toBe(1));
+  it('is version 2', () => expect(MANAGER_BRIEF_VERSION).toBe(2));
+
+  it('tells the agent to plan first and to keep the plan current', () => {
+    expect(MANAGER_BRIEF).toContain('plan_set');
+    expect(MANAGER_BRIEF).toContain('plan_update');
+    expect(MANAGER_BRIEF).toContain('planItemId');
+    expect(MANAGER_BRIEF).toMatch(/more than one step/);
+    expect(MANAGER_BRIEF).toMatch(/one item per unit of work a worker could own/);
+  });
 
   it('manager brief snapshot', () => expect(MANAGER_BRIEF).toMatchSnapshot());
 

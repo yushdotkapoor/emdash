@@ -4,6 +4,7 @@ import {
   storedArtifacts,
   storedEvidence,
   storedOpenQuestions,
+  storedPlanWorkerIds,
   storedProposalPayload,
   storedRulesSnapshot,
   storedSettings,
@@ -59,6 +60,8 @@ export const projectAgentWorkers = sqliteTable(
     statusReason: text('status_reason'),
     createdAt: integer('created_at').notNull(),
     endedAt: integer('ended_at'),
+    /** The plan item the worker was last assigned to; a plain id, the item may be gone. */
+    planItemId: text('plan_item_id'),
   },
   (table) => [
     uniqueIndex('project_agent_workers_conversation_id_unique').on(table.conversationId),
@@ -170,3 +173,22 @@ export const processedCalls = sqliteTable('processed_calls', {
   /** The JSON outcome answered the first time, replayed when the call is delivered again. */
   outcome: text('outcome'),
 });
+
+/** The plan of a Project Agent (follow-up spec, section 5): its sub-tasks, in order. */
+export const planItems = sqliteTable(
+  'plan_items',
+  {
+    id: text('id').primaryKey(),
+    projectAgentId: text('project_agent_id').notNull(),
+    title: text('title').notNull(),
+    detail: text('detail').notNull(),
+    status: text('status').notNull(),
+    /** 0..n-1 within one Project Agent's plan, without gaps. */
+    position: integer('position').notNull(),
+    workerIds: versionedJsonColumn(storedPlanWorkerIds)('worker_ids').notNull(),
+    note: text('note'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [index('plan_items_agent_idx').on(table.projectAgentId, table.position)]
+);

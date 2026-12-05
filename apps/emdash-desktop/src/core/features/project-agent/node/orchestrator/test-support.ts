@@ -603,6 +603,16 @@ export function createFakeHost(
     advance(ms: number): void {
       clock += ms;
     },
+    /** Counts the pokes of a project's team view from now on. */
+    recordPokes(projectId: string): { count: number } {
+      const seen = { count: 0 };
+      service.teamPokes
+        .subscription((poke) => poke.projectId === projectId)
+        .subscribe(() => {
+          seen.count += 1;
+        });
+      return seen;
+    },
     now: () => clock,
     async dispose(): Promise<void> {
       await acp.dispose();

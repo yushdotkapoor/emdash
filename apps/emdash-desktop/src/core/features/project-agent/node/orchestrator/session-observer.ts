@@ -14,6 +14,7 @@ import type { Finding, ProjectAgent, Worker } from '@core/primitives/project-age
 import { isTerminalWorkerStatus } from '@core/primitives/project-agent/api/worker-state';
 import { getAgent } from '../repo/agents-repo';
 import { insertFinding } from '../repo/findings-repo';
+import { getWorkerPlanItem } from '../repo/plan-repo';
 import { getWorker, updateWorker } from '../repo/workers-repo';
 import { withEventLabel, type EventLabel } from './event-labels';
 import {
@@ -221,10 +222,18 @@ export function createSessionObserver(runtime: TeamRuntime) {
     if (watch) watch.reminded = false;
     const agent = getAgent(db, worker.projectAgentId);
     if (agent) {
+      // The item the worker has now, if its plan still holds it: the notice names it so the
+      // agent updates it. The report itself never changes the plan.
+      const planItemId = getWorkerPlanItem(db, getWorker(db, worker.id) ?? worker)?.id;
       await notifyProjectAgent(
         agent,
-        { kind: 'worker-report', workerId: worker.id, findingId: finding.id },
-        composeFindingNotice(worker, finding)
+        {
+          kind: 'worker-report',
+          workerId: worker.id,
+          findingId: finding.id,
+          ...(planItemId !== undefined ? { planItemId } : {}),
+        },
+        composeFindingNotice(worker, finding, undefined, { planItemId })
       );
     }
     return true;
@@ -313,7 +322,11 @@ export function createSessionObserver(runtime: TeamRuntime) {
     if (agent) {
       await notifyProjectAgent(
         agent,
-        { kind: 'worker-failed', workerId: worker.id },
+        {
+          kind: 'worker-failed',
+          workerId: worker.id,
+          ...(worker.planItemId !== undefined ? { planItemId: worker.planItemId } : {}),
+        },
         `emdash notice: your worker "${worker.title}" (id ${worker.id}, ${worker.role}) failed: ${reason} Its transcript and worktree are kept. Decide whether to replace it or tell the user.`
       );
     }

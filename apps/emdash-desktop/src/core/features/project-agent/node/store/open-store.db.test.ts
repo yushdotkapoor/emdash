@@ -1,12 +1,20 @@
-import { readdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readDrizzleMigrations } from '@emdash/core/primitives/sqlite-store/node';
+import {
+  betterSqlite3Driver,
+  defineDurableSqliteStore,
+  readDrizzleMigrations,
+} from '@emdash/core/primitives/sqlite-store/node';
 import { sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 import { getAgent, insertAgent } from '../repo/agents-repo';
+import { listPlan } from '../repo/plan-repo';
+import { getWorker, updateWorker } from '../repo/workers-repo';
 import { migrations } from './migrations/migrations.generated';
-import { projectAgentDatabasePath } from './open-store';
+import { openProjectAgentStore, projectAgentDatabasePath } from './open-store';
 import {
   agentFixture,
   openTempProjectAgentStore,
@@ -44,6 +52,7 @@ describe('openProjectAgentStore', () => {
       .filter((name) => !name.startsWith('sqlite_') && !name.startsWith('__'))
       .sort();
     expect(tables).toEqual([
+      'plan_items',
       'processed_calls',
       'project_agent_findings',
       'project_agent_messages',
@@ -53,6 +62,44 @@ describe('openProjectAgentStore', () => {
       'project_agent_workers',
       'project_agents',
     ]);
+  });
+
+  it('upgrades a store made before plans existed and keeps its workers', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'emdash-project-agent-upgrade-'));
+    const file = join(directory, 'project-agent.db');
+    try {
+      // The store as the first release created it: only the first migration applied.
+      const before = defineDurableSqliteStore({
+        name: 'project-agent',
+        driver: betterSqlite3Driver,
+        migrations: migrations.slice(0, 1),
+        createOrm: (connection) => drizzle(connection.native),
+        backup: { retain: 2 },
+      }).open(file);
+      before.db.run(sql`
+        INSERT INTO project_agent_workers
+          (id, project_agent_id, project_id, task_id, conversation_id, owns_task, role, title,
+           brief, tier, tier_reason, provider, rules_snapshot, status, created_at)
+        VALUES
+          ('w-old', 'pa1', 'p1', 'task-old', 'conv-old', 1, 'implementer', 'Old worker',
+           'Brief.', 'standard', 'Reason.', 'claude', '{"version":"1","rules":[]}', 'reported', 5)
+      `);
+      before.close();
+
+      const upgraded = openProjectAgentStore(file);
+      try {
+        const worker = getWorker(upgraded.db, 'w-old');
+        expect(worker).toMatchObject({ id: 'w-old', title: 'Old worker', status: 'reported' });
+        expect(worker).not.toHaveProperty('planItemId');
+        expect(listPlan(upgraded.db, 'pa1')).toEqual([]);
+        updateWorker(upgraded.db, 'w-old', { planItemId: 'item-1' });
+        expect(getWorker(upgraded.db, 'w-old')?.planItemId).toBe('item-1');
+      } finally {
+        upgraded.close();
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it('opens twice without re-running migrations and keeps the data', () => {

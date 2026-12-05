@@ -156,6 +156,7 @@ export function createSpawner(runtime: TeamRuntime, hooks: SpawnHooks) {
       statusReason: null,
       createdAt: deps.now(),
       endedAt: null,
+      ...(input.planItemId !== undefined ? { planItemId: input.planItemId } : {}),
     };
     // The row goes first: if the app quits or the host drops from here on, the worker is
     // found as `spawning` and marked failed, never left as an invisible orphan task.
@@ -185,7 +186,16 @@ export function createSpawner(runtime: TeamRuntime, hooks: SpawnHooks) {
       const options: Record<string, string> = { mode };
       if (requestedModel !== null) options.model = requestedModel;
       const initialQueue = [
-        { text: withEventLabel({ kind: 'brief', workerId: worker.id }, prompt) },
+        {
+          text: withEventLabel(
+            {
+              kind: 'brief',
+              workerId: worker.id,
+              ...(worker.planItemId !== undefined ? { planItemId: worker.planItemId } : {}),
+            },
+            prompt
+          ),
+        },
       ];
 
       if (ownsTask && fromBranch) {
