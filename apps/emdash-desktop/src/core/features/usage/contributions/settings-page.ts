@@ -4,6 +4,7 @@ import {
   type SettingsPageContribution,
 } from '@core/primitives/settings/api/page-contribution';
 import { UsageSettingsPage } from '../browser/usage-settings-page';
+import './slash-commands';
 
 export const usageSettingsPage = defineSettingsPageContribution({
   id: 'usage',

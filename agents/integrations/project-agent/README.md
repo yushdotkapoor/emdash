@@ -216,6 +216,8 @@ Paths under "Desktop" are relative to `apps/emdash-desktop/src/`.
 | `core/features/conversations/node/wire-controller.ts` | consults `sessionMcpServerProviders`; exports `resolveHeadlessAcpStartInput` |
 | `core/features/conversations/contributions/settings.ts` | chat (`acp`) is the default transport |
 | `core/features/conversations/browser/acp/acp-chat-tab-provider.tsx` | hosts chat banners |
+| `core/features/conversations/browser/acp/acp-chat-panel.tsx` | emdash slash commands in the composer: the `useLocalSlashCommands(store, promptLibrary)` call and its import, `localSlash.interceptSubmit(value)` in `handleSubmit` (and its dependency), `localSlash.withLocalItems(...)` in `querySlashItems` (and its dependency), `onCommand={localSlash.onCommand}` on the composer, and `<UnknownSlashCommandHint />` above it |
+| `core/features/usage/contributions/settings-page.ts` | `import './slash-commands';`, which registers `/usage` |
 | `core/features/tasks/api/node/task-service.ts`, `node/operations/createTask.ts`, `api/node/utils/utils.ts` | optional task `type`; the archive and delete interceptor |
 | `core/primitives/tasks/api/tasks.ts`, `core/primitives/task-state/browser/task-state.ts` | task types `project-agent` and `agent-worker` |
 | `core/features/tasks/` browser files (`types.ts`, `mementos.ts`, `delete-task-modal.tsx`, `task-titlebar.tsx`, `view/task-sidebar.tsx`) | the Team tab and the removal note |

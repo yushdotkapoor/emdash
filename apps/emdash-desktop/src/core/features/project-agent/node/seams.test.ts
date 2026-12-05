@@ -132,6 +132,36 @@ const hooks: Array<[what: string, file: string, needle: string | RegExp]> = [
     "defaults: 'acp' as const",
   ],
   [
+    'the chat composer consults the emdash slash commands',
+    `${desktop}/core/features/conversations/browser/acp/acp-chat-panel.tsx`,
+    'const localSlash = useLocalSlashCommands(store, promptLibrary);',
+  ],
+  [
+    'a local or unknown slash command is not sent to the agent',
+    `${desktop}/core/features/conversations/browser/acp/acp-chat-panel.tsx`,
+    'if (localSlash.interceptSubmit(value)) return;',
+  ],
+  [
+    'the slash menu lists the emdash commands',
+    `${desktop}/core/features/conversations/browser/acp/acp-chat-panel.tsx`,
+    'localSlash.withLocalItems([...commands, ...prompts], query)',
+  ],
+  [
+    'a picked emdash command runs',
+    `${desktop}/core/features/conversations/browser/acp/acp-chat-panel.tsx`,
+    'onCommand={localSlash.onCommand}',
+  ],
+  [
+    'the unknown command hint is shown by the composer',
+    `${desktop}/core/features/conversations/browser/acp/acp-chat-panel.tsx`,
+    '<UnknownSlashCommandHint word={localSlash.unknownCommand} />',
+  ],
+  [
+    'the usage slice registers /usage',
+    `${desktop}/core/features/usage/contributions/settings-page.ts`,
+    "import './slash-commands';",
+  ],
+  [
     'the daemon is downloaded from the fork',
     `${desktop}/core/services/hosts/node/settings.ts`,
     '?? FORK_BASE_URL',
