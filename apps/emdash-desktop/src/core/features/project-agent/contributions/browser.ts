@@ -3,6 +3,7 @@ import { createProjectAgentModal } from '../browser/create-project-agent-modal';
 import { projectAgentRuleModal } from '../browser/settings/rule-modal';
 import { workerChatBanner } from '../browser/worker-banner';
 import { registerProjectAgentChat } from './chat';
+import { registerProjectAgentSlashCommands } from './slash-commands';
 
 export const projectAgentBrowserContributions = {
   modalDefs: [createProjectAgentModal, projectAgentRuleModal],
@@ -12,5 +13,6 @@ export const projectAgentBrowserContributions = {
 // with the browser contributions manifest, before any chat tab renders.
 registerChatBanner(workerChatBanner);
 
-// The event cards of team chats, for the same reason.
+// The event cards of team chats and the `/team` and `/plan` commands, for the same reason.
 registerProjectAgentChat();
+registerProjectAgentSlashCommands();
