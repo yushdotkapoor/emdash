@@ -58,6 +58,7 @@ export function makeAgent(overrides: Partial<TeamAgent> = {}): TeamAgent {
   return {
     id: 'agent-1',
     projectId: PROJECT_ID,
+    plan: [],
     taskId: 'task-agent-1',
     conversationId: 'conversation-agent-1',
     name: 'Release manager',

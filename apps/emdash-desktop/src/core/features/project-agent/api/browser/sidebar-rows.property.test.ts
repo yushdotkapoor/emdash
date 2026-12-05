@@ -62,6 +62,7 @@ const scenario = fc
       agents.push({
         id: `agent-${a}`,
         projectId: PROJECT_ID,
+        plan: [],
         taskId: `agent-task-${a}`,
         conversationId: `agent-conversation-${a}`,
         name: `Agent ${a}`,
@@ -190,6 +191,7 @@ describe('nestAgentRows', () => {
         {
           id: 'agent-0',
           projectId: PROJECT_ID,
+          plan: [],
           taskId: 'agent-task',
           conversationId: 'agent-conversation',
           name: 'Lead',
