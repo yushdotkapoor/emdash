@@ -8,7 +8,7 @@ import {
   workerModelLabel,
 } from '../../api/browser/worker-display';
 import { cardActionId } from './card-actions';
-import { findFence, noticeText, parseFindingNotice } from './prompt-text';
+import { failureReason, findFence, noticeText, parseFindingNotice } from './prompt-text';
 import type { ChatTeamData, TeamAgent, TeamMembership, TeamWorker } from './team-data';
 
 /**
@@ -253,10 +253,13 @@ export function envelopeItem(
           icon: 'issue',
           title: worker ? `Worker failed: ${worker.title}` : 'Worker failed',
           subtitle: worker ? workerLine(worker) : undefined,
+          // The reason this very notice gave. The worker's current reason may be from a
+          // later failure, so it only stands in when the notice names none.
           body:
-            worker?.status === 'failed' && worker.statusReason
+            (worker ? failureReason(body) : undefined) ??
+            (worker?.status === 'failed' && worker.statusReason
               ? worker.statusReason
-              : noticeText(body),
+              : noticeText(body)),
           actions: openWorker(otherWorker),
         });
       case 'delivery-problem':

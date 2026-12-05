@@ -340,4 +340,40 @@ describe('createChatItemMapping', () => {
     chatItemMappers.invalidate();
     expect(fake.replace).not.toHaveBeenCalled();
   });
+
+  it('lets the registered slices prewarm for the chat when its mapping is created', () => {
+    const prewarm = vi.fn();
+    undo.push(chatItemMappers.registerPrewarm(prewarm));
+    const mapping = createChatItemMapping({ ...ctx, chatState: {} as ChatState });
+    undo.push(() => mapping.dispose());
+    expect(prewarm).toHaveBeenCalledTimes(1);
+    expect(prewarm).toHaveBeenCalledWith(ctx);
+  });
+});
+
+describe('the turn outcome', () => {
+  it('reaches the mappers with each item of a settled turn, also inside a tool group', () => {
+    const seen: Array<[string, string | undefined]> = [];
+    undo.push(
+      chatItemMappers.register((item, context) => {
+        seen.push([item.id, context.turnOutcome]);
+        return null;
+      })
+    );
+    const items = [user('m1', 'go'), group([tool('a', 'x', 1), tool('b', 'y', 2)])];
+    mapTurnItems({ ...turn('t1', 0, items), outcome: { kind: 'cancelled' } }, ctx);
+    mapTurnItems({ ...turn('t2', 1, items), outcome: { kind: 'done' } }, ctx);
+    mapTurnItems(turn('t3', 2, items), ctx);
+    expect(seen).toEqual([
+      ['m1', 'cancelled'],
+      ['a', 'cancelled'],
+      ['b', 'cancelled'],
+      ['m1', 'done'],
+      ['a', 'done'],
+      ['b', 'done'],
+      ['m1', undefined],
+      ['a', undefined],
+      ['b', undefined],
+    ]);
+  });
 });

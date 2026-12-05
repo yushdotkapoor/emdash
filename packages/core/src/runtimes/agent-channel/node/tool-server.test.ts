@@ -2,7 +2,12 @@ import { createStubLogger } from '@emdash/shared/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TOOLSETS, type InjectedServer, type ToolsetId } from '../api';
 import { connectAgent, validReport } from './channel-test-support';
-import { ToolServer, type ToolCallResult, type ToolServerSession } from './tool-server';
+import {
+  ToolServer,
+  type ToolCallResult,
+  type ToolServerOptions,
+  type ToolServerSession,
+} from './tool-server';
 
 const cleanup: Array<() => Promise<unknown>> = [];
 afterEach(async () => {
@@ -15,10 +20,12 @@ const TOKENS: Record<string, ToolServerSession> = {
 };
 
 async function startServer(
-  handleCall = vi.fn(async (): Promise<ToolCallResult> => ({
-    ok: true,
-    value: { accepted: true, callId: 'c1' },
-  }))
+  handleCall = vi.fn(
+    async (..._args: Parameters<ToolServerOptions['handleCall']>): Promise<ToolCallResult> => ({
+      ok: true,
+      value: { accepted: true, callId: 'c1' },
+    })
+  )
 ) {
   const server = new ToolServer({
     authenticate: (token) => TOKENS[token] ?? null,

@@ -101,8 +101,17 @@ function setup(
     findings: () => undefined,
   };
   const mapper = createProjectAgentChatItemMapper(data);
-  return (item: TranscriptItem, conversationId = agent.conversationId) =>
-    mapper(item, { conversationId, projectId: PROJECT, taskId: 't' });
+  return (
+    item: TranscriptItem,
+    conversationId = agent.conversationId,
+    turnOutcome?: 'done' | 'cancelled' | 'error' | 'interrupted'
+  ) =>
+    mapper(item, {
+      conversationId,
+      projectId: PROJECT,
+      taskId: 't',
+      ...(turnOutcome ? { turnOutcome } : {}),
+    });
 }
 
 function call(tool: string, status: ToolNode['status'] = 'done', toolCallId = 'toolu_1'): ToolNode {
@@ -345,7 +354,6 @@ describe('an emdash tool call whose record cannot be trusted to be its own', () 
     ['another conversation of the same team', { conversationId: 'conversation-w-fix' }],
     ['another Project Agent', { projectAgentId: 'agent-2' }],
     ['another tool', { tool: 'stop_worker' }],
-    ['a failed answer for a call that completed', { ok: false, errorCode: 'x', errorMessage: 'y' }],
   ])('falls back when the record is of %s', (_what, patch) => {
     const map = setup([record(patch)]);
     expect(map(call('spawn_worker'))).toEqual(GENERIC);
@@ -356,15 +364,34 @@ describe('an emdash tool call whose record cannot be trusted to be its own', () 
     expect(map(call('spawn_worker'))).toEqual(GENERIC);
   });
 
-  it('shows the plain failure when the record says the call succeeded', () => {
+  it('says so when the agent was told a call failed that emdash completed afterwards', () => {
     const map = setup([record()]);
     expect(card(map(call('spawn_worker', 'error')))).toEqual({
       kind: 'event-card',
       id: 'tool-1',
       tone: 'danger',
       icon: 'issue',
+      title: 'Creating a worker failed: Fix retry logic',
+      body: 'The agent was told this call failed, but emdash completed it afterwards.',
+      actions: OPEN_WORKER,
+    });
+  });
+
+  it('shows the refusal on record even when the row says the call is done', () => {
+    const map = setup([
+      record({
+        ok: false,
+        workerId: null,
+        label: null,
+        errorCode: 'unknown-rule',
+        errorMessage: 'There is no rule r9.',
+      }),
+    ]);
+    expect(card(map(call('spawn_worker', 'done')))).toMatchObject({
+      tone: 'danger',
       title: 'Creating a worker failed',
-      body: 'emdash did not complete this call. The agent was told why.',
+      subtitle: 'unknown-rule',
+      body: 'There is no rule r9.',
     });
   });
 
@@ -380,4 +407,55 @@ describe('an emdash tool call whose record cannot be trusted to be its own', () 
     const map = setup([record()]);
     expect(map(call('spawn_worker', 'running'))).toBeNull();
   });
+});
+
+describe('an emdash tool call emdash has no answer on record for', () => {
+  const CARD_TOOLS = [
+    'spawn_worker',
+    'stop_worker',
+    'escalate_worker',
+    'request_review',
+    'plan_set',
+    'plan_update',
+  ];
+
+  it.each(['cancelled', 'interrupted', 'error'] as const)(
+    'is no success card in a turn that was %s: the runtime marks unfinished calls done',
+    (outcome) => {
+      const map = setup([]);
+      for (const tool of [...CARD_TOOLS, 'get_plan', 'list_workers']) {
+        expect(map(call(tool), undefined, outcome), tool).toBeNull();
+      }
+    }
+  );
+
+  it('keeps the plain card in a turn that ended normally or has no outcome yet', () => {
+    const map = setup([]);
+    expect(card(map(call('spawn_worker'), undefined, 'done')).title).toBe('Worker created');
+    expect(card(map(call('spawn_worker'))).title).toBe('Worker created');
+  });
+
+  it('is the full card in a cancelled turn when the record says it succeeded', () => {
+    const map = setup([record()]);
+    expect(card(map(call('spawn_worker'), undefined, 'cancelled')).title).toBe(
+      'Worker created: Fix retry logic'
+    );
+  });
+
+  it.each([undefined, 'done', 'cancelled'] as const)(
+    'a failed call says only that it did not run (turn outcome: %s)',
+    (outcome) => {
+      const map = setup([]);
+      // Denied at the permission prompt, say: emdash never saw the call.
+      const drawn = card(map(call('spawn_worker', 'error'), undefined, outcome));
+      expect(drawn).toEqual({
+        kind: 'event-card',
+        id: 'tool-1',
+        tone: 'danger',
+        icon: 'issue',
+        title: 'Creating a worker did not run',
+      });
+      expect(JSON.stringify(drawn)).not.toMatch(/emdash|told/);
+    }
+  );
 });

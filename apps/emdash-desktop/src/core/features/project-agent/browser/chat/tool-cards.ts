@@ -1,4 +1,5 @@
 import type { ChatEventCard, ToolNode, TranscriptItem } from '@emdash/chat-ui';
+import type { ChatItemMapperContext } from '@core/features/conversations/api/browser/chat-item-mappers';
 import type { ToolCallRecord } from '@core/primitives/project-agent/api/types';
 import {
   PLAN_STATUS_LABELS,
@@ -22,6 +23,11 @@ import type { TeamMembership, TeamWorker } from './team-data';
  * the record the orchestrator kept under that id (`toolCalls` on the team's Project Agent).
  * A call without a record that is plainly its own is drawn in a plain form that names no
  * worker: an old transcript, a provider that sends no id, a record pruned since.
+ *
+ * A record is also the only proof that emdash answered at all. The runtime marks a tool
+ * call "done" when its turn is committed, even a cancelled one, and a call the user denied
+ * never reached emdash. So a card says a call succeeded or was refused only on a record;
+ * without one it says nothing emdash did not do.
  */
 
 /** The channel's MCP server name (`CHANNEL_SERVER_NAME`); a test holds the two together. */
@@ -129,8 +135,8 @@ function isReadOnlyTool(tool: string): tool is keyof typeof READ_ONLY_SUMMARIES 
  * The record of the call `item` shows, or undefined. A record is used only when it is
  * plainly this call's: it carries the item's provider id, was written for this very
  * conversation and for the Project Agent whose team the chat belongs to, names the same
- * tool, agrees with the item on whether the call succeeded, and is the only such record.
- * Only the chat's own team is searched, so another team's record is never read.
+ * tool, and is the only such record. Only the chat's own team is searched, so another
+ * team's record is never read.
  */
 function recordOf(
   item: ToolItem,
@@ -140,15 +146,13 @@ function recordOf(
 ): ToolCallRecord | undefined {
   const id = item.toolCallId;
   if (!id) return undefined;
-  const succeeded = item.status !== 'error';
   let found: ToolCallRecord | undefined;
   for (const record of membership.agent.toolCalls) {
     if (
       record.toolUseId !== id ||
       record.conversationId !== conversationId ||
       record.projectAgentId !== membership.agent.id ||
-      record.tool !== tool ||
-      record.ok !== succeeded
+      record.tool !== tool
     ) {
       continue;
     }
@@ -202,17 +206,18 @@ function failedCard(
   record: ToolCallRecord | undefined,
   membership: TeamMembership
 ): TranscriptItem {
-  const activity = `${ACTIVITIES[tool] ?? 'An emdash tool call'} failed`;
+  const what = ACTIVITIES[tool] ?? 'An emdash tool call';
   if (!record) {
+    // emdash has no answer on record: the call was denied, cancelled or never got through.
     return {
       kind: 'event-card',
       id: item.id,
       tone: 'danger',
       icon: 'issue',
-      title: activity,
-      body: 'emdash did not complete this call. The agent was told why.',
+      title: `${what} did not run`,
     };
   }
+  const activity = `${what} failed`;
   const { worker, planItem, actions } = subjectOf(record, membership);
   const name = worker?.title ?? planItem?.title ?? record.label;
   return {
@@ -222,7 +227,10 @@ function failedCard(
     icon: 'issue',
     title: name ? `${activity}: ${name}` : activity,
     ...(record.errorCode ? { subtitle: record.errorCode } : {}),
-    body: record.errorMessage || 'emdash did not complete this call. The agent was told why.',
+    body: record.ok
+      ? // The agent stopped waiting (a timeout, a cancel) before emdash had finished.
+        'The agent was told this call failed, but emdash completed it afterwards.'
+      : record.errorMessage || 'emdash refused this call.',
     ...(actions ? { actions } : {}),
   };
 }
@@ -283,7 +291,7 @@ function workerCard(
 }
 
 /**
- * What to draw for a call of the emdash tool `tool` in the chat `conversationId` of the team
+ * What to draw for a call of the emdash tool `tool` in the chat `chat` of the team
  * `membership`; null leaves the ordinary tool row. `item` is known to be that call (see
  * `emdashToolOf`). Every string of a card goes into a plain-text field.
  */
@@ -291,12 +299,18 @@ export function emdashToolItem(
   item: ToolItem,
   tool: string,
   membership: TeamMembership,
-  conversationId: string
+  chat: Pick<ChatItemMapperContext, 'conversationId' | 'turnOutcome'>
 ): TranscriptItem | null {
   if (item.status === 'running') return null;
-  const record = recordOf(item, tool, membership, conversationId);
+  const record = recordOf(item, tool, membership, chat.conversationId);
 
-  if (item.status === 'error') return failedCard(item, tool, record, membership);
+  // What emdash answered is the truth, whatever the row's status says.
+  if (item.status === 'error' || record?.ok === false) {
+    return failedCard(item, tool, record, membership);
+  }
+  // "Done" without a record, in a turn that did not end normally: the runtime closes every
+  // running call when it commits a turn, so this one may never have completed.
+  if (!record && chat.turnOutcome !== undefined && chat.turnOutcome !== 'done') return null;
 
   if (isCardTool(tool)) {
     return tool === 'plan_set' || tool === 'plan_update'
