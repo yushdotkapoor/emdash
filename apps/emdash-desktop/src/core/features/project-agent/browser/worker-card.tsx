@@ -4,12 +4,13 @@ import { useQuery } from '@tanstack/react-query';
 import { TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { useOpenModal } from '@core/manifests/browser/modal-api';
-import type { Finding, FindingOutcome, Worker } from '@core/primitives/project-agent/api/types';
+import type { Finding, Worker } from '@core/primitives/project-agent/api/types';
 import { queryClient } from '@core/primitives/query/browser/query-client';
 import { getProjectAgentClient } from '../api/browser/client';
 import {
   hasModelMismatch,
   isWorkerActive,
+  OUTCOME_LABELS,
   ROLE_LABELS,
   TIER_LABELS,
   WORKER_STATUS_LABELS,
@@ -17,13 +18,6 @@ import {
   workerModelLabel,
 } from '../api/browser/worker-display';
 import { RuleSnapshots } from './rule-snapshots';
-
-const OUTCOME_LABELS: Record<FindingOutcome, string> = {
-  done: 'Done',
-  blocked: 'Blocked',
-  failed: 'Failed',
-  'needs-decision': 'Needs decision',
-};
 
 /**
  * One worker in the Team panel. Everything a model wrote (title, tier reason, findings,

@@ -1,5 +1,6 @@
 import type { AgentStatus } from '@core/primitives/agents/api/agent-events';
 import type {
+  FindingOutcome,
   ModelTier,
   Worker,
   WorkerRole,
@@ -28,6 +29,13 @@ export const WORKER_STATUS_LABELS: Record<WorkerStatus, string> = {
   reported: 'Reported',
   failed: 'Failed',
   stopped: 'Stopped',
+};
+
+export const OUTCOME_LABELS: Record<FindingOutcome, string> = {
+  done: 'Done',
+  blocked: 'Blocked',
+  failed: 'Failed',
+  'needs-decision': 'Needs decision',
 };
 
 /** The shared agent status indicator's state for a worker; `null` shows no indicator. */

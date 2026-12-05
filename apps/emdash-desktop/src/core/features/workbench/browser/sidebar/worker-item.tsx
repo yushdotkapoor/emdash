@@ -1,6 +1,7 @@
 import { AgentStatus } from '@emdash/ui/react/components';
 import { Tooltip } from '@emdash/ui/react/primitives';
 import { observer } from 'mobx-react-lite';
+import { openWorkerChat } from '@core/features/project-agent/api/browser/open-worker-chat';
 import {
   TIER_LABELS,
   WORKER_STATUS_LABELS,
@@ -13,7 +14,6 @@ import {
   useWorkspaceSlots,
 } from '@core/primitives/navigation/browser/navigation-hooks';
 import type { Worker } from '@core/primitives/project-agent/api/types';
-import { openWorkerChat } from './open-worker-chat';
 import { SidebarMenuAction, SidebarMenuRow } from './sidebar-primitives';
 
 /**

@@ -1,6 +1,7 @@
 import { ok } from '@emdash/shared';
 import { defineContract } from '@emdash/wire/rpc';
 import { cell, expose, type Cell } from '@emdash/wire/state';
+import { teamDirectory } from '@core/features/project-agent/api/browser/team-directory';
 import { resetProjectAgentTeamForTests } from '@core/features/project-agent/api/browser/use-project-agent-team';
 import {
   projectAgentContract,
@@ -164,6 +165,7 @@ export function seedProjectAgentWire(
   return {
     team,
     async dispose() {
+      await teamDirectory.resetForTests();
       await resetProjectAgentTeamForTests();
       await handle.dispose();
     },

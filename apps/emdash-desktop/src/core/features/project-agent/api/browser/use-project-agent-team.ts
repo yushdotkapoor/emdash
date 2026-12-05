@@ -9,7 +9,8 @@ type TeamRemote = RemoteModel<typeof projectAgentContract.team>;
 
 let teamRemotePromise: Promise<TeamRemote> | undefined;
 
-function getTeamRemote(): Promise<TeamRemote> {
+/** The shared remote of the team live model; every reader of a team goes through it. */
+export function getTeamRemote(): Promise<TeamRemote> {
   teamRemotePromise ??= getProjectAgentClient().then((client) =>
     remote(projectAgentContract.team, client.team, { lingerMs: 15_000 })
   );

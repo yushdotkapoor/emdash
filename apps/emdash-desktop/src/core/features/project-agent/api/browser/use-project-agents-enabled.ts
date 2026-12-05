@@ -3,6 +3,7 @@ import {
   APP_SETTINGS_STALE_TIME_MS,
   appSettingsMetaQueryKey,
   requestAppSettingsMeta,
+  type AppSettingsMeta,
 } from '@core/features/settings/api/browser/app-settings-client';
 import { queryClient } from '@core/primitives/query/browser/query-client';
 
@@ -24,4 +25,15 @@ export function useProjectAgentsEnabled(): boolean {
     queryClient
   );
   return data?.value.enabled === true;
+}
+
+/**
+ * The same answer outside React, from what the query above has loaded. Off until then, which
+ * is at startup: the sidebar reads the setting as soon as it mounts.
+ */
+export function areProjectAgentsEnabled(): boolean {
+  const meta = queryClient.getQueryData<AppSettingsMeta<'projectAgents'>>(
+    appSettingsMetaQueryKey('projectAgents')
+  );
+  return meta?.value.enabled === true;
 }
