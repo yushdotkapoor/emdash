@@ -47,7 +47,7 @@ import type {
   ChatThinking,
   SyntheticItem,
   ThinkingGroupItem,
-  TranscriptTurn,
+  ChatTranscriptTurn,
 } from '@/model';
 import type { ToolHeaderState } from './tool-header-state';
 
@@ -86,7 +86,7 @@ export type ItemNode = {
  * first).
  */
 export function flattenTier(
-  turns: readonly TranscriptTurn[],
+  turns: readonly ChatTranscriptTurn[],
   ctx: SegmentCtx,
   segmenters: Record<string, ItemSegmenter>,
   unitDefs?: Record<string, { margin?: Margin }>,
@@ -157,9 +157,16 @@ export function flattenTier(
   return out;
 }
 
+/**
+ * The working row stays until the agent itself has produced something. User
+ * messages, background notifications, and host event cards are not agent output.
+ */
 function shouldShowWorking(items: readonly ChatItem[]): boolean {
   return !items.some(
-    (item) => item.kind !== 'notification' && (item.kind !== 'message' || item.role === 'assistant')
+    (item) =>
+      item.kind !== 'notification' &&
+      item.kind !== 'event-card' &&
+      (item.kind !== 'message' || item.role === 'assistant')
   );
 }
 
@@ -202,7 +209,7 @@ export function makeUnitsView(committed: RenderUnit[], active: RenderUnit[]): Un
  * TranscriptState) and a UnitsView for index lookup.
  */
 export function collectUserTurnUnits(
-  committed: readonly TranscriptTurn[],
+  committed: readonly ChatTranscriptTurn[],
   units: UnitsView
 ): number[] {
   // Build a set of itemIds for committed user messages.

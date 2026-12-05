@@ -254,6 +254,7 @@ Callbacks injected by the host to respond to user actions:
 | `onStop` | `({ itemId }) => void` | User clicked the stop button during generation. |
 | `classifyLink` | `(href) => { kind: 'workspace-file'; path: string; line?: number } \| { kind: 'external' }` | Classify a markdown `href` synchronously. Return `line` to pass an editor line to `onOpenFile`. |
 | `onViewMermaid` | `({ chart, blockId, source }) => void` | User clicked a Mermaid diagram preview. |
+| `onEventAction` | `({ itemId, actionId }) => void` | User activated a button on an event card. `itemId` is the card's id, `actionId` the id of the entry in its `actions`. |
 
 ---
 
@@ -363,6 +364,7 @@ Key kinds:
 | `'diff'` | Code diff (before/after). |
 | `'resource-link'` | Single-line file/URL/opaque reference. |
 | `'plan'` | Structured plan with status entries. |
+| `'event-card'` | Host-authored event (`ChatEventCard`): bordered card with a tone accent, literal-text title, subtitle, body and expandable details, plus action buttons. Not produced by ACP; the host places it in a `ChatTranscriptTurn`. |
 
 ---
 

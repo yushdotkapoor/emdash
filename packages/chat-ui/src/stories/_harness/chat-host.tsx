@@ -29,7 +29,7 @@ import type {
   ChatItem,
   CommandProvider,
   MentionProvider,
-  TranscriptTurn,
+  ChatTranscriptTurn,
 } from '@/index';
 import { createChatState } from '@/state/chat-state';
 import { storyViewport } from './chat-host.css';
@@ -55,7 +55,7 @@ function StoryViewport(props: { height?: number; width?: number; children: JSX.E
 
 /** Props shared by story hosts. */
 export type ChatHostProps = {
-  items?: Array<ChatItem | TranscriptTurn>;
+  items?: Array<ChatItem | ChatTranscriptTurn>;
   /** Override viewport width in px (default: 880). */
   width?: number;
   /** Viewport height in px (default: 600). */
@@ -95,7 +95,7 @@ function makeCommands(transcript: TranscriptApi, overrides?: ChatCommands): () =
  * Used for stories that show the expanded state of collapsible rows.
  */
 export function ChatHostExpanded(props: {
-  items: Array<ChatItem | TranscriptTurn>;
+  items: Array<ChatItem | ChatTranscriptTurn>;
   expandId: string;
   height: number;
   commands?: ChatCommands;
@@ -168,7 +168,7 @@ export function ChatHost(props: ChatHostProps) {
  * Returns a function that starts the sequence; call once on mount.
  */
 export type ScriptStep =
-  | { kind: 'seed'; items: Array<ChatItem | TranscriptTurn> }
+  | { kind: 'seed'; items: Array<ChatItem | ChatTranscriptTurn> }
   | { kind: 'call'; fn: (api: TranscriptApi) => void }
   | { kind: 'wait'; ms: number };
 
@@ -245,9 +245,9 @@ export function ScriptedChat(props: {
   );
 }
 
-function toTurns(items: Array<ChatItem | TranscriptTurn>): TranscriptTurn[] {
+function toTurns(items: Array<ChatItem | ChatTranscriptTurn>): ChatTranscriptTurn[] {
   if (items.length === 0) return [];
-  if (items.every((item) => 'items' in item)) return items as TranscriptTurn[];
+  if (items.every((item) => 'items' in item)) return items as ChatTranscriptTurn[];
   return [
     {
       id: 'story-turn',
@@ -256,7 +256,7 @@ function toTurns(items: Array<ChatItem | TranscriptTurn>): TranscriptTurn[] {
       items: items.map((item, index) => ({
         ...item,
         seq: (item as { seq?: number }).seq ?? index,
-      })) as TranscriptTurn['items'],
+      })) as ChatTranscriptTurn['items'],
     },
   ];
 }

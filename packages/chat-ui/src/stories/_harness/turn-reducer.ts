@@ -1,4 +1,4 @@
-import type { ChatItem, TranscriptTurn } from '@/model';
+import type { ChatItem, ChatTranscriptTurn, TranscriptTurn } from '@/model';
 
 export type ActiveTurnEvent =
   | { type: 'message_chunk'; id: string; role?: 'user' | 'assistant' | 'thought'; text: string }
@@ -56,9 +56,11 @@ export type ActiveTurnEvent =
   | { type: 'resource_link_update'; id: string; [key: string]: unknown };
 
 export function applyTurnEvent(
-  turn: TranscriptTurn | null,
+  source: ChatTranscriptTurn | null,
   event: ActiveTurnEvent
 ): TranscriptTurn {
+  // The harness only ever folds ACP-shaped events, so its turns hold no host cards.
+  const turn = source as TranscriptTurn | null;
   const current = turn?.items ?? [];
   const items = [...current] as ChatItem[];
   const idx = items.findIndex((item) => item.id === event.id);

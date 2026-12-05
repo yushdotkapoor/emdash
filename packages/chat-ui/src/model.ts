@@ -1,12 +1,14 @@
 import type {
   AcpPermissionRequest,
+  HistoryPage,
   PlanEntryPriority,
   PlanEntryStatus,
   PlanState,
   ToolNode,
   ToolStatus,
-  TranscriptItem,
+  TranscriptItem as AcpTranscriptItem,
   TranscriptMessage,
+  TranscriptSnapshot,
   TranscriptThinking,
   TranscriptTurn,
   TranscriptTurnOutcome,
@@ -19,12 +21,64 @@ export type {
   PlanState,
   ToolNode,
   ToolStatus,
-  TranscriptItem,
   TranscriptMessage,
   TranscriptThinking,
   TranscriptTurn,
   TranscriptTurnOutcome,
 };
+
+/**
+ * A host-authored event card: one bordered row for something that happened
+ * around the conversation (a worker reported, a notice was sent, a plan changed).
+ *
+ * The ACP runtime never produces this item. The host maps its own events into
+ * it before handing turns to chat-ui, which is why it carries no `seq`: it takes
+ * the position it is given inside `TranscriptTurn.items`.
+ *
+ * Every string is literal prose. Nothing here is parsed as Markdown or HTML, and
+ * nothing becomes a link or a mention.
+ *
+ * The card is collapsible when it has `details` or when `body` runs past three
+ * lines; the disclosure state is keyed by `id` in the shared view state.
+ */
+export type ChatEventCard = {
+  kind: 'event-card';
+  id: string;
+  /** Colour of the left border. */
+  tone: 'info' | 'success' | 'warning' | 'danger' | 'neutral';
+  icon?: 'worker' | 'report' | 'issue' | 'message' | 'plan' | 'usage';
+  title: string;
+  /** One line, e.g. role, tier and model. Truncated with an ellipsis. */
+  subtitle?: string;
+  /** Plain text, clamped to three lines while collapsed. */
+  body?: string;
+  /** Labelled plain-text sections shown only while expanded. */
+  details?: { label: string; text: string }[];
+  /** Buttons shown in both states; a click calls `ChatCommands.onEventAction`. */
+  actions?: { id: string; label: string }[];
+};
+
+/** Everything a turn can show: the ACP transcript items plus host event cards. */
+export type TranscriptItem = AcpTranscriptItem | ChatEventCard;
+
+/**
+ * The turn shape chat-ui accepts and holds: an ACP `TranscriptTurn` whose items
+ * may also include host event cards. Every ACP `TranscriptTurn` is one of these;
+ * `TranscriptTurn` itself stays the wire type, which never carries a card.
+ */
+export type ChatTranscriptTurn = Omit<TranscriptTurn, 'items'> & { items: TranscriptItem[] };
+
+/** A live transcript snapshot whose active turn may include host event cards. */
+export type ChatTranscriptSnapshot = Omit<TranscriptSnapshot, 'activeTurn'> & {
+  activeTurn: ChatTranscriptTurn | null;
+};
+
+type AvailableHistoryPage = Extract<HistoryPage, { kind: 'available' }>;
+
+/** A history page whose turns may include host event cards. */
+export type ChatHistoryPage =
+  | Exclude<HistoryPage, AvailableHistoryPage>
+  | (Omit<AvailableHistoryPage, 'turns'> & { turns: ChatTranscriptTurn[] });
 
 export type ChatRole = 'user' | 'assistant' | 'thought';
 

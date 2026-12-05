@@ -32,7 +32,6 @@
  * conversationId in AcpChatPanel) — this assumption is intentional.
  */
 
-import type { TranscriptSnapshot } from '@emdash/core/runtimes/acp/api/client';
 import { createEffect, createMemo, createRoot, createSignal } from 'solid-js';
 import type { ChatContext } from '../chat-context';
 import { createParseCaches } from '../core/caches';
@@ -40,9 +39,10 @@ import type { ParseCaches } from '../core/caches';
 import type {
   AcpPermissionRequest,
   ChatImageAttachment,
+  ChatTranscriptSnapshot,
+  ChatTranscriptTurn,
   PlanState,
   TerminalOutputSnapshot,
-  TranscriptTurn,
 } from '../model';
 import { createTranscript } from './transcript';
 import type { TranscriptApi } from './transcript';
@@ -107,7 +107,7 @@ export type ConnectSessionSource = {
   plan: LiveReadable<PlanState | null>;
   sessionState: LiveReadable<{
     pendingPermissions: readonly AcpPermissionRequest[];
-    transcript: TranscriptSnapshot | null;
+    transcript: ChatTranscriptSnapshot | null;
   }>;
 };
 
@@ -212,7 +212,7 @@ export function createChatState(ctx: ChatContext, opts?: ChatStateOptions): Chat
     createEffect(() => {
       const pending = session.state.pendingPrompt;
       if (!pending) return;
-      const containsPrompt = (turn: TranscriptTurn) =>
+      const containsPrompt = (turn: ChatTranscriptTurn) =>
         turn.items.some((item) => item.kind === 'message' && item.promptId === pending.id);
       const active = transcript.state.activeTurnSnapshot;
       if (

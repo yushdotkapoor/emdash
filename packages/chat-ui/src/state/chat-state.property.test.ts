@@ -15,11 +15,15 @@
 // coalescing is arbitrary chunking) and answers history page requests whose responses
 // arrive later, in any order. The client is the production `createChatState` +
 // `connectSession` pair.
-import type { HistoryPage, TranscriptSnapshot } from '@emdash/core/runtimes/acp/api/client';
+import type {
+  HistoryPage,
+  TranscriptItem,
+  TranscriptSnapshot,
+} from '@emdash/core/runtimes/acp/api/client';
 import fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import type { ChatContext } from '../chat-context';
-import type { TranscriptItem, TranscriptTurn } from '../model';
+import type { ChatTranscriptTurn, TranscriptTurn } from '../model';
 import { connectSession, createChatState, type ChatState } from './chat-state';
 
 // createParseCaches pulls in a DOM-only markdown parser; the transcript laws never parse.
@@ -76,13 +80,13 @@ function commitActive(m: Model, outcome: 'done' | 'cancelled'): void {
   m.revision += 1;
 }
 
-function visibleTurns(real: Real): TranscriptTurn[] {
+function visibleTurns(real: Real): ChatTranscriptTurn[] {
   const { displayTurns, activeTurnSnapshot } = real.chat.transcript.state;
   const turns = [...displayTurns, ...(activeTurnSnapshot ? [activeTurnSnapshot] : [])];
   return clone(turns);
 }
 
-function promptOccurrences(real: Real, promptId: string, turns: TranscriptTurn[]): number {
+function promptOccurrences(real: Real, promptId: string, turns: ChatTranscriptTurn[]): number {
   const pending = real.chat.session.state.pendingPrompt?.id === promptId ? 1 : 0;
   let inTranscript = 0;
   for (const turn of turns) {

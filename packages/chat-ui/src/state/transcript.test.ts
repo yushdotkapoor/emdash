@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import type { ChatMessage, TranscriptTurn } from '@/model';
+import { describe, expect, it, vi } from 'vitest';
+import type { ChatEventCard, ChatMessage, TranscriptTurn } from '@/model';
 import { applyTurnEvent } from '@/stories/_harness/turn-reducer';
 import { createTranscript } from './transcript';
 
@@ -51,6 +51,43 @@ describe('findItemById', () => {
     tx.history.seed([turn('t1', 0, msg('a', 0), msg('b', 1))]);
     tx.reset();
     expect(tx.findItemById('a')).toBeUndefined();
+  });
+});
+
+describe('event cards', () => {
+  const eventCard: ChatEventCard = {
+    kind: 'event-card',
+    id: 'card',
+    tone: 'info',
+    title: 'Worker reported',
+  };
+
+  it('accepts a card, which carries no seq, between ordered items', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const tx = createTranscript();
+      const items = [msg('a', 3), eventCard, msg('b', 4)] as TranscriptTurn['items'];
+      const live = [msg('c', 5), eventCard] as TranscriptTurn['items'];
+      tx.history.seed([{ id: 't1', seq: 0, initiator: 'agent', items }]);
+      tx.activeTurn.set({ id: 't2', seq: 1, initiator: 'agent', items: live });
+      expect(errors).not.toHaveBeenCalled();
+      expect(tx.findItemById('card')).toEqual(eventCard);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it('still reports items whose seq values are out of order around a card', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const tx = createTranscript();
+      const items = [msg('a', 4), eventCard, msg('b', 3)] as TranscriptTurn['items'];
+      tx.history.seed([{ id: 't1', seq: 0, initiator: 'agent', items }]);
+      expect(errors).toHaveBeenCalledTimes(1);
+      expect(String(errors.mock.calls[0][0])).toContain('out-of-order item seq values');
+    } finally {
+      errors.mockRestore();
+    }
   });
 });
 

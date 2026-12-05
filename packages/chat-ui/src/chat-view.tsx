@@ -33,7 +33,7 @@ import type { ChatContext } from './chat-context';
 import { ChatRoot } from './ChatRoot';
 import type { ComposerPlacement, ComposerPlacementOptions, EngineControls } from './ChatRoot';
 import type { ChatCommands, ScrollToItemOptions } from './commands';
-import type { TranscriptTurn } from './model';
+import type { ChatTranscriptTurn } from './model';
 import type { ChatState, ScrollMode } from './state/chat-state';
 
 export type { ComposerPlacement, ComposerPlacementOptions } from './ChatRoot';
@@ -117,7 +117,7 @@ export type ChatView = {
    * Prepend older history items without losing scroll position.
    * Pair with `onReachStart` for infinite-scroll pagination.
    */
-  loadOlder(turns: TranscriptTurn[]): void;
+  loadOlder(turns: ChatTranscriptTurn[]): void;
   /**
    * Toggle the collapsed state of an item by id.
    * Primarily for perf benchmarks; prefer user-driven collapse in production.
