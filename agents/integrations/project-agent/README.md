@@ -217,6 +217,9 @@ Paths under "Desktop" are relative to `apps/emdash-desktop/src/`.
 | `core/features/conversations/contributions/settings.ts` | chat (`acp`) is the default transport |
 | `core/features/conversations/browser/acp/acp-chat-tab-provider.tsx` | hosts chat banners |
 | `core/features/conversations/browser/acp/acp-chat-panel.tsx` | emdash slash commands in the composer: the `useLocalSlashCommands(store, promptLibrary)` call and its import, `localSlash.interceptSubmit(value)` in `handleSubmit` (and its dependency), `localSlash.withLocalItems(...)` in `querySlashItems` (and its dependency), `onCommand={localSlash.onCommand}` on the composer, and `<UnknownSlashCommandHint />` above it |
+| `core/features/conversations/browser/acp/acp-chat-store.ts` | chat items pass through the registered mappers: the `createChatItemMapping` import, the `_itemMapping` field, `this._itemMapping = createChatItemMapping(this);` in the constructor, `this._itemMapping.dispose();` in `dispose`, `this._itemMapping.page(history.data)` around both `applyPage` arguments, and `this._itemMapping.source(...)` around the session state handed to `connectSession` |
+| `core/features/conversations/browser/acp/acp-chat-panel.tsx` (again) | event card buttons: `onEventAction: (arg) => runChatEventAction(store, arg),` in the transcript commands, and its import |
+| `renderer/index.css` | `--chat-fg-error: var(--foreground-destructive);` in the `.emlight` and the `.emdark` chat token blocks, so the danger card follows the app theme |
 | `core/features/usage/contributions/settings-page.ts` | `import './slash-commands';`, which registers `/usage` |
 | `core/features/tasks/api/node/task-service.ts`, `node/operations/createTask.ts`, `api/node/utils/utils.ts` | optional task `type`; the archive and delete interceptor |
 | `core/primitives/tasks/api/tasks.ts`, `core/primitives/task-state/browser/task-state.ts` | task types `project-agent` and `agent-worker` |
@@ -226,6 +229,23 @@ Paths under "Desktop" are relative to `apps/emdash-desktop/src/`.
 | `core/features/settings/browser/pages/general-settings-page.tsx` | mounts the feature's on/off switch (`ProjectAgentsSettingsRow`) |
 | `core/services/hosts/node/settings.ts` | default download location is the fork |
 | `scripts/db-generate.ts`, `package.json` | migrations for the slice's own database |
+
+### Chat cards
+
+The conversations slice gained three new files of its own, which carry the logic the hooks
+above call: `api/browser/chat-item-mappers.ts` (the `chatItemMappers` and `chatEventActions`
+registries), `browser/acp/chat-item-mapping.ts` (maps history pages and the live active turn,
+splits a tool group around a call that became a card, and maps again when a mapper's data
+changes) and `browser/acp/chat-event-action.ts`. The Project Agent slice registers its mapper,
+its button handler and `/team` and `/plan` from `contributions/browser.ts`; the mapper lives in
+`features/project-agent/browser/chat/` and reads the team through
+`api/browser/team-directory.ts`.
+
+A transcript tool item carries a tool's name and status only: not its input, its result or
+its error text, and nothing ties a `spawn_worker` call to the worker it created. So a card for
+an emdash tool call says what happened and opens the team or the plan; it cannot name the
+worker. Closing that needs the runtime to keep the call's input or result on the item, or the
+channel to record the provider's tool call id.
 
 `settings-panel.tsx` is the one most likely to conflict: the form is wrapped in a fragment, so
 its body is re-indented.

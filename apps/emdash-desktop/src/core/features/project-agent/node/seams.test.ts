@@ -157,6 +157,46 @@ const hooks: Array<[what: string, file: string, needle: string | RegExp]> = [
     '<UnknownSlashCommandHint word={localSlash.unknownCommand} />',
   ],
   [
+    'the chat store creates its item mapping',
+    `${desktop}/core/features/conversations/browser/acp/acp-chat-store.ts`,
+    'this._itemMapping = createChatItemMapping(this);',
+  ],
+  [
+    'both history loads pass their page through the item mappers',
+    `${desktop}/core/features/conversations/browser/acp/acp-chat-store.ts`,
+    /this\._itemMapping\.page\(history\.data\)[\s\S]+this\._itemMapping\.page\(history\.data\)/,
+  ],
+  [
+    'the live session passes its active turn through the item mappers',
+    `${desktop}/core/features/conversations/browser/acp/acp-chat-store.ts`,
+    'sessionState: this._itemMapping.source(asValueSource(session.sessionState)),',
+  ],
+  [
+    'the chat store stops mapping when it is disposed',
+    `${desktop}/core/features/conversations/browser/acp/acp-chat-store.ts`,
+    'this._itemMapping.dispose();',
+  ],
+  [
+    'event card buttons reach the registered handlers',
+    `${desktop}/core/features/conversations/browser/acp/acp-chat-panel.tsx`,
+    'onEventAction: (arg) => runChatEventAction(store, arg),',
+  ],
+  [
+    'the chat error colour follows the app theme, light and dark',
+    `${desktop}/renderer/index.css`,
+    /--chat-fg-error: var\(--foreground-destructive\);[\s\S]+--chat-fg-error: var\(--foreground-destructive\);/,
+  ],
+  [
+    'the slice registers its chat cards',
+    `${desktop}/core/features/project-agent/contributions/browser.ts`,
+    'registerProjectAgentChat();',
+  ],
+  [
+    'the slice registers /team and /plan',
+    `${desktop}/core/features/project-agent/contributions/browser.ts`,
+    'registerProjectAgentSlashCommands();',
+  ],
+  [
     'the usage slice registers /usage',
     `${desktop}/core/features/usage/contributions/settings-page.ts`,
     "import './slash-commands';",
