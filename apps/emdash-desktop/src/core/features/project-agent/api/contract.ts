@@ -33,6 +33,16 @@ export type HostSupport = z.infer<typeof hostSupportSchema>;
  * Everything the workspace UI shows about a project's Project Agents: the sidebar nesting,
  * the Team panel, the worker banner and the pending rule proposals all read this one model.
  */
+export const reportFileSchema = z.object({
+  name: z.string(),
+  title: z.string(),
+  planItemId: z.string().nullable(),
+  workerId: z.string().nullable(),
+  reportCount: z.number().int(),
+  path: z.string().nullable(),
+});
+export type ReportFile = z.infer<typeof reportFileSchema>;
+
 export const teamViewSchema = z.object({
   /** Whether the project's host can run Project Agents (spec 5.16). */
   hostSupport: hostSupportSchema,
@@ -51,6 +61,11 @@ export const teamViewSchema = z.object({
        * oldest first, for the chat cards of those calls. Defaults to empty when read.
        */
       toolCalls: z.array(toolCallRecordSchema).default([]),
+      /**
+       * The agent's report files: one per task item and one per reporting worker outside
+       * every item. `path` is where the file is on this computer, null when none is kept.
+       */
+      reports: z.array(reportFileSchema).default([]),
       workers: z.array(
         workerSchema.extend({
           /** How many findings the worker has; changes whenever one is stored. */
@@ -125,6 +140,11 @@ export const projectAgentContract = defineContract({
   listFindings: procedure({
     input: z.object({ workerId: z.string() }),
     output: z.array(findingSchema),
+  }),
+  /** The markdown of one report file of a Project Agent; null when there is no such file. */
+  readReport: procedure({
+    input: z.object({ projectAgentId: z.string(), name: z.string() }),
+    output: z.object({ markdown: z.string(), path: z.string().nullable() }).nullable(),
   }),
   /** The latest `limit` messages of a Project Agent's team, newest last. */
   listMessages: procedure({

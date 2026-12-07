@@ -7,7 +7,6 @@ import type { AgentMessage } from '@core/primitives/project-agent/api/types';
 import { queryClient } from '@core/primitives/query/browser/query-client';
 import {
   makeAgent,
-  makeFinding,
   makeRule,
   makeTeam,
   makeWorker,
@@ -19,12 +18,14 @@ import {
 
 const h = vi.hoisted(() => ({
   confirm: vi.fn(async (_args: unknown) => ({ success: true as boolean })),
+  openReport: vi.fn(async (_args: unknown) => ({ success: false })),
 }));
 
 vi.mock('@core/manifests/browser/modal-api', () => ({
-  useOpenModal: () => h.confirm,
+  useOpenModal: (id: string) => (id === 'projectAgentReportModal' ? h.openReport : h.confirm),
   // The plan's worker chips reach the task view, whose modules import this.
   openModal: vi.fn(),
+  useModalController: () => ({ dismiss: vi.fn(), complete: vi.fn() }),
 }));
 
 import { TeamPanel } from './team-panel';
@@ -102,19 +103,6 @@ beforeEach(() => {
     {
       listRules,
       stopWorker,
-      listFindings: async ({ workerId }: { workerId: string }) =>
-        workerId === 'w-investigate'
-          ? [
-              makeFinding({
-                id: 'f1',
-                workerId,
-                summary: 'The retry test is **flaky** <img src=x onerror=alert(1)>',
-                outcome: 'needs-decision',
-                evidence: [{ claim: 'It sleeps for a fixed 50ms', source: 'src/retry.test.ts:41' }],
-                openQuestions: ['Should the timeout be configurable?'],
-              }),
-            ]
-          : [],
       listMessages: async () => [
         message('m1', 'Starting on the retry logic.', 10),
         message('m2', '<b>Done</b>, branch pushed.', 20),
@@ -123,7 +111,21 @@ beforeEach(() => {
     makeTeam({
       warnings: ['Loop guard tripped for "Fix retry logic"'],
       agents: [
-        makeAgent({ taskId: AGENT_TASK, rollup: 'working', workers: [investigator, implementer] }),
+        makeAgent({
+          taskId: AGENT_TASK,
+          rollup: 'working',
+          workers: [investigator, implementer],
+          reports: [
+            {
+              name: 'worker-investigate.md',
+              title: 'Investigate flaky test',
+              planItemId: null,
+              workerId: 'w-investigate',
+              reportCount: 1,
+              path: '/data/project-agent-reports/worker-investigate.md',
+            },
+          ],
+        }),
       ],
     })
   );
@@ -187,18 +189,20 @@ it('shows the rule text the worker was given, not the current rule', async () =>
   await expect.element(card('Investigate flaky test').getByText('0 rules')).toBeVisible();
 });
 
-it('renders a report as formatted text that cannot inject markup, with evidence as claim and source', async () => {
+it('links a worker to its report file and shows none of the report in the panel', async () => {
   mount();
   const investigate = card('Investigate flaky test');
-  await investigate.getByRole('button', { name: /Show details/ }).click();
-  await expect.element(investigate.getByText('The retry test is')).toBeVisible();
-  expect(investigate.element().querySelector('strong')?.textContent).toBe('flaky');
-  expect(container.querySelector('img')).toBeNull();
-  expect(container.querySelector('[onerror]')).toBeNull();
-  await expect.element(investigate.getByText('Needs decision')).toBeVisible();
-  await expect.element(investigate.getByText('It sleeps for a fixed 50ms')).toBeVisible();
-  await expect.element(investigate.getByText('src/retry.test.ts:41')).toBeVisible();
-  await expect.element(investigate.getByText('Should the timeout be configurable?')).toBeVisible();
+  const link = investigate.getByRole('button', { name: 'Report' });
+  await expect.element(link).toBeVisible();
+  expect(container.textContent).not.toContain('The retry test is flaky');
+  await link.click();
+  expect(h.openReport).toHaveBeenCalledWith({
+    projectAgentId: 'agent-1',
+    name: 'worker-investigate.md',
+    title: 'Investigate flaky test',
+  });
+  // A worker that has not reported has no file to link to.
+  expect(card('Fix retry logic').element().querySelector('[data-report-file]')).toBeNull();
 });
 
 it('stops a worker only after the confirmation', async () => {

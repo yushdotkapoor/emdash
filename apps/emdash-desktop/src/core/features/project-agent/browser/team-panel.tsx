@@ -2,9 +2,24 @@ import { Alert } from '@emdash/ui/react/primitives';
 import { useProjectAgentTeam } from '../api/browser/use-project-agent-team';
 import { useProjectAgentsEnabled } from '../api/browser/use-project-agents-enabled';
 import { countNoun } from '../api/browser/worker-display';
+import type { ReportFile, TeamView } from '../api/contract';
 import { MessageLog } from './message-log';
 import { PlanSection } from './plan-section';
 import { WorkerCard } from './worker-card';
+
+type TeamAgent = TeamView['agents'][number];
+
+/** The report files a worker's reports are in: its own, or those of its task items. */
+function reportsOfWorker(agent: TeamAgent, workerId: string): ReportFile[] {
+  const items = new Set(
+    agent.plan.filter((item) => item.workerIds.includes(workerId)).map((item) => item.id)
+  );
+  return agent.reports.filter(
+    (report) =>
+      report.reportCount > 0 &&
+      (report.workerId === workerId || (report.planItemId !== null && items.has(report.planItemId)))
+  );
+}
 
 /**
  * The Tasks tab of a Project Agent's task (the `team` sidebar tab): the tasks it broke the
@@ -64,7 +79,11 @@ export function TeamPanel({ projectId, taskId }: { projectId: string; taskId: st
         ) : (
           <div className="flex flex-col">
             {workers.map((worker) => (
-              <WorkerCard key={worker.id} worker={worker} />
+              <WorkerCard
+                key={worker.id}
+                worker={worker}
+                reports={reportsOfWorker(agent, worker.id)}
+              />
             ))}
           </div>
         )}

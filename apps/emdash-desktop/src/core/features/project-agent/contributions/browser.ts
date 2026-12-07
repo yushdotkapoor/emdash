@@ -1,12 +1,13 @@
 import { registerChatBanner } from '@core/features/conversations/api/browser/chat-banners';
 import { createProjectAgentModal } from '../browser/create-project-agent-modal';
+import { projectAgentReportModal } from '../browser/report-modal';
 import { projectAgentRuleModal } from '../browser/settings/rule-modal';
 import { workerChatBanner } from '../browser/worker-banner';
 import { registerProjectAgentChat } from './chat';
 import { registerProjectAgentSlashCommands } from './slash-commands';
 
 export const projectAgentBrowserContributions = {
-  modalDefs: [createProjectAgentModal, projectAgentRuleModal],
+  modalDefs: [createProjectAgentModal, projectAgentRuleModal, projectAgentReportModal],
 } as const;
 
 // The worker banner above a worker's chat. Registered here because this module is loaded

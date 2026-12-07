@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({ navigate: vi.fn(), openTab: vi.fn() }));
 
 vi.mock('@core/manifests/browser/modal-api', () => ({
   useOpenModal: () => vi.fn(),
+  useModalController: () => ({ dismiss: vi.fn(), complete: vi.fn() }),
 }));
 // Where opening a worker ends up: a navigation to its task and its chat tab opened there.
 vi.mock('@core/primitives/navigation/browser/navigation-selectors', () => ({

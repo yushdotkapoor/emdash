@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { err, ok, type Result } from '@emdash/shared';
 import type { Logger } from '@emdash/shared/logger';
 import { pokeChannel, type PokeChannel } from '@emdash/wire/state';
@@ -43,6 +44,8 @@ import {
 import { getSettings, putSettings } from '../../node/repo/settings-repo';
 import { listToolCalls } from '../../node/repo/tool-calls-repo';
 import { listWorkers } from '../../node/repo/workers-repo';
+import { writeReports, reportsDirectory } from '../../node/reports/report-files';
+import { buildReports, type ReportDoc } from '../../node/reports/report-markdown';
 import type { ProjectAgentDb } from '../../node/store/open-store';
 import type { CreateProjectAgentInput, HostSupport, TeamView } from '../contract';
 import { rollupStatus } from './rollup-status';
@@ -98,13 +101,18 @@ export class ProjectAgentService {
   private readonly ownStatus = new Map<string, AgentStatus | null>();
   private orchestrator: ProjectAgentOrchestratorDelegate | null = null;
 
+  /** Where report files are written; null keeps them in memory only. */
+  private readonly reportsRoot: string | null;
+
   constructor(deps: {
     db: ProjectAgentDb;
+    reportsRoot?: string | null;
     newId: () => string;
     now: () => number;
     logger: Logger;
   }) {
     this.db = deps.db;
+    this.reportsRoot = deps.reportsRoot ?? null;
     this.newId = deps.newId;
     this.now = deps.now;
     this.logger = deps.logger;
@@ -384,9 +392,14 @@ export class ProjectAgentService {
       agents: listAgents(this.db, projectId).map((agent) => {
         const workers = listWorkers(this.db, agent.id);
         const counts = countFindings(this.db, agent.projectId);
+        const directory = this.reportsDirectoryOf(agent);
         return {
           ...agent,
           rollup: rollupStatus(workers, this.ownStatus.get(agent.id) ?? null),
+          reports: this.reportDocs(agent, workers).map(({ markdown: _markdown, ...file }) => ({
+            ...file,
+            path: directory ? join(directory, file.name) : null,
+          })),
           plan: listPlan(this.db, agent.id),
           toolCalls: listToolCalls(this.db, agent.id),
           workers: workers.map((worker) => ({
@@ -402,7 +415,57 @@ export class ProjectAgentService {
 
   /** Tells observers of a project's team view to read it again. */
   pokeTeam(projectId: string): void {
+    this.syncReports(projectId);
     this.teamPokes.poke({ projectId });
+  }
+
+  // -------------------------------------------------------------------------
+  // Report files
+  // -------------------------------------------------------------------------
+
+  private reportsDirectoryOf(agent: ProjectAgent): string | null {
+    return this.reportsRoot ? reportsDirectory(this.reportsRoot, agent.projectId, agent.id) : null;
+  }
+
+  private reportDocs(agent: ProjectAgent, workers = listWorkers(this.db, agent.id)): ReportDoc[] {
+    return buildReports({
+      plan: listPlan(this.db, agent.id),
+      workers,
+      findings: new Map(workers.map((worker) => [worker.id, listFindings(this.db, worker.id)])),
+    });
+  }
+
+  /**
+   * Brings the report files of a project's agents (of every project when none is given) in
+   * line with what its workers reported. Reports stay in the store either way, so a folder
+   * that cannot be written is logged and nothing else.
+   */
+  syncReports(projectId?: string): void {
+    if (!this.reportsRoot) return;
+    for (const agent of listAgents(this.db, projectId)) {
+      const directory = this.reportsDirectoryOf(agent);
+      if (!directory) continue;
+      try {
+        writeReports(directory, this.reportDocs(agent));
+      } catch (error) {
+        this.logger.warn('Could not write Project Agent report files', {
+          projectAgentId: agent.id,
+          error: String(error),
+        });
+      }
+    }
+  }
+
+  readReport(
+    projectAgentId: string,
+    name: string
+  ): { markdown: string; path: string | null } | null {
+    const agent = listAgents(this.db).find((candidate) => candidate.id === projectAgentId);
+    if (!agent) return null;
+    const doc = this.reportDocs(agent).find((candidate) => candidate.name === name);
+    if (!doc) return null;
+    const directory = this.reportsDirectoryOf(agent);
+    return { markdown: doc.markdown, path: directory ? join(directory, doc.name) : null };
   }
 
   setHostSupport(projectId: string, support: TeamView['hostSupport']): void {

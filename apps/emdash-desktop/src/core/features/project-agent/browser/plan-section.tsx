@@ -9,7 +9,8 @@ import {
   planProgress,
   planProgressLabel,
 } from '../api/browser/plan-display';
-import type { TeamView } from '../api/contract';
+import type { ReportFile, TeamView } from '../api/contract';
+import { ReportLinks } from './report-modal';
 
 type TeamAgent = TeamView['agents'][number];
 type TeamWorker = TeamAgent['workers'][number];
@@ -62,7 +63,15 @@ export const PlanSection = observer(function PlanSection({ agent }: { agent: Tea
       ) : (
         <ol className="flex flex-col">
           {items.map((item) => (
-            <PlanRow key={item.id} item={item} workers={workers} />
+            <PlanRow
+              key={item.id}
+              item={item}
+              workers={workers}
+              agentId={agent.id}
+              reports={agent.reports.filter(
+                (report) => report.planItemId === item.id && report.reportCount > 0
+              )}
+            />
           ))}
         </ol>
       )}
@@ -70,7 +79,17 @@ export const PlanSection = observer(function PlanSection({ agent }: { agent: Tea
   );
 });
 
-function PlanRow({ item, workers }: { item: PlanItem; workers: ReadonlyMap<string, TeamWorker> }) {
+function PlanRow({
+  item,
+  workers,
+  agentId,
+  reports,
+}: {
+  item: PlanItem;
+  workers: ReadonlyMap<string, TeamWorker>;
+  agentId: string;
+  reports: readonly ReportFile[];
+}) {
   const [expanded, setExpanded] = useState(false);
   const dropped = item.status === 'dropped';
   const longDetail = item.detail.length > LONG_DETAIL || item.detail.includes('\n');
@@ -157,6 +176,7 @@ function PlanRow({ item, workers }: { item: PlanItem; workers: ReadonlyMap<strin
           })}
         </ul>
       ) : null}
+      <ReportLinks projectAgentId={agentId} reports={reports} className="flex min-w-0 flex-col" />
     </li>
   );
 }

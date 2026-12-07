@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, renameSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { Logger } from '@emdash/shared/logger';
 import type { AppDb } from '@core/services/app-db/node/db';
 import { projects } from '@core/services/app-db/node/schema';
@@ -22,6 +23,8 @@ export type ProjectAgentServiceHandle = {
  */
 export function startProjectAgentService(options: {
   databasePath: string;
+  /** Folder for the markdown report files; none are written without one. */
+  reportsRoot?: string | null;
   liveProjectIds: readonly string[];
   logger: Logger;
 }): ProjectAgentServiceHandle {
@@ -41,10 +44,12 @@ export function startProjectAgentService(options: {
   }
   const service = new ProjectAgentService({
     db: store.db,
+    reportsRoot: options.reportsRoot ?? null,
     newId: randomUUID,
     now: Date.now,
     logger: options.logger,
   });
+  service.syncReports();
   return { service, close: () => store.close() };
 }
 
@@ -97,6 +102,7 @@ export async function bootProjectAgentService(options: {
   }
   return startProjectAgentService({
     databasePath: projectAgentDatabasePath(options.appDatabasePath),
+    reportsRoot: join(dirname(options.appDatabasePath), 'project-agent-reports'),
     liveProjectIds,
     logger: options.logger,
   });
