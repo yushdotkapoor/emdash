@@ -6,6 +6,7 @@ import { IconStop, ImageOffIcon } from '@components/primitives/icons';
 import type { StackLayout } from '@core/compose';
 import type { Measured, RenderCtx } from '@core/define';
 import { layoutBlockStack } from '@core/layout/block-stack';
+import type { BlockLeafLayout } from '@core/layout/layout-types';
 import { blockPlainText } from '@core/markdown/plain-text';
 import { pxTokens } from '@styles/px-tokens';
 import { assignInlineVars } from '@vanilla-extract/dynamic';
@@ -75,9 +76,24 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
     return aH + s.height + 2 * props.vars.userCardPadY + 2 * props.vars.cardBorder;
   });
 
-  const maxWidth = () => {
+  // The bubble hugs its text. Only prose reports how wide it really is; code, tables and
+  // diagrams fill the space they are given, so any of those makes the bubble full width.
+  const cardWidth = () => {
     const c = mCtx();
-    return c ? `${userCardMaxWidth(c.width)}px` : 'none';
+    if (!c) return '100%';
+    const max = userCardMaxWidth(c.width);
+    const s = stack();
+    if (!s) return `${max}px`;
+    let content = 0;
+    for (const child of s.layout.placed) {
+      const leaf = child.child.layout as BlockLeafLayout;
+      if (leaf.kind !== 'prose') return `${max}px`;
+      content = Math.max(content, leaf.contentWidth);
+    }
+    const count = props.data.attachments?.length ?? 0;
+    const strip = count * props.vars.attachThumb + Math.max(0, count - 1) * props.vars.attachGap;
+    const chrome = 2 * props.vars.userCardPadX + 2 * props.vars.cardBorder;
+    return `${Math.min(max, Math.ceil(Math.max(content, strip)) + chrome)}px`;
   };
 
   const isExpanded = () => mCtx()?.expandedId === props.data.id;
@@ -106,7 +122,7 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
         // at rest (so the user can scroll long messages).
         'overflow-y': isCardAnimating(props.ctx) || !isExpanded() ? 'hidden' : 'auto',
         cursor: !isExpanded() && isOverflowing() ? 'pointer' : 'default',
-        'max-width': maxWidth(),
+        width: cardWidth(),
       }}
     >
       <div class={srOnly}>{plainText()}</div>
