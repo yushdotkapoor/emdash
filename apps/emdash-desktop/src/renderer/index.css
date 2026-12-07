@@ -752,9 +752,10 @@
   --chat-bg-2: var(--background-2);
   --chat-bg-3: var(--background-3);
   --chat-border: var(--border);
-  --chat-user-card-bg: var(--background-1);
-  --chat-user-card-border: var(--border);
-  --chat-user-card-border-hover: var(--border-1);
+  /* The user's own messages are blue so they stand apart from agent and emdash rows. */
+  --chat-user-card-bg: var(--blue-4);
+  --chat-user-card-border: var(--blue-6);
+  --chat-user-card-border-hover: var(--blue-8);
   --chat-mention-chip-bg: var(--background-2);
   --chat-mention-chip-fg: var(--foreground);
   --chat-mention-file-bg: var(--background-2);
@@ -801,9 +802,10 @@
   --chat-bg-2: var(--background-2);
   --chat-bg-3: var(--background-3);
   --chat-border: var(--border);
-  --chat-user-card-bg: var(--background-3);
-  --chat-user-card-border: var(--border);
-  --chat-user-card-border-hover: var(--border-1);
+  /* The user's own messages are blue so they stand apart from agent and emdash rows. */
+  --chat-user-card-bg: var(--blue-4);
+  --chat-user-card-border: var(--blue-6);
+  --chat-user-card-border-hover: var(--blue-8);
   --chat-mention-chip-bg: var(--neutral-5);
   --chat-mention-chip-fg: var(--foreground);
   --chat-mention-file-bg: var(--neutral-5);

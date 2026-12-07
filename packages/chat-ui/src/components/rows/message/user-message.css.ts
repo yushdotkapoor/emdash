@@ -147,6 +147,13 @@ export const attachPlaceholder = style({
 export const cardFadeOverlay = style([
   fadeOverlayBottom,
   {
+    // Fades into the card's own colour, which a host theme may set apart from the page.
+    background: `linear-gradient(
+      to top,
+      ${vars.userCardBg} 0%,
+      color-mix(in oklab, ${vars.userCardBg}, transparent 50%) 40%,
+      color-mix(in oklab, ${vars.userCardBg}, transparent 100%) 100%
+    )`,
     pointerEvents: 'none',
     position: 'absolute',
     right: 0,
