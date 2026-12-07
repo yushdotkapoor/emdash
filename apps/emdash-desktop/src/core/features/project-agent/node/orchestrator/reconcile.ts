@@ -110,7 +110,7 @@ export async function registerIdentities(
       );
       deps.service.addWarning(
         agent.projectId,
-        `${agent.name} lost its connection to the agent channel on its host. Restart its session to give it its team tools back.`
+        `${agent.name} lost its connection to the agent channel on its host. Restart its session to give it its emdash tools back.`
       );
     }
     await attempt('register', agent.conversationId, () =>
