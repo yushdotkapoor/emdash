@@ -18,9 +18,20 @@ export type MessageStyleVars = {
   attachGap: number;
 };
 
+/** The share of the row a user message may take; it sits against the right edge. */
+const USER_CARD_MAX_RATIO = 0.8;
+/** Below this row width the card takes the whole row, so text is not squeezed. */
+const USER_CARD_FULL_ROW_BELOW = 360;
+
+/** The widest the user card gets in a row of `ctxWidth`. Shorter text makes it narrower. */
+export function userCardMaxWidth(ctxWidth: number): number {
+  if (ctxWidth < USER_CARD_FULL_ROW_BELOW) return Math.max(1, ctxWidth);
+  return Math.round(ctxWidth * USER_CARD_MAX_RATIO);
+}
+
 /** Available width for block layout inside the user card. */
 export function userInnerWidth(ctxWidth: number, vars: MessageVars): number {
-  return Math.max(1, ctxWidth - 2 * vars.userCardPadX - 2 * vars.cardBorder);
+  return Math.max(1, userCardMaxWidth(ctxWidth) - 2 * vars.userCardPadX - 2 * vars.cardBorder);
 }
 
 /**

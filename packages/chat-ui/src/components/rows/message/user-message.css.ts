@@ -46,6 +46,11 @@ export const card = recipe({
     paddingTop: cardVars.userCardPadY,
     paddingBottom: cardVars.userCardPadY,
     boxSizing: 'border-box',
+    // A chat bubble: as wide as its text up to the max width set inline, against the right
+    // edge. Agent rows keep the full width from the left.
+    width: 'fit-content',
+    minWidth: '48px',
+    marginLeft: 'auto',
   },
   variants: {
     state: {

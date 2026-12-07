@@ -11,7 +11,7 @@ import { pxTokens } from '@styles/px-tokens';
 import { assignInlineVars } from '@vanilla-extract/dynamic';
 import { For, Show, createMemo, createResource } from 'solid-js';
 import type { ChatImageAttachment, ChatMessage } from '@/model';
-import { attachStripHeight, type MessageVars, userInnerWidth } from './metrics';
+import { attachStripHeight, type MessageVars, userCardMaxWidth, userInnerWidth } from './metrics';
 import { srOnly } from './message.css';
 import {
   attachmentStrip,
@@ -75,6 +75,11 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
     return aH + s.height + 2 * props.vars.userCardPadY + 2 * props.vars.cardBorder;
   });
 
+  const maxWidth = () => {
+    const c = mCtx();
+    return c ? `${userCardMaxWidth(c.width)}px` : 'none';
+  };
+
   const isExpanded = () => mCtx()?.expandedId === props.data.id;
   const maxH = () => (isExpanded() ? props.vars.expandedMaxH : props.vars.collapsedMaxH);
   const clampedH = () => Math.min(fullContentH(), maxH());
@@ -101,6 +106,7 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
         // at rest (so the user can scroll long messages).
         'overflow-y': isCardAnimating(props.ctx) || !isExpanded() ? 'hidden' : 'auto',
         cursor: !isExpanded() && isOverflowing() ? 'pointer' : 'default',
+        'max-width': maxWidth(),
       }}
     >
       <div class={srOnly}>{plainText()}</div>

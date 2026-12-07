@@ -113,7 +113,7 @@ describe('createChatView', () => {
     document.body.removeChild(host);
   });
 
-  it('aligns pinned user messages with the measured transcript column', async () => {
+  it('aligns pinned user messages with the right edge of the measured transcript column', async () => {
     const ctx = createChatContext({ theme: DEFAULT_THEME });
     const state = createChatState(ctx);
     state.transcript.history.seed(generateMockTranscript(80, 11));
@@ -137,8 +137,10 @@ describe('createChatView', () => {
 
     const pinRect = pinnedCard!.getBoundingClientRect();
     const probeRect = probe!.getBoundingClientRect();
-    expect(Math.abs(pinRect.left - probeRect.left)).toBeLessThan(1);
-    expect(Math.abs(pinRect.width - probeRect.width)).toBeLessThan(1);
+    // A user message is a bubble against the right edge of the column, at most 80% wide.
+    expect(Math.abs(pinRect.right - probeRect.right)).toBeLessThan(1);
+    expect(pinRect.left).toBeGreaterThanOrEqual(probeRect.left + probeRect.width * 0.2 - 1);
+    expect(pinRect.width).toBeGreaterThan(0);
 
     view.dispose();
     ctx.dispose();
