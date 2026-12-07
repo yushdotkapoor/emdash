@@ -109,7 +109,7 @@ afterEach(async () => {
   await wire.dispose();
 });
 
-const planSection = () => page.getByRole('region', { name: 'Plan' });
+const planSection = () => page.getByRole('region', { name: 'Tasks' });
 const row = (id: string) => container.querySelector<HTMLElement>(`[data-plan-item="${id}"]`);
 
 it('lists every item with its status, in order, dropped ones last and struck through', async () => {
@@ -209,7 +209,7 @@ it('says so when there is no plan, and follows the plan as it changes', async ()
   seed([]);
   mount();
   await expect
-    .element(page.getByText('No plan yet. Ask the Project Agent to break the work down.'))
+    .element(page.getByText('No tasks yet. Ask the Project Agent to break the work down.'))
     .toBeVisible();
   expect(container.querySelector('[data-plan-progress]')).toBeNull();
 
@@ -221,7 +221,7 @@ it('says so when there is no plan, and follows the plan as it changes', async ()
   await vi.waitFor(() =>
     expect(container.querySelector('[data-plan-progress]')?.textContent).toBe('1 of 1 done')
   );
-  expect(container.textContent).not.toContain('No plan yet');
+  expect(container.textContent).not.toContain('No tasks yet');
 });
 
 it('scrolls the plan into view when it was asked for, once', async () => {

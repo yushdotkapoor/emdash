@@ -325,8 +325,8 @@ describe('envelopes', () => {
   it.each([
     ['worker-stopped', { workerId: 'w-fix' }, 'Worker stopped: Fix retry logic'],
     ['worker-stopped', {}, 'Workers stopped'],
-    ['team-change', {}, 'Team changed'],
-  ] as const)('%s %j: a warning card that opens the team', (kind, ids, title) => {
+    ['team-change', {}, 'Workers changed'],
+  ] as const)('%s %j: a warning card that opens the tasks', (kind, ids, title) => {
     const card = expectCard(
       map(prompt({ kind, ...ids }, 'emdash notice: something about the team changed.'), agentChat)
     );
@@ -335,8 +335,29 @@ describe('envelopes', () => {
       icon: 'worker',
       title,
       body: 'something about the team changed.',
-      actions: [{ id: cardActionId.openTeam('agent-1'), label: 'Open team' }],
+      actions: [{ id: cardActionId.openTeam('agent-1'), label: 'Open tasks' }],
     });
+  });
+
+  // The two notices emdash sends with this kind, as `composeReconcileNotice` writes them
+  // (node/orchestrator/reconcile.ts). The title is read from their shared wording.
+  it.each([
+    'emdash notice: emdash was restarted. These workers of yours are no longer running:',
+    'emdash notice: emdash reconnected to the host. These workers of yours are no longer running:',
+  ])('team-change: says the workers stopped for "%s"', (lead) => {
+    const text = [
+      lead,
+      '- "Fix retry logic" (id w-fix, implementer): stopped, emdash was restarted',
+      'Their transcripts and worktrees are kept. Decide whether to replace them, message them to resume, or tell the user.',
+    ].join('\n');
+    const card = expectCard(map(prompt({ kind: 'team-change' }, text), agentChat));
+    expect(card).toMatchObject({
+      tone: 'warning',
+      icon: 'worker',
+      title: 'Workers stopped',
+      actions: [{ id: cardActionId.openTeam('agent-1'), label: 'Open tasks' }],
+    });
+    expect(card.body).toContain('"Fix retry logic"');
   });
 
   it('agent-message: names the sender from the team and opens it', () => {
@@ -598,7 +619,7 @@ describe('emdash tool calls', () => {
       tone,
       icon,
       title,
-      actions: [{ id: cardActionId.openTeam('agent-1'), label: 'Open team' }],
+      actions: [{ id: cardActionId.openTeam('agent-1'), label: 'Open tasks' }],
     });
   });
 
@@ -609,9 +630,9 @@ describe('emdash tool calls', () => {
       id: 'tool-1',
       tone: 'info',
       icon: 'plan',
-      title: 'Plan updated',
+      title: 'Tasks updated',
       subtitle: 'Now 1 of 2 done',
-      actions: [{ id: cardActionId.openPlan('agent-1'), label: 'Open plan' }],
+      actions: [{ id: cardActionId.openPlan('agent-1'), label: 'Open tasks' }],
     });
   });
 
@@ -623,6 +644,29 @@ describe('emdash tool calls', () => {
     expect(map(unknownTool('mcp__emdash__spawn_worker'), agentChat)?.kind).toBe('event-card');
   });
 
+  // What claude-agent-acp really sends as the title of an MCP call, seen in the app on
+  // 2026-12-06: an `unknown-tool-call` named "emdash: spawn_worker", with no server apart.
+  it('is matched when the provider titles the call "<server>: <tool>"', () => {
+    expect(map(unknownTool('emdash: spawn_worker'), agentChat)).toMatchObject({
+      kind: 'event-card',
+      id: 'tool-1',
+      title: 'Worker created',
+    });
+    expect(map(mcpTool('emdash: spawn_worker', undefined), agentChat)?.kind).toBe('event-card');
+    for (const tool of EMDASH_CARD_TOOLS) {
+      expect(map(unknownTool(`emdash: ${tool}`), agentChat)?.kind, tool).toBe('event-card');
+      expect(map(unknownTool(`emdash: ${tool}`, 'running'), agentChat), tool).toBeNull();
+    }
+    expect(map(unknownTool('emdash: get_plan'), agentChat)).toMatchObject({
+      kind: 'unknown-tool-call',
+      name: 'emdash',
+      toolKind: 'Read the tasks',
+    });
+    expect(expectCard(map(unknownTool('emdash: spawn_worker', 'error'), agentChat)).title).toBe(
+      'Creating a worker did not run'
+    );
+  });
+
   it.each([
     ['another server with the same tool', mcpTool('spawn_worker', 'fake')],
     ['a server whose name only contains emdash', mcpTool('spawn_worker', 'emdash2')],
@@ -631,6 +675,12 @@ describe('emdash tool calls', () => {
     ['a tool the channel does not have', unknownTool('mcp__emdash__delete_everything')],
     ['free text naming the tool', unknownTool('run mcp__emdash__spawn_worker please')],
     ['the bare tool name with no server', mcpTool('spawn_worker', undefined)],
+    ['another server in the titled form', unknownTool('fake: spawn_worker')],
+    ['a titled look-alike prefix', unknownTool('fake: emdash: spawn_worker')],
+    ['a titled name that only starts like a tool', unknownTool('emdash: spawn_worker now')],
+    ['a titled tool the channel does not have', unknownTool('emdash: delete_everything')],
+    ['the titled form without its space', unknownTool('emdash:spawn_worker')],
+    ['the titled form under another server', mcpTool('emdash: spawn_worker', 'fake')],
     ['the prefixed name under another server', mcpTool('mcp__emdash__spawn_worker', 'fake')],
   ])('leaves %s alone', (_what, item) => {
     expect(map(item, agentChat)).toBeNull();
@@ -732,7 +782,7 @@ describe('a team chat opened before its team has loaded', () => {
       id: 'm1',
       tone: 'neutral',
       title: 'emdash',
-      subtitle: 'Loading the team…',
+      subtitle: 'Loading…',
     });
   });
 

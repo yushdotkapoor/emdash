@@ -7,8 +7,8 @@ import { PlanSection } from './plan-section';
 import { WorkerCard } from './worker-card';
 
 /**
- * The Team tab of a Project Agent's task: its plan, its workers, what they found, and the
- * messages between them (spec 5.14).
+ * The Tasks tab of a Project Agent's task (the `team` sidebar tab): the tasks it broke the
+ * work into, its workers and what they found, and the messages between them (spec 5.14).
  */
 export function TeamPanel({ projectId, taskId }: { projectId: string; taskId: string }) {
   const enabled = useProjectAgentsEnabled();
@@ -18,7 +18,7 @@ export function TeamPanel({ projectId, taskId }: { projectId: string; taskId: st
   if (!team || !agent) {
     return (
       <div className="p-3 text-xs text-foreground-muted">
-        {team ? 'This task has no Project Agent' : 'Loading team…'}
+        {team ? 'This task has no Project Agent' : 'Loading…'}
       </div>
     );
   }
@@ -53,15 +53,18 @@ export function TeamPanel({ projectId, taskId }: { projectId: string; taskId: st
         </Alert.Root>
       ))}
       <PlanSection agent={agent} />
-      {workers.length === 0 ? (
-        <span className="text-xs text-foreground-muted">No workers yet</span>
-      ) : (
-        <div className="flex flex-col gap-2">
-          {workers.map((worker) => (
-            <WorkerCard key={worker.id} worker={worker} />
-          ))}
-        </div>
-      )}
+      <section aria-label="Workers" className="flex min-w-0 flex-col gap-1.5">
+        <h3 className="text-xs font-medium text-foreground-muted">Workers</h3>
+        {workers.length === 0 ? (
+          <span className="text-xs text-foreground-muted">No workers yet</span>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {workers.map((worker) => (
+              <WorkerCard key={worker.id} worker={worker} />
+            ))}
+          </div>
+        )}
+      </section>
       <MessageLog agent={agent} />
     </div>
   );

@@ -40,8 +40,16 @@ function openWorker(worker: TeamWorker | undefined, label = 'Open worker'): Acti
   return worker ? [{ id: cardActionId.openWorker(worker.id), label }] : undefined;
 }
 
+/**
+ * What a `team-change` notice is about, in plain words. emdash sends it after a restart or
+ * a reconnect, listing the workers that are no longer running; anything else is just a change.
+ */
+function teamChangeTitle(text: string): string {
+  return text.includes('no longer running') ? 'Workers stopped' : 'Workers changed';
+}
+
 function openTeam(agent: TeamAgent): Action[] {
-  return [{ id: cardActionId.openTeam(agent.id), label: 'Open team' }];
+  return [{ id: cardActionId.openTeam(agent.id), label: 'Open tasks' }];
 }
 
 /** Leaves out the optional fields that have nothing in them. */
@@ -286,7 +294,7 @@ export function envelopeItem(
         return card({
           tone: 'warning',
           icon: 'worker',
-          title: 'Team changed',
+          title: teamChangeTitle(noticeText(body)),
           body: noticeText(body),
           actions: openTeam(agent),
         });

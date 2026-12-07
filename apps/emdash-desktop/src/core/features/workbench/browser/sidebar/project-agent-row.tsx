@@ -58,7 +58,7 @@ export function ProjectAgentTrailing({
     progress.total > 0 ? (
       <span
         data-sidebar-plan-progress
-        aria-label={`Plan: ${planProgressLabel(progress)}`}
+        aria-label={`Tasks: ${planProgressLabel(progress)}`}
         className="shrink-0 text-xs text-foreground-passive tabular-nums"
       >
         {progress.done}/{progress.total}
