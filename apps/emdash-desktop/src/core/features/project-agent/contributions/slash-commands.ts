@@ -14,23 +14,12 @@ function teamAgentOf(ctx: LocalSlashCommandContext) {
 }
 
 /**
- * `/team` in the chat of a Project Agent or of one of its workers: opens the Team tab of the
- * Project Agent's task.
+ * `/tasks` in the chat of a Project Agent or of one of its workers: opens the Tasks tab of
+ * the Project Agent's task, at its list of tasks. The one command of this slice.
  */
-export const teamSlashCommand: LocalSlashCommand = {
-  name: 'team',
-  description: 'Open the team of this Project Agent',
-  available: (ctx) => teamAgentOf(ctx) !== undefined,
-  run: (ctx) => {
-    const agent = teamAgentOf(ctx);
-    if (agent) openTeamPanel(agent);
-  },
-};
-
-/** `/plan`: the same tab, scrolled to the plan. */
-export const planSlashCommand: LocalSlashCommand = {
-  name: 'plan',
-  description: 'Open the plan of this Project Agent',
+export const tasksSlashCommand: LocalSlashCommand = {
+  name: 'tasks',
+  description: "Show this Project Agent's tasks and workers",
   available: (ctx) => teamAgentOf(ctx) !== undefined,
   run: (ctx) => {
     const agent = teamAgentOf(ctx);
@@ -38,13 +27,7 @@ export const planSlashCommand: LocalSlashCommand = {
   },
 };
 
-/** Registers `/team` and `/plan`. Returns the undo. */
+/** Registers `/tasks`. Returns the undo. */
 export function registerProjectAgentSlashCommands(): () => void {
-  const undo = [
-    localSlashCommands.register(teamSlashCommand),
-    localSlashCommands.register(planSlashCommand),
-  ];
-  return () => {
-    for (const off of undo) off();
-  };
+  return localSlashCommands.register(tasksSlashCommand);
 }

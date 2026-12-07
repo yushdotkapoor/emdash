@@ -27,9 +27,9 @@ const STATUS_BADGES: Record<PlanItemStatus, Pick<BadgeProps, 'tone' | 'variant'>
 const LONG_DETAIL = 120;
 
 /**
- * The plan of a Project Agent in its Team panel: the sub-tasks it is working through, where
- * each stands and which workers have it. The agent owns the plan; the user reads it here and
- * asks for changes in chat. Titles, details and notes are model-written and render as plain
+ * The tasks of a Project Agent in its Tasks panel (its plan, as the agent's tools call it):
+ * the pieces of work it is going through, where each stands and which workers have it. The
+ * agent owns the list; the user reads it here and asks for changes in chat. Titles, details and notes are model-written and render as plain
  * text.
  */
 export const PlanSection = observer(function PlanSection({ agent }: { agent: TeamAgent }) {
@@ -46,9 +46,9 @@ export const PlanSection = observer(function PlanSection({ agent }: { agent: Tea
   const workers = new Map(agent.workers.map((worker) => [worker.id, worker]));
 
   return (
-    <section ref={sectionRef} aria-label="Plan" className="flex min-w-0 flex-col gap-1.5">
+    <section ref={sectionRef} aria-label="Tasks" className="flex min-w-0 flex-col gap-1.5">
       <div className="flex min-w-0 items-baseline justify-between gap-2">
-        <h3 className="text-xs font-medium text-foreground-muted">Plan</h3>
+        <h3 className="text-xs font-medium text-foreground-muted">Tasks</h3>
         {items.length > 0 ? (
           <span data-plan-progress className="shrink-0 text-xs text-foreground-muted">
             {planProgressLabel(progress)}
@@ -57,7 +57,7 @@ export const PlanSection = observer(function PlanSection({ agent }: { agent: Tea
       </div>
       {items.length === 0 ? (
         <span className="text-xs text-foreground-muted">
-          No plan yet. Ask the Project Agent to break the work down.
+          No tasks yet. Ask the Project Agent to break the work down.
         </span>
       ) : (
         <ol className="flex flex-col gap-1.5">

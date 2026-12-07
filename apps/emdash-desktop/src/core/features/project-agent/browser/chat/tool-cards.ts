@@ -49,7 +49,7 @@ const READ_ONLY_SUMMARIES = {
   list_rules: 'Read the project rules',
   list_workers: 'Listed the workers',
   list_project_agents: 'Listed the Project Agents',
-  get_plan: 'Read the plan',
+  get_plan: 'Read the tasks',
   list_peers: 'Listed the other workers',
   read_messages: 'Read messages',
 } as const;
@@ -64,9 +64,9 @@ const ACTIVITIES: Record<string, string> = {
   stop_worker: 'Stopping a worker',
   escalate_worker: 'Changing a worker’s model tier',
   request_review: 'Requesting a review',
-  plan_set: 'Updating the plan',
-  plan_update: 'Updating the plan',
-  get_plan: 'Reading the plan',
+  plan_set: 'Updating the tasks',
+  plan_update: 'Updating a task',
+  get_plan: 'Reading the tasks',
   get_findings: 'Reading findings',
   list_rules: 'Reading the rules',
   list_workers: 'Listing the workers',
@@ -80,26 +80,37 @@ const ACTIVITIES: Record<string, string> = {
 
 export const EMDASH_TOOL_NAMES: ReadonlySet<string> = new Set(Object.keys(ACTIVITIES));
 
-const PREFIXED = `mcp__${EMDASH_SERVER}__`;
+/**
+ * The two ways a provider writes server and tool as one name: the MCP tool name itself,
+ * `mcp__emdash__spawn_worker`, and the title claude-agent-acp gives the call,
+ * `emdash: spawn_worker` (what the app really receives; seen on 2026-12-06).
+ */
+const PREFIXES = [`mcp__${EMDASH_SERVER}__`, `${EMDASH_SERVER}: `];
 
-function fromPrefixedName(name: string): string | null {
-  if (!name.startsWith(PREFIXED)) return null;
-  const tool = name.slice(PREFIXED.length);
-  return EMDASH_TOOL_NAMES.has(tool) ? tool : null;
+function fromFullName(name: string): string | null {
+  for (const prefix of PREFIXES) {
+    if (!name.startsWith(prefix)) continue;
+    const tool = name.slice(prefix.length);
+    if (EMDASH_TOOL_NAMES.has(tool)) return tool;
+  }
+  return null;
 }
 
 /**
  * The emdash tool a transcript item is a call of, or null. Matched exactly: the server is
  * named `emdash` and the tool is one the channel has. A provider reports an MCP call either
- * with server and tool apart or as one name `mcp__<server>__<tool>`; in that form the whole
- * name must be `mcp__emdash__` plus a known tool, so `mcp__fake__emdash__x` never matches.
+ * with server and tool apart or as one name; in that form the whole name must be one of
+ * `PREFIXES` plus a known tool, so `mcp__fake__emdash__x` and `fake: emdash: x` never match.
+ *
+ * The name only chooses how a call is drawn. What a card says the call did comes from the
+ * record emdash kept, which is found by the call's id and the chat, never by this name.
  */
 export function emdashToolOf(item: TranscriptItem): string | null {
   if (item.kind === 'mcp-tool-call') {
-    if (item.server === undefined) return fromPrefixedName(item.tool);
+    if (item.server === undefined) return fromFullName(item.tool);
     return item.server === EMDASH_SERVER && EMDASH_TOOL_NAMES.has(item.tool) ? item.tool : null;
   }
-  if (item.kind === 'unknown-tool-call') return fromPrefixedName(item.name);
+  if (item.kind === 'unknown-tool-call') return fromFullName(item.name);
   return null;
 }
 
@@ -116,8 +127,8 @@ const DONE_CARDS: Record<CardTool, Pick<ChatEventCard, 'tone' | 'icon' | 'title'
     title: 'Worker moved to another model tier',
   },
   request_review: { tone: 'neutral', icon: 'report', title: 'Review requested' },
-  plan_set: { tone: 'info', icon: 'plan', title: 'Plan updated' },
-  plan_update: { tone: 'info', icon: 'plan', title: 'Plan updated' },
+  plan_set: { tone: 'info', icon: 'plan', title: 'Tasks updated' },
+  plan_update: { tone: 'info', icon: 'plan', title: 'Tasks updated' },
 };
 
 const BRIEF_LINES = 4;
@@ -248,7 +259,7 @@ function planCard(
   let title = base.title;
   if (record && tool === 'plan_update') {
     const name = subjectOf(record, membership).planItem?.title ?? record.label;
-    if (name) title = `${base.title}: ${name}`;
+    if (name) title = `Task updated: ${name}`;
     if (record.planStatus) parts.push(`Set to ${PLAN_STATUS_LABELS[record.planStatus]}`);
   }
   if (record && tool === 'plan_set' && record.itemCount !== null) {
@@ -261,7 +272,7 @@ function planCard(
     ...base,
     title,
     ...(parts.length > 0 ? { subtitle: parts.join(' · ') } : {}),
-    actions: [{ id: cardActionId.openPlan(agent.id), label: 'Open plan' }],
+    actions: [{ id: cardActionId.openPlan(agent.id), label: 'Open tasks' }],
   };
 }
 
@@ -276,7 +287,7 @@ function workerCard(
   const { worker, planItem, actions } = subjectOf(record, membership);
   const name = worker?.title ?? record?.label;
   const subtitle = worker
-    ? [workerLine(worker), ...(planItem ? [`Plan item: ${planItem.title}`] : [])].join(' · ')
+    ? [workerLine(worker), ...(planItem ? [`Task: ${planItem.title}`] : [])].join(' · ')
     : undefined;
   const body = worker && tool === 'spawn_worker' ? firstLines(worker.brief) : '';
   return {
@@ -286,7 +297,7 @@ function workerCard(
     title: name ? `${base.title}: ${name}` : base.title,
     ...(subtitle ? { subtitle } : {}),
     ...(body ? { body } : {}),
-    actions: actions ?? [{ id: cardActionId.openTeam(agent.id), label: 'Open team' }],
+    actions: actions ?? [{ id: cardActionId.openTeam(agent.id), label: 'Open tasks' }],
   };
 }
 
@@ -324,7 +335,7 @@ export function emdashToolItem(
       return item.inputSummary === undefined ? { ...item, inputSummary: summary } : null;
     }
     // chat-ui draws this kind of row as `name` followed by `toolKind`, and ignores
-    // `inputSummary`; both carry the summary so the row reads "emdash · Read the plan".
+    // `inputSummary`; both carry the summary so the row reads "emdash · Read the tasks".
     return {
       ...item,
       name: EMDASH_SERVER,

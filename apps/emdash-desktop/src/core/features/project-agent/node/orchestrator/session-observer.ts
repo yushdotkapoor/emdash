@@ -190,7 +190,7 @@ export function createSessionObserver(runtime: TeamRuntime) {
       });
       deps.service.addWarning(
         agent.projectId,
-        `${agent.name} could not be told about a change in its team: ${sent.error.message}`
+        `${agent.name} could not be told about a change to its workers: ${sent.error.message}`
       );
     }
     return sent.success;

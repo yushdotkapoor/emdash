@@ -48,52 +48,60 @@ afterEach(async () => {
   await wire.dispose();
 });
 
-describe('/team and /plan', () => {
-  it('are offered in the chat of a Project Agent and of its workers', async () => {
-    await vi.waitFor(() => expect(names(agent.conversationId)).toEqual(['plan', 'team']));
-    expect(names(worker.conversationId)).toEqual(['plan', 'team']);
+describe('/tasks', () => {
+  it('is the one command offered in the chat of a Project Agent and of its workers', async () => {
+    await vi.waitFor(() => expect(names(agent.conversationId)).toEqual(['tasks']));
+    expect(names(worker.conversationId)).toEqual(['tasks']);
   });
 
-  it('are not offered in any other chat', async () => {
-    await vi.waitFor(() => expect(names(agent.conversationId)).toEqual(['plan', 'team']));
+  it('is not offered in any other chat', async () => {
+    await vi.waitFor(() => expect(names(agent.conversationId)).toEqual(['tasks']));
     expect(names('conversation-plain')).toEqual([]);
     // The same conversation id under another project is not that team's chat.
     expect(names(agent.conversationId, 'project-other')).toEqual([]);
   });
 
-  it('are not offered while the feature is switched off', async () => {
-    await vi.waitFor(() => expect(names(agent.conversationId)).toEqual(['plan', 'team']));
+  it('is not offered while the feature is switched off', async () => {
+    await vi.waitFor(() => expect(names(agent.conversationId)).toEqual(['tasks']));
     seedProjectAgentsSetting(false);
     expect(names(agent.conversationId)).toEqual([]);
     expect(names(worker.conversationId)).toEqual([]);
     seedProjectAgentsSetting(true);
-    expect(names(agent.conversationId)).toEqual(['plan', 'team']);
+    expect(names(agent.conversationId)).toEqual(['tasks']);
   });
 
-  it('are not offered before the setting is known', async () => {
-    await vi.waitFor(() => expect(names(agent.conversationId)).toEqual(['plan', 'team']));
+  it('is not offered before the setting is known', async () => {
+    await vi.waitFor(() => expect(names(agent.conversationId)).toEqual(['tasks']));
     queryClient.clear();
     expect(names(agent.conversationId)).toEqual([]);
   });
 
-  it('open the Team tab of the Project Agent, from a worker chat too', async () => {
-    await vi.waitFor(() => expect(names(worker.conversationId)).toEqual(['plan', 'team']));
-    const [plan, team] = localSlashCommands.list(chat(worker.conversationId));
-    await team?.run(chat(worker.conversationId));
-    expect(h.openTeamPanel).toHaveBeenLastCalledWith(expect.objectContaining({ id: agent.id }));
-    expect(h.openTeamPanel.mock.calls[0]).toHaveLength(1);
-    await plan?.run(chat(agent.conversationId));
+  it('says what it shows', async () => {
+    await vi.waitFor(() => expect(names(agent.conversationId)).toEqual(['tasks']));
+    const [tasks] = localSlashCommands.list(chat(agent.conversationId));
+    expect(tasks?.description).toBe("Show this Project Agent's tasks and workers");
+  });
+
+  it('opens the Tasks tab of the Project Agent at its tasks, from a worker chat too', async () => {
+    await vi.waitFor(() => expect(names(worker.conversationId)).toEqual(['tasks']));
+    const [tasks] = localSlashCommands.list(chat(worker.conversationId));
+    await tasks?.run(chat(worker.conversationId));
+    expect(h.openTeamPanel).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: agent.id }),
+      'plan'
+    );
+    h.openTeamPanel.mockClear();
+    await tasks?.run(chat(agent.conversationId));
     expect(h.openTeamPanel).toHaveBeenLastCalledWith(
       expect.objectContaining({ id: agent.id, taskId: agent.taskId }),
       'plan'
     );
   });
 
-  it('do nothing when run where they are not available', async () => {
-    await vi.waitFor(() => expect(names(agent.conversationId)).toEqual(['plan', 'team']));
-    const [plan, team] = localSlashCommands.list(chat(agent.conversationId));
-    await team?.run(chat('conversation-plain'));
-    await plan?.run(chat('conversation-plain'));
+  it('does nothing when run where it is not available', async () => {
+    await vi.waitFor(() => expect(names(agent.conversationId)).toEqual(['tasks']));
+    const [tasks] = localSlashCommands.list(chat(agent.conversationId));
+    await tasks?.run(chat('conversation-plain'));
     expect(h.openTeamPanel).not.toHaveBeenCalled();
   });
 });

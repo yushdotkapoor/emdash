@@ -57,7 +57,7 @@ it('shows the plan progress as a small muted count, dropped items left out', () 
     })
   );
   expect(count()?.textContent).toBe('3/7');
-  expect(count()?.getAttribute('aria-label')).toBe('Plan: 3 of 7 done');
+  expect(count()?.getAttribute('aria-label')).toBe('Tasks: 3 of 7 done');
   expect(count()?.className).toContain('text-foreground-passive');
   expect(count()?.className).toContain('text-xs');
   // The rolled-up status still follows it.

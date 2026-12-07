@@ -223,6 +223,24 @@ it('lists the team messages newest last, as plain text', async () => {
   expect(container.querySelector('[data-team-message]')?.textContent).toContain('Release manager');
 });
 
+it('is laid out as Tasks, then Workers, then Messages, and never says "team"', async () => {
+  mount();
+  await expect.element(card('Fix retry logic')).toBeVisible();
+  const headings = Array.from(container.querySelectorAll('h3')).map((el) => el.textContent);
+  expect(headings).toEqual(['Tasks', 'Workers', 'Messages']);
+  const workers = page.getByRole('region', { name: 'Workers' });
+  await expect.element(workers.getByRole('article', { name: 'Fix retry logic' })).toBeVisible();
+  await expect.element(page.getByRole('region', { name: 'Tasks' })).toBeVisible();
+  expect(
+    Array.from(container.querySelectorAll('h2, h3, [aria-label]'))
+      .map(
+        (el) =>
+          `${el.tagName === 'H2' || el.tagName === 'H3' ? el.textContent : ''} ${el.getAttribute('aria-label') ?? ''}`
+      )
+      .join('\n')
+  ).not.toMatch(/\b(team|plan)\b/i);
+});
+
 it('says so when the task has no Project Agent or no workers', async () => {
   wire.team.set(makeTeam({ agents: [makeAgent({ taskId: AGENT_TASK, workers: [] })] }));
   mount();

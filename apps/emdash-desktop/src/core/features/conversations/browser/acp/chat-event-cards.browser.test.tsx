@@ -298,7 +298,7 @@ describe('event cards in the chat transcript', () => {
     await vi.waitFor(() => expect(cardOf(parent, 'm-notice')).not.toBeNull());
     const card = cardOf(parent, 'm-notice') as HTMLElement;
     expect(card.dataset.tone).toBe('warning');
-    expect(card.querySelector('[data-event-card-title]')?.textContent).toBe('Team changed');
+    expect(card.querySelector('[data-event-card-title]')?.textContent).toBe('Workers changed');
     expect(card.textContent).toContain('the app restarted and one worker was stopped.');
     // Neither the label line nor the lead-in for the agent is shown anywhere.
     expect(parent.textContent).not.toContain('[emdash-event');
@@ -315,7 +315,7 @@ describe('event cards in the chat transcript', () => {
     ]);
 
     const button = card.querySelector<HTMLButtonElement>('[data-event-action]');
-    expect(button?.textContent).toBe('Open team');
+    expect(button?.textContent).toBe('Open tasks');
     await act(async () => button?.click());
     expect(fixture.openTeamPanel).toHaveBeenCalledTimes(1);
     expect(fixture.openTeamPanel.mock.calls[0]?.[0]).toMatchObject({
@@ -376,7 +376,7 @@ describe('event cards in the chat transcript', () => {
     );
     expect(store.chatState.transcript.state.activeTurnSnapshot).toBeNull();
     const card = cardOf(parent, 'm-live') as HTMLElement;
-    expect(card.querySelector('[data-event-card-title]')?.textContent).toBe('Team changed');
+    expect(card.querySelector('[data-event-card-title]')?.textContent).toBe('Workers changed');
     expect(parent.querySelectorAll('[data-event-card="m-live"]')).toHaveLength(1);
     expect(parent.textContent).not.toContain('[emdash-event');
     expect(parent.textContent).not.toContain('emdash notice:');
@@ -502,6 +502,87 @@ describe('event cards in the chat transcript', () => {
 
     const plain = cardOf(parent, 'tool-unknown') as HTMLElement;
     expect(plain.querySelector('[data-event-card-title]')?.textContent).toBe('Worker created');
-    expect(plain.querySelector('[data-event-action]')?.textContent).toBe('Open team');
+    expect(plain.querySelector('[data-event-action]')?.textContent).toBe('Open tasks');
+  });
+
+  it('draws spawn_worker as a card as soon as the call completes, while its turn still runs', async () => {
+    const first = userTurn(1, 'm-goal', 'Please ship the retry fix.');
+    const { parent, store, sessionState } = await openChat(agent.conversationId, [first]);
+    await vi.waitFor(() => expect(parent.textContent).toContain('Please ship the retry fix.'));
+    // No worker yet, and no record of any call.
+    await act(async () => wire.team.set(makeTeam({ agents: [makeAgent({ workers: [] })] })));
+
+    // The call as claude-agent-acp reports it: one name, "<server>: <tool>".
+    const toolItemId = `${agent.conversationId}:turn:2:tool:toolu_01Live`;
+    const liveTurn = (status: 'running' | 'done'): Turn =>
+      ({
+        id: 'turn-live',
+        seq: 2,
+        initiator: 'user',
+        items: [
+          { kind: 'message', id: 'm-ask', seq: 0, role: 'user', text: 'Start on the fix.' },
+          {
+            kind: 'unknown-tool-call',
+            id: toolItemId,
+            seq: 1,
+            toolCallId: 'toolu_01Live',
+            title: 'emdash: spawn_worker',
+            name: 'emdash: spawn_worker',
+            toolKind: 'other',
+            status,
+          },
+        ],
+      }) as Turn;
+    const titleOf = () =>
+      cardOf(parent, toolItemId)?.querySelector('[data-event-card-title]')?.textContent;
+
+    await act(async () => sessionState.set(sessionStateOf([first], liveTurn('running'))));
+    await vi.waitFor(() => expect(parent.textContent).toContain('Start on the fix.'));
+    expect(cardOf(parent, toolItemId)).toBeNull();
+
+    // The call completes before the team view with its record has arrived: a plain card.
+    await act(async () => sessionState.set(sessionStateOf([first], liveTurn('done'))));
+    await vi.waitFor(() => expect(titleOf()).toBe('Worker created'));
+    expect(store.chatState.transcript.state.activeTurnSnapshot?.id).toBe('turn-live');
+
+    // The team view arrives a moment later; nothing else happens in the chat.
+    await act(async () =>
+      wire.team.set(
+        makeTeam({
+          agents: [
+            makeAgent({
+              workers: [worker],
+              toolCalls: [
+                {
+                  toolUseId: 'toolu_01Live',
+                  conversationId: agent.conversationId,
+                  projectAgentId: agent.id,
+                  tool: 'spawn_worker',
+                  ok: true,
+                  workerId: worker.id,
+                  planItemId: null,
+                  label: worker.title,
+                  planStatus: null,
+                  itemCount: null,
+                  errorCode: null,
+                  errorMessage: null,
+                  createdAt: 2_000,
+                },
+              ],
+            }),
+          ],
+        })
+      )
+    );
+    await vi.waitFor(() => expect(titleOf()).toBe('Worker created: Fix retry logic'));
+    const card = cardOf(parent, toolItemId) as HTMLElement;
+    expect(card.textContent).toContain('Investigator · Light · sonnet');
+    expect(card.textContent).toContain('Find out why the retry test is flaky.');
+    expect(card.querySelector('[data-event-action]')?.textContent).toBe('Open worker');
+    // One row under the call's id, and the turn is still the live one.
+    expect(parent.querySelectorAll(`[data-event-card="${toolItemId}"]`)).toHaveLength(1);
+    expect(parent.textContent).not.toContain('emdash: spawn_worker');
+    expect(store.chatState.transcript.state.activeTurnSnapshot?.id).toBe('turn-live');
+    expect(store.chatState.transcript.state.activeTurnSnapshot?.outcome).toBeUndefined();
   });
 });

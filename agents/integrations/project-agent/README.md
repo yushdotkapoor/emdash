@@ -223,7 +223,7 @@ Paths under "Desktop" are relative to `apps/emdash-desktop/src/`.
 | `core/features/usage/contributions/settings-page.ts` | `import './slash-commands';`, which registers `/usage` |
 | `core/features/tasks/api/node/task-service.ts`, `node/operations/createTask.ts`, `api/node/utils/utils.ts` | optional task `type`; the archive and delete interceptor |
 | `core/primitives/tasks/api/tasks.ts`, `core/primitives/task-state/browser/task-state.ts` | task types `project-agent` and `agent-worker` |
-| `core/features/tasks/` browser files (`types.ts`, `mementos.ts`, `delete-task-modal.tsx`, `task-titlebar.tsx`, `view/task-sidebar.tsx`) | the Team tab and the removal note |
+| `core/features/tasks/` browser files (`types.ts`, `mementos.ts`, `delete-task-modal.tsx`, `task-titlebar.tsx`, `view/task-sidebar.tsx`) | the Tasks tab (id `team`) and the removal note |
 | `core/features/workbench/browser/sidebar/` (`sidebar-store.ts`, `sidebar-virtual-list.tsx`, `task-item.tsx`), `window-scope.tsx` | nested worker rows |
 | `core/features/projects/browser/components/` (`active-project.tsx`, `task-list.tsx`, `settings-panel.tsx`) | the create button and the project settings section |
 | `core/features/settings/browser/pages/general-settings-page.tsx` | mounts the feature's on/off switch (`ProjectAgentsSettingsRow`) |
@@ -237,7 +237,7 @@ above call: `api/browser/chat-item-mappers.ts` (the `chatItemMappers` and `chatE
 registries), `browser/acp/chat-item-mapping.ts` (maps history pages and the live active turn,
 splits a tool group around a call that became a card, and maps again when a mapper's data
 changes) and `browser/acp/chat-event-action.ts`. The Project Agent slice registers its mapper,
-its button handler and `/team` and `/plan` from `contributions/browser.ts`; the mapper lives in
+its button handler and `/tasks` from `contributions/browser.ts`; the mapper lives in
 `features/project-agent/browser/chat/` and reads the team through
 `api/browser/team-directory.ts`.
 
@@ -272,6 +272,19 @@ call gets those from a record, with no change to upstream files:
 
 The id is text the calling CLI wrote. It labels a record and decides nothing: who called comes
 from the registered conversation, and a record is read only from the chat's own team.
+
+The mapper knows a call is one of emdash's by its name. A provider reports an MCP call with
+server and tool apart, as the tool name `mcp__emdash__<tool>`, or as the title
+`emdash: <tool>`. The last is what claude-agent-acp really sends (an `unknown-tool-call`
+named `emdash: spawn_worker`, read from the running app on 2026-12-06); until the mapper
+accepted it, no call was ever drawn as a card. The name only chooses how a call is drawn. In a
+turn that is still running, a completed call is a plain card at once and becomes the full one,
+under the same id, when the team view with its record arrives.
+
+What the user reads says "tasks" and "workers", never "team" or "plan": the sidebar tab is
+"Tasks" (its id is still `team`), the plan is its "Tasks" section, and the one slash command
+is `/tasks`. The names in code, on the wire and in the agents' tools (`plan_set`,
+`plan_update`, `get_plan`) are unchanged.
 
 A call without such a record keeps a plain card: a transcript from before this, a provider
 that sends no id (only Claude was observed), a daemon without `toolUseId`, a record pruned

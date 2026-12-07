@@ -42,7 +42,7 @@ export function createProjectAgentChatItemMapper(
           id: item.id,
           tone: 'neutral',
           title: 'emdash',
-          subtitle: 'Loading the team…',
+          subtitle: 'Loading…',
         };
       }
       return null;

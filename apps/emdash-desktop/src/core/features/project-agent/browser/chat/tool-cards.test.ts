@@ -133,8 +133,8 @@ function card(item: TranscriptItem | null): ChatEventCard {
 }
 
 const OPEN_WORKER = [{ id: cardActionId.openWorker('w-fix'), label: 'Open worker' }];
-const OPEN_TEAM = [{ id: cardActionId.openTeam('agent-1'), label: 'Open team' }];
-const OPEN_PLAN = [{ id: cardActionId.openPlan('agent-1'), label: 'Open plan' }];
+const OPEN_TEAM = [{ id: cardActionId.openTeam('agent-1'), label: 'Open tasks' }];
+const OPEN_PLAN = [{ id: cardActionId.openPlan('agent-1'), label: 'Open tasks' }];
 
 describe('an emdash tool call with a record', () => {
   it('spawn_worker names the worker, its role, tier and model, and opens it', () => {
@@ -168,7 +168,7 @@ describe('an emdash tool call with a record', () => {
   it('spawn_worker names the plan item the worker was created for', () => {
     const map = setup([record({ planItemId: 'b' })]);
     expect(card(map(call('spawn_worker'))).subtitle).toBe(
-      'Implementer · Standard · sonnet · Plan item: Write the fix'
+      'Implementer · Standard · sonnet · Task: Write the fix'
     );
     // An item that is gone from the plan is not named.
     const gone = setup([record({ planItemId: 'zz' })]);
@@ -232,7 +232,7 @@ describe('an emdash tool call with a record', () => {
       id: 'tool-1',
       tone: 'info',
       icon: 'plan',
-      title: 'Plan updated: Write the fix',
+      title: 'Task updated: Write the fix',
       subtitle: 'Set to In review · Now 1 of 2 done',
       actions: OPEN_PLAN,
     });
@@ -243,7 +243,7 @@ describe('an emdash tool call with a record', () => {
       record({ tool: 'plan_update', workerId: null, planItemId: 'zz', label: 'An older title' }),
     ]);
     expect(card(map(call('plan_update')))).toMatchObject({
-      title: 'Plan updated: An older title',
+      title: 'Task updated: An older title',
       subtitle: 'Now 1 of 2 done',
     });
   });
@@ -251,7 +251,7 @@ describe('an emdash tool call with a record', () => {
   it('plan_set says how many items the plan was given', () => {
     const map = setup([record({ tool: 'plan_set', workerId: null, label: null, itemCount: 3 })]);
     expect(card(map(call('plan_set')))).toMatchObject({
-      title: 'Plan updated',
+      title: 'Tasks updated',
       subtitle: '3 items · Now 1 of 2 done',
       actions: OPEN_PLAN,
     });

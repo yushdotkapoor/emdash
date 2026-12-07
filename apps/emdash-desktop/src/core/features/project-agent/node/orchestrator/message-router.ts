@@ -218,7 +218,7 @@ export function createMessageRouter(runtime: TeamRuntime, observer: SessionObser
     if (countSince(db, { projectAgentId: team.id }, now - 3_600_000) >= TEAM_LIMIT_PER_HOUR) {
       deps.service.addWarning(
         team.projectId,
-        `The team of ${team.name} used its budget of ${TEAM_LIMIT_PER_HOUR} messages per hour; further ones are refused until earlier ones age out.`
+        `${team.name} and its workers used their budget of ${TEAM_LIMIT_PER_HOUR} messages per hour; further ones are refused until earlier ones age out.`
       );
       return err(
         toolFailure(

@@ -13,6 +13,6 @@ export const projectAgentBrowserContributions = {
 // with the browser contributions manifest, before any chat tab renders.
 registerChatBanner(workerChatBanner);
 
-// The event cards of team chats and the `/team` and `/plan` commands, for the same reason.
+// The event cards of team chats and the `/tasks` command, for the same reason.
 registerProjectAgentChat();
 registerProjectAgentSlashCommands();
