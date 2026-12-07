@@ -83,7 +83,13 @@ export function countNoun(count: number, noun: string): string {
 }
 
 /** What goes with a Project Agent when it is archived or deleted (spec 5.13). */
-export function projectAgentRemovalNote(workers: readonly Pick<Worker, 'ownsTask'>[]): string {
-  const worktrees = workers.filter((worker) => worker.ownsTask).length;
+export function projectAgentRemovalNote(
+  workers: readonly Pick<Worker, 'ownsTask' | 'role'>[]
+): string {
+  // Only an implementer's task has a worktree of its own; other workers' tasks are attached
+  // to the project root or to an implementer's worktree.
+  const worktrees = workers.filter(
+    (worker) => worker.ownsTask && worker.role === 'implementer'
+  ).length;
   return `This also removes ${countNoun(workers.length, 'worker')} and ${countNoun(worktrees, 'worktree')}.`;
 }

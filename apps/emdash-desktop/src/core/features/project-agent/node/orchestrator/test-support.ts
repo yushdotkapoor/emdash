@@ -359,7 +359,10 @@ export function createFakeChannel() {
   const wire = createTestWire(agentChannelContract, {
     describe: async () => {
       if (!fake.supported) throw new WireError('UNKNOWN_PROCEDURE', 'agentChannel.describe');
-      return { version: 1 as const, toolsets: ['manager' as const, 'worker' as const] };
+      return {
+        version: 1 as const,
+        toolsets: ['manager' as const, 'worker' as const],
+      };
     },
     registerSession: async ({ conversationId, toolset, displayName }) => {
       const known = fake.registered.get(conversationId);
@@ -411,6 +414,8 @@ export type FakeTask = {
   projectId: string;
   type: OrchestratorTaskType;
   params: CreateTaskParams;
+  /** The workspace the task is attached to: the project's root, or a worktree. */
+  workspaceId: string;
   provisioned: boolean;
   archived: boolean;
 };
@@ -456,6 +461,8 @@ export function createFakeHost(
   let clock = 1_000_000;
   const tasks = new Map<string, FakeTask>();
   const conversations = new Map<string, FakeConversation>();
+  /** The worktree workspaces created for tasks. A project's root workspace is not listed. */
+  const worktrees = new Set<string>();
   const projects = new Map<string, ProjectInfo>([
     [TEST_PROJECT.id, { ...TEST_PROJECT, ...options.project }],
   ]);
@@ -474,6 +481,8 @@ export function createFakeHost(
     deleteLeftovers: new Map<string, string>(),
     deleteThrows: new Map<string, string>(),
     deleted: [] as string[],
+    /** The worktree workspaces a task delete removed from the host, in order. */
+    removedWorktrees: [] as string[],
     archivedTasks: [] as string[],
   };
   const hostClient = (): HostClient => ({
@@ -485,11 +494,33 @@ export function createFakeHost(
     tasks: {
       async create(params, type) {
         if (state.failTaskCreate !== null) return err({ message: state.failTaskCreate });
+        // As `prepareCreateTask`: a task attaches to a registered workspace of its project,
+        // or gets a new worktree, which needs a branch.
+        const { git, workspace } = params.workspaceConfig;
+        let workspaceId: string;
+        if (workspace.kind === 'repository-instance') {
+          const root = projects.get(params.projectId)?.repositoryWorkspaceId;
+          if (workspace.workspaceId !== root && !worktrees.has(workspace.workspaceId)) {
+            return err({
+              message: 'The selected workspace is no longer registered.',
+            });
+          }
+          workspaceId = workspace.workspaceId;
+        } else {
+          if (git.kind === 'none') {
+            return err({
+              message: 'A Git branch is required when creating a worktree.',
+            });
+          }
+          workspaceId = `ws-${params.id}`;
+          worktrees.add(workspaceId);
+        }
         tasks.set(params.id, {
           id: params.id,
           projectId: params.projectId,
           type,
           params,
+          workspaceId,
           provisioned: false,
           archived: false,
         });
@@ -515,6 +546,7 @@ export function createFakeHost(
         return ok<void>(undefined);
       },
       exists: async (taskId) => tasks.has(taskId),
+      workspaceOf: async (taskId) => tasks.get(taskId)?.workspaceId ?? null,
       async baseRefOf(taskId) {
         const git = tasks.get(taskId)?.params.workspaceConfig.git;
         if (git?.kind !== 'create-branch') return null;
@@ -527,12 +559,25 @@ export function createFakeHost(
         const task = tasks.get(taskId);
         if (task) task.archived = true;
       },
-      async delete(_projectId, taskId) {
+      async delete(_projectId, taskId, deleteOptions) {
         acp.log.push(`deleteTask:${taskId}`);
         const failure = state.deleteThrows.get(taskId);
         if (failure !== undefined) throw new Error(failure);
         state.deleted.push(taskId);
+        const workspaceId = tasks.get(taskId)?.workspaceId;
         tasks.delete(taskId);
+        // As `deleteTask`: only a worktree made for a task is removed from the host, and only
+        // with the last task on it. A project's root workspace is never removed.
+        const shared = [...tasks.values()].some((task) => task.workspaceId === workspaceId);
+        if (
+          workspaceId !== undefined &&
+          worktrees.has(workspaceId) &&
+          !shared &&
+          deleteOptions?.deleteWorktree !== false
+        ) {
+          worktrees.delete(workspaceId);
+          state.removedWorktrees.push(workspaceId);
+        }
         for (const conversation of [...conversations.values()]) {
           if (conversation.taskId === taskId) conversations.delete(conversation.id);
         }
@@ -540,11 +585,6 @@ export function createFakeHost(
       },
     },
     conversations: {
-      async create(params) {
-        if (!tasks.has(params.taskId)) return err({ message: 'Task not found' });
-        conversations.set(params.id, { ...params });
-        return ok<void>(undefined);
-      },
       async resolveStart(conversationId) {
         const conversation = conversations.get(conversationId);
         if (!conversation) return err({ message: `Conversation '${conversationId}' not found` });
@@ -559,7 +599,7 @@ export function createFakeHost(
         return ok({
           conversationId,
           providerId: conversation.provider,
-          cwd: `/work/${conversation.taskId}`,
+          cwd: `/work/${tasks.get(conversation.taskId)?.workspaceId ?? conversation.taskId}`,
           sessionId: null,
           options: conversation.options,
           ...(conversation.initialQueue.length > 0

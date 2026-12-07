@@ -1,8 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { SerializedHostRef } from '@emdash/core/primitives/host/api';
 import type { RuntimeBroker } from '@emdash/core/services/runtime-broker/api';
 import type { Logger } from '@emdash/shared/logger';
-import { createConversation } from '@core/features/conversations/node/createConversation';
 import { resolveHeadlessAcpStartInput } from '@core/features/conversations/node/wire-controller';
 import type { ProjectAgentService } from '@core/features/project-agent/api/node/project-agent-service';
 import { connectProjectAgentTaskLifecycle } from '@core/features/project-agent/api/node/project-agent-task-handler';
@@ -13,27 +11,23 @@ import { projectEvents } from '@core/features/projects/api/node/project-events';
 import { getProjectById, getProjects } from '@core/features/projects/node/operations/getProjects';
 import type { TaskService } from '@core/features/tasks/api/node/task-service';
 import type { TaskSessionLaunchContextResolver } from '@core/features/tasks/api/node/task-session-launch-context';
-import type { TaskSessionManager } from '@core/features/tasks/api/node/task-session-manager';
 import type { WorkspaceIdentityService } from '@core/features/workspaces/api/node/workspace-identity-service';
 import type { TelemetryService } from '@core/primitives/telemetry/api/telemetry';
 import type { AppDb } from '@core/services/app-db/node/db';
 import type { AppSettingsService } from '@core/services/settings/node';
 import type { ProviderOverrideSettings } from '@core/services/settings/node/provider-settings-service';
-import { withCompensation } from '@main/core/utils/compensation';
 
 export type BootProjectAgentOrchestratorOptions = {
   service: ProjectAgentService;
   appDb: AppDb;
   appSettings: Pick<AppSettingsService, 'get'>;
   taskService: TaskService;
-  taskSessions: TaskSessionManager;
   projects: ProjectAttachmentManager;
   runtimes: RuntimeBroker;
   workspaceIdentity: WorkspaceIdentityService;
   sessionLaunchContexts: TaskSessionLaunchContextResolver;
   providerSettings: ProviderOverrideSettings;
   telemetry: TelemetryService;
-  hostIsReachable: (host: SerializedHostRef) => boolean;
   logger: Logger;
 };
 
@@ -54,16 +48,6 @@ export function bootProjectAgentOrchestrator(
     telemetry: options.telemetry,
     getProjectById: (projectId) => getProjectById(appDb, projectId),
     listProjects: () => getProjects(appDb),
-    createConversation: (params) =>
-      createConversation(params, {
-        db: appDb,
-        telemetry: options.telemetry,
-        taskSessions: options.taskSessions,
-        withCompensation,
-        runtimes: options.runtimes,
-        hostIsReachable: options.hostIsReachable,
-        workspaceIdentity: options.workspaceIdentity,
-      }),
     resolveAcpStartInput: (conversationId) =>
       resolveHeadlessAcpStartInput(conversationId, {
         db: appDb,

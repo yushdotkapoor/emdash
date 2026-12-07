@@ -35,7 +35,10 @@ export function createCascade(
   /** Project Agents whose own cascade is running: their workers' tasks go without a notice. */
   const cascading = new Set<string>();
 
-  /** The tasks created for workers of the agent, in creation order, each once. */
+  /**
+   * The tasks created for workers of the agent, in creation order, each once. A worker of an
+   * earlier build that shared the agent's task owns none, so nothing is listed for it.
+   */
   function workerTasks(
     agent: ProjectAgent,
     workers: Worker[]

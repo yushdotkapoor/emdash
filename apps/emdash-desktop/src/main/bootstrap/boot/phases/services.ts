@@ -468,14 +468,12 @@ export async function bootServices(
     appDb: db,
     appSettings: appSettingsService,
     taskService,
-    taskSessions: taskSessionManager,
     projects: projectManager,
     runtimes,
     workspaceIdentity,
     sessionLaunchContexts,
     providerSettings: providerOverrideSettings,
     telemetry: telemetryService,
-    hostIsReachable,
     logger: log,
   });
   appScope.add(() => projectAgentOrchestrator.dispose());

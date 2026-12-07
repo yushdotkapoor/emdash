@@ -61,7 +61,15 @@ describe('orchestration end to end, on the real agent channel', () => {
       brief: 'Review the retry fix.',
       targetWorkerId: implementer.id,
     });
-    expect(reviewer.taskId).toBe(implementer.taskId);
+    // Every worker is its own task; the reviewer's is attached to the implementer's worktree.
+    expect(reviewer.ownsTask).toBe(true);
+    expect(investigator.ownsTask).toBe(true);
+    expect(
+      new Set([manager.taskId, investigator.taskId, implementer.taskId, reviewer.taskId]).size
+    ).toBe(4);
+    expect(host.tasks.get(reviewer.taskId)?.workspaceId).toBe(
+      host.tasks.get(implementer.taskId)?.workspaceId
+    );
     await e2e.call(reviewer, 'report_findings', report('The change is correct.'));
     await e2e.waitFor(() => e2e?.promptsTo(manager.conversationId).length === 4);
     await e2e.orchestrator.settled();

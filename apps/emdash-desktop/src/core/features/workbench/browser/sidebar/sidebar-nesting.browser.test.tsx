@@ -132,12 +132,16 @@ function task(id: string, name: string, type = 'task'): FakeTask {
 }
 
 const AGENT_TASK = 'task-agent-1';
+// Every worker is a task of its own; only the implementer's has a worktree.
 const workers = [
   makeWorker({
     id: 'w-investigate',
     title: 'Investigate flaky test',
     createdAt: 1,
     status: 'reported',
+    ownsTask: true,
+    taskId: 'task-worker-investigate',
+    conversationId: 'conversation-investigate',
   }),
   makeWorker({
     id: 'w-fix',
@@ -155,7 +159,8 @@ const workers = [
     createdAt: 3,
     role: 'reviewer',
     tier: 'standard',
-    taskId: 'task-worker-fix',
+    ownsTask: true,
+    taskId: 'task-worker-review',
     conversationId: 'conversation-review',
     targetWorkerId: 'w-fix',
     status: 'spawning',
@@ -198,6 +203,7 @@ beforeEach(() => {
   ]);
   h.conversations = new Map([
     ['task-worker-fix', { conversations: new Map([['conversation-fix', {}]]) }],
+    ['task-worker-investigate', { conversations: new Map([['conversation-investigate', {}]]) }],
   ]);
   store = new FakeSidebarStore([
     { kind: 'project', projectId: PROJECT_ID },
@@ -359,6 +365,76 @@ it('opens the worker task and its chat tab on click', async () => {
     expect(h.paneOpen).toHaveBeenCalledWith(
       'acp-chat',
       { conversationId: 'conversation-fix' },
+      { preview: false }
+    )
+  );
+});
+
+it('opens a read-only worker in its own task, not in the Project Agent task', async () => {
+  mount();
+  await workerRow('Investigate flaky test').click();
+
+  const ref = h.navigate.mock.calls[0]?.[0] as { viewId: string; params: unknown };
+  expect(ref.viewId).toBe('task');
+  expect(ref.params).toEqual({ projectId: PROJECT_ID, taskId: 'task-worker-investigate' });
+  await vi.waitFor(() =>
+    expect(h.paneOpen).toHaveBeenCalledWith(
+      'acp-chat',
+      { conversationId: 'conversation-investigate' },
+      { preview: false }
+    )
+  );
+});
+
+it('marks the row of the worker whose task is open, whatever its role', async () => {
+  h.nav = {
+    view: 'task',
+    params: { projectId: PROJECT_ID, taskId: 'task-worker-investigate' },
+  };
+  mount();
+  await expect.element(workerRow('Investigate flaky test')).toBeVisible();
+
+  const rowOf = (title: string) =>
+    workerRow(title).element().closest<HTMLElement>('[data-sidebar-row="worker"]')!;
+  expect(rowOf('Investigate flaky test').getAttribute('data-active')).toBe('true');
+  expect(rowOf('Fix retry logic').hasAttribute('data-active')).toBe(false);
+});
+
+it('still lists and opens a worker of an earlier build that shares its agent task', async () => {
+  h.conversations.set(AGENT_TASK, {
+    conversations: new Map([
+      ['conversation-agent-1', {}],
+      ['conversation-earlier', {}],
+    ]),
+  });
+  wire.team.set(
+    makeTeam({
+      agents: [
+        makeAgent({
+          taskId: AGENT_TASK,
+          workers: [
+            makeWorker({
+              id: 'w-earlier',
+              title: 'Earlier investigation',
+              ownsTask: false,
+              taskId: AGENT_TASK,
+              conversationId: 'conversation-earlier',
+              status: 'stopped',
+            }),
+          ],
+        }),
+      ],
+    })
+  );
+  mount();
+  await workerRow('Earlier investigation').click();
+
+  const ref = h.navigate.mock.calls[0]?.[0] as { viewId: string; params: unknown };
+  expect(ref.params).toEqual({ projectId: PROJECT_ID, taskId: AGENT_TASK });
+  await vi.waitFor(() =>
+    expect(h.paneOpen).toHaveBeenCalledWith(
+      'acp-chat',
+      { conversationId: 'conversation-earlier' },
       { preview: false }
     )
   );
