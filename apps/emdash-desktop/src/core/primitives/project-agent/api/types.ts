@@ -193,7 +193,11 @@ export const workerSchema = z.object({
   projectId: z.string(),
   taskId: z.string(),
   conversationId: z.string(),
-  /** True when the worker's task was created for it (implementers) and goes with it. */
+  /**
+   * True when the worker's task was created for it and goes with it. Every worker spawned now
+   * owns its task; false marks a worker of an earlier build, whose chat is a second
+   * conversation in its Project Agent's task (or, for a reviewer, in its implementer's).
+   */
   ownsTask: z.boolean(),
   role: workerRoleSchema,
   title: z.string(),

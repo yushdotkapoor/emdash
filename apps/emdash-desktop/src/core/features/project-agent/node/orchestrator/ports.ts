@@ -75,6 +75,8 @@ export type OrchestratorDeps = {
     provision(taskId: string): Promise<Result<void, Failure>>;
     /** True while the task exists and is not deleted. An archived task exists. */
     exists(taskId: string): Promise<boolean>;
+    /** The workspace the task is attached to; null when the task is gone or has none. */
+    workspaceOf(taskId: string): Promise<string | null>;
     /** The ref the task's branch was created from, as a reviewer should diff against. */
     baseRefOf(taskId: string): Promise<string | null>;
     /** The normal archive operation of one task. Throws on failure. */
@@ -86,16 +88,6 @@ export type OrchestratorDeps = {
     delete(projectId: string, taskId: string, options?: DeleteTaskOptions): Promise<string | null>;
   };
   conversations: {
-    /** Creates an ACP conversation on an existing task. */
-    create(params: {
-      id: string;
-      projectId: string;
-      taskId: string;
-      provider: string;
-      title: string;
-      options: Record<string, string | boolean>;
-      initialQueue: { text: string; hiddenContext?: string }[];
-    }): Promise<Result<void, Failure>>;
     /**
      * The ACP start input of a conversation, built the one way the conversations slice
      * builds it for `acp.attach` and `acp.startSession`: provider env, task env and the

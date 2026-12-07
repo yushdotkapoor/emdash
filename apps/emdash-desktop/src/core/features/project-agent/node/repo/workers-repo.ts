@@ -95,7 +95,10 @@ export function listNonTerminal(db: ProjectAgentDb): Worker[] {
     .map(toWorker);
 }
 
-/** The workers whose session lives on a task: its implementer and any reviewers on it. */
+/**
+ * The workers whose session lives on a task: the one worker the task was created for, or, for
+ * a task of an earlier build, every worker that shared it.
+ */
 export function listByTask(db: ProjectAgentDb, taskId: string): Worker[] {
   return db
     .select()

@@ -1,13 +1,11 @@
 import { hostRefEquals } from '@emdash/core/primitives/host/api';
 import type { RuntimeBroker } from '@emdash/core/services/runtime-broker/api';
-import type { AgentProviderId } from '@emdash/plugins/agents/types';
 import { err, ok } from '@emdash/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { ProjectAttachmentManager } from '@core/features/projects/api/node/project-attachment-manager';
 import { resolveProjectEffectiveSettings } from '@core/features/projects/api/node/settings/effective-settings';
 import type { TaskService } from '@core/features/tasks/api/node/task-service';
 import { createWorkspaceRegistry } from '@core/features/workspaces/api/node/registry';
-import type { CreateConversationParams } from '@core/primitives/conversations/api';
 import type { GitBranchRef } from '@core/primitives/git/api';
 import { resolveBranchPrefix } from '@core/primitives/project-settings/api';
 import { projectHostRef, type Project } from '@core/primitives/projects/api';
@@ -27,8 +25,6 @@ export type DesktopOrchestratorPortsOptions = {
   telemetry: Pick<TelemetryService, 'capture'>;
   getProjectById(projectId: string): Promise<Project | undefined>;
   listProjects(): Promise<Project[]>;
-  /** The conversations slice's create operation. */
-  createConversation(params: CreateConversationParams): Promise<unknown>;
   /** The conversations slice's ACP start input, built as its wire controller builds it. */
   resolveAcpStartInput(conversationId: string): Promise<AcpStartInput>;
   /** The app-wide branch prefix setting. */
@@ -123,6 +119,14 @@ export function createDesktopOrchestratorPorts(
           .limit(1);
         return row !== undefined;
       },
+      async workspaceOf(taskId) {
+        const [row] = await appDb
+          .select({ workspaceId: tasks.workspaceId })
+          .from(tasks)
+          .where(and(eq(tasks.id, taskId), isNull(tasks.deletedAt)))
+          .limit(1);
+        return row?.workspaceId ?? null;
+      },
       async baseRefOf(taskId) {
         const [row] = await appDb
           .select({ workspaceId: tasks.workspaceId })
@@ -144,23 +148,6 @@ export function createDesktopOrchestratorPorts(
       },
     },
     conversations: {
-      async create(params) {
-        try {
-          await options.createConversation({
-            id: params.id,
-            projectId: params.projectId,
-            taskId: params.taskId,
-            provider: params.provider as AgentProviderId,
-            title: params.title,
-            options: params.options,
-            initialQueue: params.initialQueue,
-            type: 'acp',
-          });
-          return ok<void>(undefined);
-        } catch (error) {
-          return err({ message: errorMessage(error) });
-        }
-      },
       async resolveStart(conversationId) {
         try {
           return ok(await options.resolveAcpStartInput(conversationId));

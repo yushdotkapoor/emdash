@@ -47,7 +47,10 @@ describe('spawn_worker', () => {
   });
 
   const spawn = (input: Record<string, unknown>) =>
-    callToolOk<SpawnResult>(host, agent.conversationId, 'spawn_worker', { ...BASE, ...input });
+    callToolOk<SpawnResult>(host, agent.conversationId, 'spawn_worker', {
+      ...BASE,
+      ...input,
+    });
   const startedFor = (conversationId: string) =>
     host.acp.started.find((entry) => entry.conversationId === conversationId);
 
@@ -70,7 +73,10 @@ describe('spawn_worker', () => {
     });
     if (!always.success || !chosen.success) throw new Error('rule setup failed');
 
-    const result = await spawn({ role: 'implementer', ruleIds: [chosen.data.id] });
+    const result = await spawn({
+      role: 'implementer',
+      ruleIds: [chosen.data.id],
+    });
     const worker = getWorker(host.store.db, result.workerId);
     expect(worker).toMatchObject({
       role: 'implementer',
@@ -93,7 +99,11 @@ describe('spawn_worker', () => {
       git: {
         kind: 'create-branch',
         branchName: result.branch,
-        fromBranch: { type: 'remote', branch: 'main', remote: { name: 'origin', url: '' } },
+        fromBranch: {
+          type: 'remote',
+          branch: 'main',
+          remote: { name: 'origin', url: '' },
+        },
         pushBranch: false,
       },
       workspace: { kind: 'new-worktree' },
@@ -119,7 +129,12 @@ describe('spawn_worker', () => {
       {
         name: 'emdash',
         url: 'http://127.0.0.1:1/mcp',
-        headers: [{ name: 'Authorization', value: `Bearer token-${worker?.conversationId}` }],
+        headers: [
+          {
+            name: 'Authorization',
+            value: `Bearer token-${worker?.conversationId}`,
+          },
+        ],
         trusted: true,
       },
     ]);
@@ -135,16 +150,60 @@ describe('spawn_worker', () => {
     ]);
   });
 
-  it('runs an investigator on the Project Agent task and a reviewer on its target task', async () => {
-    const implementer = await spawn({ role: 'implementer' });
-    const tasksBefore = host.tasks.size;
+  const conversationsOf = (taskId: string) =>
+    [...host.conversations.values()].filter((conversation) => conversation.taskId === taskId);
 
-    const investigator = await spawn({ role: 'investigator', title: 'Find the cause' });
-    expect(investigator.taskId).toBe(agent.taskId);
-    expect(getWorker(host.store.db, investigator.workerId)).toMatchObject({
-      ownsTask: false,
-      taskId: agent.taskId,
+  it('gives an investigator its own task in the project root, without a worktree or a branch', async () => {
+    const result = await spawn({
+      role: 'investigator',
+      title: 'Find the cause',
     });
+
+    expect(result.taskId).not.toBe(agent.taskId);
+    expect(result.branch).toBeNull();
+    const worker = getWorker(host.store.db, result.workerId);
+    expect(worker).toMatchObject({
+      ownsTask: true,
+      taskId: result.taskId,
+      status: 'running',
+    });
+
+    const task = host.tasks.get(result.taskId);
+    expect(task?.type).toBe('agent-worker');
+    expect(task?.provisioned).toBe(true);
+    expect(task?.params.taskConfig.name).toBe('Find the cause');
+    // The same workspace config as the Project Agent's own task: the project's root checkout.
+    expect(task?.params.workspaceConfig).toEqual({
+      version: '2',
+      git: { kind: 'none' },
+      workspace: { kind: 'repository-instance', workspaceId: 'ws-root' },
+    });
+    expect(task?.params.workspaceConfig).toEqual(
+      host.tasks.get(agent.taskId)?.params.workspaceConfig
+    );
+    expect(startedFor(worker?.conversationId ?? '')?.cwd).toBe('/work/ws-root');
+
+    // The worker's chat is the one conversation of its own task; the agent's task keeps one.
+    expect(conversationsOf(result.taskId).map((conversation) => conversation.id)).toEqual([
+      worker?.conversationId,
+    ]);
+    expect(conversationsOf(agent.taskId).map((conversation) => conversation.id)).toEqual([
+      agent.conversationId,
+    ]);
+  });
+
+  it('gives a custom worker its own task in the project root too', async () => {
+    const result = await spawn({ role: 'custom', title: 'Write the notes' });
+    expect(getWorker(host.store.db, result.workerId)).toMatchObject({
+      ownsTask: true,
+    });
+    expect(host.tasks.get(result.taskId)?.workspaceId).toBe('ws-root');
+    expect(conversationsOf(agent.taskId)).toHaveLength(1);
+  });
+
+  it('gives a reviewer its own task on the worktree of the implementer it reviews', async () => {
+    const implementer = await spawn({ role: 'implementer' });
+    const worktree = host.tasks.get(implementer.taskId)?.workspaceId;
 
     const reviewer = await spawn({
       role: 'reviewer',
@@ -154,19 +213,41 @@ describe('spawn_worker', () => {
     });
     const reviewWorker = getWorker(host.store.db, reviewer.workerId);
     expect(reviewWorker).toMatchObject({
-      ownsTask: false,
-      taskId: implementer.taskId,
+      ownsTask: true,
+      taskId: reviewer.taskId,
       targetWorkerId: implementer.workerId,
     });
-    expect(host.tasks.size).toBe(tasksBefore);
+    expect(reviewer.taskId).not.toBe(implementer.taskId);
+    expect(reviewer.taskId).not.toBe(agent.taskId);
+    expect(reviewer.branch).toBeNull();
+
+    const task = host.tasks.get(reviewer.taskId);
+    expect(task?.type).toBe('agent-worker');
+    // Attached to the existing worktree: no second worktree, no new branch.
+    expect(task?.params.workspaceConfig).toEqual({
+      version: '2',
+      git: { kind: 'none' },
+      workspace: { kind: 'repository-instance', workspaceId: worktree },
+    });
+    expect(startedFor(reviewWorker?.conversationId ?? '')?.cwd).toBe(`/work/${worktree}`);
+    expect(conversationsOf(implementer.taskId)).toHaveLength(1);
 
     const prompt = startedFor(reviewWorker?.conversationId ?? '')?.initialQueue?.[0]?.text ?? '';
     expect(prompt).toContain('against the base ref: origin/main');
     // The goal the reviewer judges against is the implementer's brief.
     expect(prompt).toContain(BASE.brief);
-    expect(host.conversations.get(reviewWorker?.conversationId ?? '')?.taskId).toBe(
-      implementer.taskId
-    );
+  });
+
+  it('refuses a read-only worker while the project has no root workspace', async () => {
+    const project = host.projects.get('p1');
+    if (!project) throw new Error('project setup failed');
+    host.projects.set('p1', { ...project, repositoryWorkspaceId: null });
+    const outcome = await callTool(host, agent.conversationId, 'spawn_worker', {
+      ...BASE,
+      role: 'investigator',
+    });
+    expect(outcome).toMatchObject({ ok: false, code: 'project-not-ready' });
+    expect(listWorkers(host.store.db, agent.id)).toEqual([]);
   });
 
   it('rejects a reviewer without a usable target', async () => {
@@ -179,7 +260,10 @@ describe('spawn_worker', () => {
     ];
     for (const input of cases) {
       expect(
-        await callTool(host, agent.conversationId, 'spawn_worker', { ...BASE, ...input })
+        await callTool(host, agent.conversationId, 'spawn_worker', {
+          ...BASE,
+          ...input,
+        })
       ).toMatchObject({ ok: false, code: 'invalid-target' });
     }
     host.tasks.delete(implementer.taskId);
@@ -303,5 +387,68 @@ describe('spawn_worker', () => {
       role: 'investigator',
     });
     expect(outcome).toMatchObject({ ok: false, code: 'not-allowed' });
+  });
+});
+
+describe('spawn_worker in a directory project that is not a git repository', () => {
+  let host: FakeHost;
+  let orchestrator: ProjectAgentOrchestrator;
+  let agent: ProjectAgent;
+
+  beforeEach(async () => {
+    // No repository: there is no default branch to start a worktree from.
+    host = createFakeHost({ project: { baseRef: null } });
+    orchestrator = new ProjectAgentOrchestrator(host.deps);
+    orchestrator.start();
+    await orchestrator.attachHost(LOCAL_HOST_REF);
+    const created = await orchestrator.createProjectAgent({
+      projectId: 'p1',
+      name: 'Notes keeper',
+      provider: 'claude',
+      mode: 'auto',
+    });
+    if (!created.success) throw new Error(created.error.message);
+    agent = created.data;
+  });
+
+  afterEach(async () => {
+    await orchestrator.dispose();
+    await host.dispose();
+  });
+
+  it('gives an investigator its own task in the project directory', async () => {
+    const result = await callToolOk<SpawnResult>(host, agent.conversationId, 'spawn_worker', {
+      ...BASE,
+      role: 'investigator',
+    });
+
+    expect(result.taskId).not.toBe(agent.taskId);
+    expect(getWorker(host.store.db, result.workerId)).toMatchObject({
+      ownsTask: true,
+      taskId: result.taskId,
+      status: 'running',
+    });
+    expect(host.tasks.get(result.taskId)).toMatchObject({
+      type: 'agent-worker',
+      workspaceId: 'ws-root',
+      provisioned: true,
+    });
+    expect(host.tasks.get(result.taskId)?.params.workspaceConfig).toEqual({
+      version: '2',
+      git: { kind: 'none' },
+      workspace: { kind: 'repository-instance', workspaceId: 'ws-root' },
+    });
+    const onAgentTask = [...host.conversations.values()].filter(
+      (conversation) => conversation.taskId === agent.taskId
+    );
+    expect(onAgentTask.map((conversation) => conversation.id)).toEqual([agent.conversationId]);
+  });
+
+  it('still refuses an implementer, which needs a branch to start from', async () => {
+    const outcome = await callTool(host, agent.conversationId, 'spawn_worker', {
+      ...BASE,
+      role: 'implementer',
+    });
+    expect(outcome).toMatchObject({ ok: false, code: 'no-base-branch' });
   });
 });

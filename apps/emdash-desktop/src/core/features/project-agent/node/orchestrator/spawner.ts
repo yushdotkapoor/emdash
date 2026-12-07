@@ -6,7 +6,10 @@ import { selectRules } from '@core/primitives/project-agent/api/rules';
 import { permissionModeFor, resolveModel } from '@core/primitives/project-agent/api/tiers';
 import type { ProjectAgent, Worker } from '@core/primitives/project-agent/api/types';
 import { resolveTaskBranchName } from '@core/primitives/tasks/api';
-import { buildWorkspaceConfigFromPreset } from '@core/primitives/workspaces/api';
+import {
+  buildWorkspaceConfigFromPreset,
+  type WorkspaceConfig,
+} from '@core/primitives/workspaces/api';
 import { getWorker, insertWorker, listWorkers } from '../repo/workers-repo';
 import { withEventLabel } from './event-labels';
 import {
@@ -14,6 +17,7 @@ import {
   toolFailure,
   type HostClient,
   type TeamRuntime,
+  type ToolFailure,
   type ToolResult,
 } from './ports';
 import { applyWorkerEvent, isWorkingStatus } from './worker-updates';
@@ -25,7 +29,7 @@ export type SpawnResult = {
   /** The model the session reports it runs on; null when it did not say in time. */
   effectiveModel: string | null;
   taskId: string;
-  /** The branch an implementer works on; null for a worker without its own worktree. */
+  /** The branch an implementer works on; null for a worker that got no worktree of its own. */
   branch: string | null;
 };
 
@@ -55,11 +59,25 @@ export function branchSlug(title: string): string {
   return slug || 'worker';
 }
 
+function invalidReviewTarget(): ToolFailure {
+  return toolFailure(
+    'invalid-target',
+    'A reviewer needs targetWorkerId: the id of one of your implementers whose task still exists. Call list_workers for the ids.'
+  );
+}
+
 function formatBranchRef(ref: GitBranchRef): string {
   return ref.type === 'remote' ? `${ref.remote.name}/${ref.branch}` : ref.branch;
 }
 
-/** Starts workers for a Project Agent (spec 5.5). */
+/**
+ * Starts workers for a Project Agent (spec 5.5). Every worker gets a task of its own, shown
+ * under its Project Agent, so the agent's task holds only the agent's chat. Where the task
+ * works depends on the role: an implementer gets a new worktree on a new branch; a reviewer is
+ * attached to the worktree of the implementer it reviews; every other role is attached to the
+ * project's root workspace, as the Project Agent's own task is, with no worktree and no branch
+ * (which is also all a directory project that is no repository can offer).
+ */
 export function createSpawner(runtime: TeamRuntime, hooks: SpawnHooks) {
   const { deps } = runtime;
   /** Workers whose spawn is running in this process right now. */
@@ -91,14 +109,7 @@ export function createSpawner(runtime: TeamRuntime, hooks: SpawnHooks) {
         target.role === 'implementer' &&
         target.ownsTask &&
         (await deps.tasks.exists(target.taskId));
-      if (!target || !usable) {
-        return err(
-          toolFailure(
-            'invalid-target',
-            'A reviewer needs targetWorkerId: the id of one of your implementers whose task still exists. Call list_workers for the ids.'
-          )
-        );
-      }
+      if (!target || !usable) return err(invalidReviewTarget());
     }
 
     const rules = selectRules(deps.service.listRules(agent.projectId), input.role, input.ruleIds);
@@ -111,8 +122,8 @@ export function createSpawner(runtime: TeamRuntime, hooks: SpawnHooks) {
         toolFailure('unsupported-provider', `Workers run on claude or codex, not on ${provider}.`)
       );
     }
-    const ownsTask = input.role === 'implementer';
-    if (ownsTask && input.baseRef !== undefined && !isSafeRefName(input.baseRef)) {
+    const ownsWorktree = input.role === 'implementer';
+    if (ownsWorktree && input.baseRef !== undefined && !isSafeRefName(input.baseRef)) {
       return err(
         toolFailure('invalid-base-ref', 'baseRef must be a plain branch name, such as release/2.0.')
       );
@@ -125,7 +136,7 @@ export function createSpawner(runtime: TeamRuntime, hooks: SpawnHooks) {
     const fromBranch: GitBranchRef | null = input.baseRef
       ? { type: 'local', branch: input.baseRef }
       : project.baseRef;
-    if (ownsTask && !fromBranch) {
+    if (ownsWorktree && !fromBranch) {
       return err(
         toolFailure(
           'no-base-branch',
@@ -133,15 +144,31 @@ export function createSpawner(runtime: TeamRuntime, hooks: SpawnHooks) {
         )
       );
     }
+    // The existing workspace the task of a worker without its own worktree is attached to.
+    let sharedWorkspaceId: string | null = null;
+    if (target) {
+      sharedWorkspaceId = await deps.tasks.workspaceOf(target.taskId);
+      if (sharedWorkspaceId === null) return err(invalidReviewTarget());
+    } else if (!ownsWorktree) {
+      sharedWorkspaceId = project.repositoryWorkspaceId;
+      if (sharedWorkspaceId === null) {
+        return err(
+          toolFailure(
+            'project-not-ready',
+            'The project is not ready yet. Ask the user to open it, then try again.'
+          )
+        );
+      }
+    }
 
     const requestedModel = resolveModel(settings, provider, input.tier);
     const worker: Worker = {
       id: deps.newId(),
       projectAgentId: agent.id,
       projectId: agent.projectId,
-      taskId: ownsTask ? deps.newId() : (target?.taskId ?? agent.taskId),
+      taskId: deps.newId(),
       conversationId: deps.newId(),
-      ownsTask,
+      ownsTask: true,
       role: input.role,
       title: input.title,
       brief: input.brief,
@@ -198,7 +225,18 @@ export function createSpawner(runtime: TeamRuntime, hooks: SpawnHooks) {
         },
       ];
 
-      if (ownsTask && fromBranch) {
+      let workspaceConfig: WorkspaceConfig;
+      if (sharedWorkspaceId !== null) {
+        // No worktree and no branch are created; deleting the task leaves the workspace.
+        workspaceConfig = target
+          ? buildWorkspaceConfigFromPreset('use-existing', {
+              existingWorkspaceId: sharedWorkspaceId,
+            })
+          : buildWorkspaceConfigFromPreset('repo-root', {
+              repositoryWorkspaceId: sharedWorkspaceId,
+            });
+      } else {
+        if (!fromBranch) throw new Error('The project has no default branch to start from.');
         branch = resolveTaskBranchName({
           rawBranch: branchSlug(input.title),
           branchPrefix: project.branchPrefix,
@@ -210,43 +248,33 @@ export function createSpawner(runtime: TeamRuntime, hooks: SpawnHooks) {
             .slice(0, 8),
           appendRandomSuffix: true,
         });
-        const created = await deps.tasks.create(
-          {
-            id: worker.taskId,
-            projectId: agent.projectId,
-            taskConfig: {
-              version: '1',
-              name: input.title,
-              initialConversation: {
-                id: worker.conversationId,
-                provider,
-                title: input.title,
-                type: 'acp',
-                options,
-                initialQueue,
-              },
-            },
-            workspaceConfig: buildWorkspaceConfigFromPreset(
-              'new-worktree',
-              {},
-              { branchName: branch, fromBranch, pushBranch: false }
-            ),
-          },
-          'agent-worker'
+        workspaceConfig = buildWorkspaceConfigFromPreset(
+          'new-worktree',
+          {},
+          { branchName: branch, fromBranch, pushBranch: false }
         );
-        if (!created.success) throw new Error(created.error.message);
-      } else {
-        const created = await deps.conversations.create({
-          id: worker.conversationId,
-          projectId: agent.projectId,
-          taskId: worker.taskId,
-          provider,
-          title: input.title,
-          options,
-          initialQueue,
-        });
-        if (!created.success) throw new Error(created.error.message);
       }
+      const created = await deps.tasks.create(
+        {
+          id: worker.taskId,
+          projectId: agent.projectId,
+          taskConfig: {
+            version: '1',
+            name: input.title,
+            initialConversation: {
+              id: worker.conversationId,
+              provider,
+              title: input.title,
+              type: 'acp',
+              options,
+              initialQueue,
+            },
+          },
+          workspaceConfig,
+        },
+        'agent-worker'
+      );
+      if (!created.success) throw new Error(created.error.message);
 
       const provisioned = await deps.tasks.provision(worker.taskId);
       if (!provisioned.success) throw new Error(provisioned.error.message);
