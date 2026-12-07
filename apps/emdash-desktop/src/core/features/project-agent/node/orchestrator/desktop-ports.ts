@@ -2,6 +2,7 @@ import { hostRefEquals } from '@emdash/core/primitives/host/api';
 import type { RuntimeBroker } from '@emdash/core/services/runtime-broker/api';
 import { err, ok } from '@emdash/shared';
 import { and, eq, isNull } from 'drizzle-orm';
+import { createConversationRegistry } from '@core/features/conversations/api/node/registry';
 import type { ProjectAttachmentManager } from '@core/features/projects/api/node/project-attachment-manager';
 import { resolveProjectEffectiveSettings } from '@core/features/projects/api/node/settings/effective-settings';
 import type { TaskService } from '@core/features/tasks/api/node/task-service';
@@ -148,6 +149,10 @@ export function createDesktopOrchestratorPorts(
       },
     },
     conversations: {
+      async moveToTask(conversationId, taskId) {
+        // The task a conversation is filed under is this client's own annotation.
+        createConversationRegistry(appDb).annotate(conversationId, { taskId });
+      },
       async resolveStart(conversationId) {
         try {
           return ok(await options.resolveAcpStartInput(conversationId));

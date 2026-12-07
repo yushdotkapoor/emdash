@@ -109,6 +109,14 @@ export function listByTask(db: ProjectAgentDb, taskId: string): Worker[] {
     .map(toWorker);
 }
 
+/** Records that the worker now has the task `taskId` to itself. */
+export function rehomeWorker(db: ProjectAgentDb, id: string, taskId: string): void {
+  db.update(projectAgentWorkers)
+    .set({ taskId, ownsTask: true })
+    .where(eq(projectAgentWorkers.id, id))
+    .run();
+}
+
 /** Applies the given fields. The rule snapshot is never part of a patch: it is fixed at spawn. */
 export function updateWorker(db: ProjectAgentDb, id: string, patch: WorkerPatch): void {
   const set: WorkerPatch = {};

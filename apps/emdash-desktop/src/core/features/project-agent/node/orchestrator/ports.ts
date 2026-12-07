@@ -94,6 +94,8 @@ export type OrchestratorDeps = {
      * tool servers registered slices inject.
      */
     resolveStart(conversationId: string): Promise<Result<AcpStartInput, Failure>>;
+    /** Files an existing conversation under another task. Its id and history stay. */
+    moveToTask(conversationId: string, taskId: string): Promise<void>;
   };
   projects: {
     get(projectId: string): Promise<ProjectInfo | null>;

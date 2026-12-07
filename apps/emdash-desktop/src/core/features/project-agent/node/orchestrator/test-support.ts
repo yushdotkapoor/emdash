@@ -585,6 +585,10 @@ export function createFakeHost(
       },
     },
     conversations: {
+      async moveToTask(conversationId, taskId) {
+        const conversation = conversations.get(conversationId);
+        if (conversation) conversation.taskId = taskId;
+      },
       async resolveStart(conversationId) {
         const conversation = conversations.get(conversationId);
         if (!conversation) return err({ message: `Conversation '${conversationId}' not found` });

@@ -25,6 +25,7 @@ import { createCascade, type Cascade } from './cascade';
 import { ChannelLink } from './channel-link';
 import { probeChannelSupport } from './channel-support';
 import { withEventLabel } from './event-labels';
+import { rehomeLegacyWorkers } from './legacy-workers';
 import { createMessageRouter, type MessageRouter } from './message-router';
 import {
   errorMessage,
@@ -72,6 +73,9 @@ export function isSupportedProvider(provider: string): boolean {
  * beyond live subscriptions: agents, workers, findings and messages live in the slice store.
  * One code path serves local and SSH projects, through the per-host runtime client.
  */
+const REHOME_ATTEMPTS = 60;
+const REHOME_RETRY_MS = 5_000;
+
 export class ProjectAgentOrchestrator {
   private readonly attachments = new Map<string, HostAttachment>();
   /** What each host answered when it was last asked for its agent channel. */
@@ -117,6 +121,25 @@ export class ProjectAgentOrchestrator {
     );
   }
 
+  /**
+   * A task can only be created once its project is attached, which at app start is a little
+   * after this. Tries until every old worker is moved, then gives up quietly after a while.
+   */
+  private async rehomeLegacyWorkersWhenReady(): Promise<void> {
+    for (let attempt = 0; attempt < REHOME_ATTEMPTS && !this.disposed; attempt += 1) {
+      try {
+        const { failed } = await rehomeLegacyWorkers(this.deps);
+        if (failed === 0) return;
+      } catch (error) {
+        this.deps.logger.warn('Project Agent: moving old workers to their own tasks failed', {
+          error: errorMessage(error),
+        });
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, REHOME_RETRY_MS).unref?.());
+    }
+  }
+
   /** Plugs the orchestrator into the slice service and the conversations injection point. */
   start(): void {
     if (this.unregisterProvider) return;
@@ -137,6 +160,7 @@ export class ProjectAgentOrchestrator {
       );
       return [server];
     });
+    void this.rehomeLegacyWorkersWhenReady();
   }
 
   async dispose(): Promise<void> {
