@@ -308,6 +308,27 @@ it('opens the worker task and its chat tab on click', async () => {
   );
 });
 
+it("opens the Project Agent's own chat on click, even when a worker shares its task", async () => {
+  h.conversations.set(AGENT_TASK, {
+    conversations: new Map([
+      ['conversation-agent-1', {}],
+      ['conversation-shared-worker', {}],
+    ]),
+  });
+  mount();
+  await page.getByText('Release manager').click();
+
+  const ref = h.navigate.mock.calls[0]?.[0] as { viewId: string; params: unknown };
+  expect(ref.params).toEqual({ projectId: PROJECT_ID, taskId: AGENT_TASK });
+  await vi.waitFor(() =>
+    expect(h.paneOpen).toHaveBeenCalledWith(
+      'acp-chat',
+      { conversationId: 'conversation-agent-1' },
+      { preview: false }
+    )
+  );
+});
+
 it('does nothing when a worker row is dragged', async () => {
   mount();
   await expect.element(workerRow('Fix retry logic')).toBeVisible();

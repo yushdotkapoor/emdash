@@ -1,4 +1,5 @@
 import { observer } from 'mobx-react-lite';
+import { openWorkerChat } from '@core/features/project-agent/api/browser/open-worker-chat';
 import { projectViewDef } from '@core/features/projects/contributions/views';
 import { useAppSettingsKey } from '@core/features/settings/api/browser/use-app-settings-key';
 import {
@@ -65,6 +66,11 @@ export const SidebarTaskItem = observer(function SidebarTaskItem({
 
   const openTask = () => {
     navigate(taskViewDef({ projectId, taskId }));
+    // A worker without its own worktree chats in the agent's task, so the task alone does not
+    // say which chat to show: the agent's row always brings up the agent's own.
+    if (projectAgent) {
+      openWorkerChat({ projectId, taskId, conversationId: projectAgent.conversationId });
+    }
   };
 
   const archive = () => {
