@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import type { AgentRef } from '@core/primitives/project-agent/api/types';
 import { queryClient } from '@core/primitives/query/browser/query-client';
 import { getProjectAgentClient } from '../api/browser/client';
@@ -17,6 +18,7 @@ type TeamAgent = TeamView['agents'][number];
  */
 export function MessageLog({ agent }: { agent: TeamAgent }) {
   const stamp = agent.workers.map((worker) => `${worker.id}:${worker.status}`).join(',');
+  const [open, setOpen] = useState(false);
   const anyActive = agent.workers.some((worker) => isWorkerActive(worker.status));
   const { data: messages = [] } = useQuery(
     {
@@ -38,12 +40,23 @@ export function MessageLog({ agent }: { agent: TeamAgent }) {
   };
 
   return (
-    <section aria-label="Messages" className="flex min-w-0 flex-col gap-1.5">
-      <h3 className="text-xs font-medium text-foreground-muted">Messages</h3>
-      {messages.length === 0 ? (
-        <span className="text-xs text-foreground-muted">No messages yet</span>
-      ) : (
-        <ol className="flex flex-col gap-1.5">
+    <section aria-label="Messages" className="flex min-w-0 flex-col">
+      <button
+        type="button"
+        aria-expanded={open}
+        disabled={messages.length === 0}
+        className="flex items-baseline justify-between gap-2 border-b border-border pb-1.5 text-left"
+        onClick={() => setOpen((value) => !value)}
+      >
+        <h3 className="text-xs font-medium tracking-wide text-foreground-muted uppercase">
+          Messages
+        </h3>
+        <span className="text-xs text-foreground-muted">
+          {messages.length === 0 ? 'None yet' : `${messages.length} · ${open ? 'Hide' : 'Show'}`}
+        </span>
+      </button>
+      {!open || messages.length === 0 ? null : (
+        <ol className="flex flex-col gap-2 pt-2">
           {[...messages]
             .sort((a, b) => a.createdAt - b.createdAt)
             .map((message) => (

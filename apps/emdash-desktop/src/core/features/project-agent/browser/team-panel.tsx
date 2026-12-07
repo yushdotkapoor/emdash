@@ -28,13 +28,8 @@ export function TeamPanel({ projectId, taskId }: { projectId: string; taskId: st
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-2">
-      <header className="flex min-w-0 items-baseline justify-between gap-2">
-        <h2 className="min-w-0 truncate text-sm font-medium">{agent.name}</h2>
-        <span className="shrink-0 text-xs text-foreground-muted">
-          {countNoun(workers.length, 'worker')}
-        </span>
-      </header>
+    <div className="flex h-full min-h-0 flex-col gap-5 overflow-y-auto p-3">
+      <h2 className="sr-only">{agent.name}</h2>
       {team.hostSupport === 'needs-update' ? (
         <Alert.Root status="warning">
           <Alert.Description>
@@ -53,12 +48,21 @@ export function TeamPanel({ projectId, taskId }: { projectId: string; taskId: st
         </Alert.Root>
       ))}
       <PlanSection agent={agent} />
-      <section aria-label="Workers" className="flex min-w-0 flex-col gap-1.5">
-        <h3 className="text-xs font-medium text-foreground-muted">Workers</h3>
+      <section aria-label="Workers" className="flex min-w-0 flex-col">
+        <div className="flex items-baseline justify-between gap-2 border-b border-border pb-1.5">
+          <h3 className="text-xs font-medium tracking-wide text-foreground-muted uppercase">
+            Workers
+          </h3>
+          {workers.length > 0 ? (
+            <span className="text-xs text-foreground-muted">
+              {countNoun(workers.length, 'worker')}
+            </span>
+          ) : null}
+        </div>
         {workers.length === 0 ? (
-          <span className="text-xs text-foreground-muted">No workers yet</span>
+          <span className="pt-2 text-xs text-foreground-muted">No workers yet</span>
         ) : (
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col">
             {workers.map((worker) => (
               <WorkerCard key={worker.id} worker={worker} />
             ))}

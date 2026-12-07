@@ -46,9 +46,9 @@ export const PlanSection = observer(function PlanSection({ agent }: { agent: Tea
   const workers = new Map(agent.workers.map((worker) => [worker.id, worker]));
 
   return (
-    <section ref={sectionRef} aria-label="Tasks" className="flex min-w-0 flex-col gap-1.5">
-      <div className="flex min-w-0 items-baseline justify-between gap-2">
-        <h3 className="text-xs font-medium text-foreground-muted">Tasks</h3>
+    <section ref={sectionRef} aria-label="Tasks" className="flex min-w-0 flex-col">
+      <div className="flex min-w-0 items-baseline justify-between gap-2 border-b border-border pb-1.5">
+        <h3 className="text-xs font-medium tracking-wide text-foreground-muted uppercase">Tasks</h3>
         {items.length > 0 ? (
           <span data-plan-progress className="shrink-0 text-xs text-foreground-muted">
             {planProgressLabel(progress)}
@@ -56,11 +56,11 @@ export const PlanSection = observer(function PlanSection({ agent }: { agent: Tea
         ) : null}
       </div>
       {items.length === 0 ? (
-        <span className="text-xs text-foreground-muted">
+        <span className="pt-2 text-xs text-foreground-muted">
           No tasks yet. Ask the Project Agent to break the work down.
         </span>
       ) : (
-        <ol className="flex flex-col gap-1.5">
+        <ol className="flex flex-col">
           {items.map((item) => (
             <PlanRow key={item.id} item={item} workers={workers} />
           ))}
@@ -79,12 +79,9 @@ function PlanRow({ item, workers }: { item: PlanItem; workers: ReadonlyMap<strin
     <li
       data-plan-item={item.id}
       data-plan-status={item.status}
-      className="flex min-w-0 flex-col gap-1 rounded-md border border-border p-2 text-xs"
+      className="flex min-w-0 flex-col gap-1 border-b border-border py-2 text-xs last:border-b-0"
     >
-      <div className="flex min-w-0 items-start gap-1.5">
-        <Badge {...STATUS_BADGES[item.status]} className="shrink-0">
-          {PLAN_STATUS_LABELS[item.status]}
-        </Badge>
+      <div className="flex min-w-0 items-start justify-between gap-2">
         <span
           data-plan-title
           className={
@@ -95,6 +92,9 @@ function PlanRow({ item, workers }: { item: PlanItem; workers: ReadonlyMap<strin
         >
           {item.title}
         </span>
+        <Badge {...STATUS_BADGES[item.status]} className="shrink-0">
+          {PLAN_STATUS_LABELS[item.status]}
+        </Badge>
       </div>
       {item.detail ? (
         <div className="flex min-w-0 flex-col items-start gap-0.5">

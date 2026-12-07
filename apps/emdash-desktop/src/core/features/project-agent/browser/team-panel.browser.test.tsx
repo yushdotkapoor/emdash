@@ -108,7 +108,7 @@ beforeEach(() => {
               makeFinding({
                 id: 'f1',
                 workerId,
-                summary: '<img src=x onerror=alert(1)>',
+                summary: 'The retry test is **flaky** <img src=x onerror=alert(1)>',
                 outcome: 'needs-decision',
                 evidence: [{ claim: 'It sleeps for a fixed 50ms', source: 'src/retry.test.ts:41' }],
                 openQuestions: ['Should the timeout be configurable?'],
@@ -142,6 +142,9 @@ it('renders a card per worker with role, status, tier and reason', async () => {
   await expect.element(card('Investigate flaky test')).toBeVisible();
   await expect.element(card('Fix retry logic')).toBeVisible();
 
+  await card('Fix retry logic')
+    .getByRole('button', { name: /Show details/ })
+    .click();
   const fix = card('Fix retry logic').element();
   expect(fix.textContent).toContain('Implementer');
   expect(fix.textContent).toContain('Working');
@@ -173,6 +176,10 @@ it('marks a worker whose provider runs a different model than requested', async 
 it('shows the rule text the worker was given, not the current rule', async () => {
   mount();
   const fix = card('Fix retry logic');
+  await fix.getByRole('button', { name: /Show details/ }).click();
+  await card('Investigate flaky test')
+    .getByRole('button', { name: /Show details/ })
+    .click();
   await fix.getByRole('button', { name: '1 rule' }).click();
   await expect.element(fix.getByText('Run checks before committing')).toBeVisible();
   await expect.element(fix.getByText('Snapshot text: run format and lint.')).toBeVisible();
@@ -180,10 +187,12 @@ it('shows the rule text the worker was given, not the current rule', async () =>
   await expect.element(card('Investigate flaky test').getByText('0 rules')).toBeVisible();
 });
 
-it('renders findings as plain text, with evidence as claim and source', async () => {
+it('renders a report as formatted text that cannot inject markup, with evidence as claim and source', async () => {
   mount();
   const investigate = card('Investigate flaky test');
-  await expect.element(investigate.getByText('<img src=x onerror=alert(1)>')).toBeVisible();
+  await investigate.getByRole('button', { name: /Show details/ }).click();
+  await expect.element(investigate.getByText('The retry test is')).toBeVisible();
+  expect(investigate.element().querySelector('strong')?.textContent).toBe('flaky');
   expect(container.querySelector('img')).toBeNull();
   expect(container.querySelector('[onerror]')).toBeNull();
   await expect.element(investigate.getByText('Needs decision')).toBeVisible();
@@ -212,6 +221,7 @@ it('stops a worker only after the confirmation', async () => {
 
 it('lists the team messages newest last, as plain text', async () => {
   mount();
+  await page.getByRole('region', { name: 'Messages' }).getByRole('button').click();
   await expect.element(page.getByText('<b>Done</b>, branch pushed.')).toBeVisible();
   const bodies = Array.from(container.querySelectorAll('[data-team-message]')).map(
     (el) => el.querySelector('[data-message-body]')?.textContent

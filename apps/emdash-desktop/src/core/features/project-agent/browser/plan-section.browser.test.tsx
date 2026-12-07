@@ -126,7 +126,7 @@ it('lists every item with its status, in order, dropped ones last and struck thr
     'done-2',
     'dropped',
   ]);
-  const pill = (id: string) => row(id)?.querySelector('[data-slot="badge"], span')?.textContent;
+  const pill = (id: string) => row(id)?.querySelector('[data-slot="badge"]')?.textContent;
   expect(pill('planned')).toBe('Planned');
   expect(pill('progress')).toBe('In progress');
   expect(pill('review')).toBe('In review');
