@@ -1,5 +1,5 @@
 import '@emdash/ui/style.css';
-import { makeAutoObservable, observable } from 'mobx';
+import { makeAutoObservable, observable, runInAction } from 'mobx';
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
@@ -289,6 +289,62 @@ it('rolls the status up: awaiting input wins as soon as any worker awaits input'
   // The worker's own row shows it too.
   const fixRow = workerRow('Fix retry logic').element().closest('[data-sidebar-row="worker"]')!;
   expect(fixRow.querySelector('[data-status]')?.getAttribute('data-status')).toBe('awaiting-input');
+});
+
+it('shows finished work as unread only until its chat has been read', async () => {
+  const seen = observable.box(false);
+  const reported = workers.map((w) =>
+    w.id === 'w-fix' ? { ...w, status: 'reported' as const } : w
+  );
+  h.conversations = new Map([
+    [
+      AGENT_TASK,
+      {
+        conversations: new Map([
+          [
+            'conversation-agent-1',
+            {
+              get seen() {
+                return seen.get();
+              },
+            },
+          ],
+        ]),
+      },
+    ],
+    [
+      'task-worker-fix',
+      {
+        conversations: new Map([
+          [
+            'conversation-fix',
+            {
+              get seen() {
+                return seen.get();
+              },
+            },
+          ],
+        ]),
+      },
+    ],
+  ]);
+  wire.team.set(
+    makeTeam({
+      agents: [makeAgent({ taskId: AGENT_TASK, rollup: 'completed', workers: reported })],
+    })
+  );
+  mount();
+  const rollup = () => container.querySelector('[data-sidebar-rollup]');
+  const fixRow = () =>
+    workerRow('Fix retry logic').element().closest('[data-sidebar-row="worker"]')!;
+  await vi.waitFor(() => expect(rollup()?.getAttribute('data-sidebar-rollup')).toBe('completed'));
+  expect(fixRow().querySelector('[data-status]')?.getAttribute('data-status')).toBe('completed');
+
+  runInAction(() => seen.set(true));
+
+  await vi.waitFor(() => expect(rollup()).toBeNull());
+  expect(fixRow().querySelector('[data-status]')).toBeNull();
+  expect(fixRow().querySelector('[aria-label="Reported"]')).not.toBeNull();
 });
 
 it('opens the worker task and its chat tab on click', async () => {

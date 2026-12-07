@@ -1,7 +1,10 @@
 import { AgentStatus } from '@emdash/ui/react/components';
 import { Tooltip } from '@emdash/ui/react/primitives';
 import { observer } from 'mobx-react-lite';
-import { openWorkerChat } from '@core/features/project-agent/api/browser/open-worker-chat';
+import {
+  isChatUnread,
+  openWorkerChat,
+} from '@core/features/project-agent/api/browser/open-worker-chat';
 import {
   TIER_LABELS,
   WORKER_STATUS_LABELS,
@@ -34,7 +37,10 @@ export const SidebarWorkerItem = observer(function SidebarWorkerItem({
     currentView === 'task' &&
     params?.taskId === worker.taskId &&
     params.projectId === worker.projectId;
-  const indicator = workerIndicatorStatus(worker.status);
+  // A report that has been read is no longer news: it shows as a quiet tick, not as unread.
+  const isReadReport =
+    worker.status === 'reported' && !isChatUnread(worker.taskId, worker.conversationId);
+  const indicator = isReadReport ? null : workerIndicatorStatus(worker.status);
 
   const open = () => {
     const target = {
@@ -72,11 +78,16 @@ export const SidebarWorkerItem = observer(function SidebarWorkerItem({
           ) : (
             <Tooltip.Root>
               <Tooltip.Trigger>
-                <span className="text-xs text-foreground-passive" aria-label="Stopped">
-                  –
+                <span
+                  className="text-xs text-foreground-passive"
+                  aria-label={isReadReport ? 'Reported' : 'Stopped'}
+                >
+                  {isReadReport ? '✓' : '–'}
                 </span>
               </Tooltip.Trigger>
-              <Tooltip.Content>{worker.statusReason ?? 'Stopped'}</Tooltip.Content>
+              <Tooltip.Content>
+                {isReadReport ? 'Reported' : (worker.statusReason ?? 'Stopped')}
+              </Tooltip.Content>
             </Tooltip.Root>
           )}
         </span>

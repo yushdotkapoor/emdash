@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
 import type { ReactNode } from 'react';
 import { projectAgentCollapseStore } from '@core/features/project-agent/api/browser/collapse-store';
+import { isChatUnread } from '@core/features/project-agent/api/browser/open-worker-chat';
 import {
   planProgress,
   planProgressLabel,
@@ -45,7 +46,7 @@ export const ProjectAgentChevron = observer(function ProjectAgentChevron({
  * the same indicator ordinary task rows use. With nothing to roll up the ordinary task slot
  * takes that place.
  */
-export function ProjectAgentTrailing({
+export const ProjectAgentTrailing = observer(function ProjectAgentTrailing({
   agent,
   fallback,
 }: {
@@ -64,7 +65,11 @@ export function ProjectAgentTrailing({
         {progress.done}/{progress.total}
       </span>
     ) : null;
-  if (!agent.rollup || agent.rollup === 'idle') {
+  // Working and awaiting input are what is happening now. Finished and failed are news: they
+  // show until the agent's chat, where every worker's result arrives as a card, has been read.
+  const isNews = agent.rollup === 'completed' || agent.rollup === 'error';
+  const rollup = isNews && !isChatUnread(agent.taskId, agent.conversationId) ? null : agent.rollup;
+  if (!rollup || rollup === 'idle') {
     return (
       <>
         {count}
@@ -75,15 +80,12 @@ export function ProjectAgentTrailing({
   return (
     <>
       {count}
-      <span
-        data-sidebar-rollup={agent.rollup}
-        className="flex w-[3ch] shrink-0 items-center justify-end"
-      >
-        <AgentStatus status={agent.rollup} tooltip />
+      <span data-sidebar-rollup={rollup} className="flex w-[3ch] shrink-0 items-center justify-end">
+        <AgentStatus status={rollup} tooltip />
       </span>
     </>
   );
-}
+});
 
 /** The sentence a Project Agent's archive and delete confirmations add. */
 export function projectAgentRemovalWarning(agent: SidebarProjectAgent): string {

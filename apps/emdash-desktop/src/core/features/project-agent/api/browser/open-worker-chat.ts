@@ -40,6 +40,14 @@ export function openAgentChat(target: ChatTarget): void {
   openWorkerChat(target);
 }
 
+/**
+ * Whether a chat has finished or failed work the user has not looked at. A chat this window
+ * has no record of counts as read, so a stale marker never sticks.
+ */
+export function isChatUnread(taskId: string, conversationId: string): boolean {
+  return conversationRegistry.get(taskId)?.conversations.get(conversationId)?.seen === false;
+}
+
 export type TeamPanelSection = 'plan';
 
 /** The section a Team panel was asked to bring into view; cleared by the panel once shown. */
