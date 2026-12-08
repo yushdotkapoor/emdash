@@ -1530,6 +1530,11 @@ export function ChatRoot(props: ChatRootProps) {
     const onClick = (e: Event) => {
       const t = e.target as HTMLElement;
 
+      // A drag that selected text is not a click: expanding or collapsing a card here
+      // would re-render it and drop the selection the user just made.
+      const selection = window.getSelection();
+      if (selection && !selection.isCollapsed && scrollEl?.contains(selection.anchorNode)) return;
+
       const userCard = t.closest('[data-user-card]') as HTMLElement | null;
       if (userCard?.dataset.userCard) {
         const id = userCard.dataset.userCard;

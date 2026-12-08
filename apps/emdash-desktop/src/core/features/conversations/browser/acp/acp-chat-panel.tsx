@@ -68,6 +68,8 @@ import {
 import { AcpModelPicker } from './acp-model-picker';
 import { openSubagentTab } from './acp-subagent-tabs';
 import { useAgentIconSrc } from './agent-icon-src';
+import { chatAnnotationsFor, formatAnnotatedPrompt } from './chat-annotations';
+import { ChatAnnotationTray, ChatSelectionAnnotator } from './chat-annotations-ui';
 import { runChatEventAction } from './chat-event-action';
 import { appendDraftCommentsContext } from './draft-comments-context';
 import { buildIssueMentionHiddenContext } from './issue-mention-context';
@@ -226,6 +228,7 @@ const ComposerForStore = observer(function ComposerForStore({
   const localSlash = useLocalSlashCommands(store, promptLibrary);
   const disabledReason = projectAvailabilityUi.getLiveActionDisabledReason(store.projectId);
   const draftComments = getTaskStore(store.projectId, store.taskId)?.get(draftCommentsStoreToken);
+  const annotations = chatAnnotationsFor(store.conversationId);
 
   // Autofocus when the slot becomes available.
   useEffect(() => {
@@ -266,16 +269,18 @@ const ComposerForStore = observer(function ComposerForStore({
   const handleSubmit = useCallback(
     (value: string) => {
       const promptAttachments = store.draftAttachments;
-      if (!value.trim() && promptAttachments.length === 0) return;
+      if (!value.trim() && promptAttachments.length === 0 && annotations.count === 0) return;
       if (localSlash.interceptSubmit(value)) return;
       const comments = hasDiffCommentsMention(value) ? (draftComments?.comments ?? []) : [];
       const hiddenContext = appendDraftCommentsContext(buildHiddenIssueContext(value), comments);
+      // Drafted annotations go out with whatever is sent next, ahead of the typed text.
+      const prompt = formatAnnotatedPrompt(annotations.take(), value);
       // Only consume the comments that were sent; ones added or edited mid-flight stay drafted.
-      store.submitPrompt(value, promptAttachments, hiddenContext, () =>
+      store.submitPrompt(prompt, promptAttachments, hiddenContext, () =>
         draftComments?.deleteSent(comments)
       );
     },
-    [store, buildHiddenIssueContext, draftComments, localSlash.interceptSubmit]
+    [store, buildHiddenIssueContext, draftComments, localSlash.interceptSubmit, annotations]
   );
 
   const handleStop = useCallback(() => {
@@ -590,6 +595,11 @@ const ComposerForStore = observer(function ComposerForStore({
         </div>
       )}
       <UnknownSlashCommandHint word={localSlash.unknownCommand} />
+      <ChatAnnotationTray
+        annotations={annotations}
+        canSend={a.canSubmit || (a.isWorking && store.liveActionsEnabled)}
+        onSend={() => handleSubmit(store.draftText)}
+      />
       <div>
         <ChatComposer
           model={store.composerModel}
@@ -991,6 +1001,12 @@ export const AcpChatPanel = observer(function AcpChatPanel() {
           </div>,
           composerSlot
         )}
+
+      <ChatSelectionAnnotator
+        root={rootRef.current}
+        exclude={composerSlot}
+        annotations={chatAnnotationsFor(store.conversationId)}
+      />
 
       <ImageViewerDialog
         open={!!viewer}
