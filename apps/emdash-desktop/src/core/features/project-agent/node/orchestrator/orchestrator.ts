@@ -272,6 +272,7 @@ export class ProjectAgentOrchestrator {
       store: processed,
       identify: (conversationId) => this.identify(conversationId),
       inFlight: this.inFlight,
+      strangerGraceMs: this.deps.strangerGraceMs,
       onAnswered: (call, identity, outcome) => {
         // For the call's chat card. Who called is `identity`, from the registered conversation.
         const stored = recordToolCall(this.deps.service.db, {

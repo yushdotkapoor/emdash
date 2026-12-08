@@ -51,9 +51,19 @@ export type ChannelLinkOptions = {
   ): void;
   /** An acknowledged call (its agent was told "accepted") turned out to be refused. */
   onRefused?(call: ChannelCall, outcome: Extract<RespondOutcome, { ok: false }>): void;
+  /** Overrides `STRANGER_GRACE_MS`; tests shorten it. */
+  strangerGraceMs?: number;
   logger: Logger;
   scope: Scope;
 };
+
+/**
+ * How long a held call of a conversation this emdash does not know is left alone before it
+ * is refused. A host can have more than one emdash attached to it (two machines, or two
+ * installs on one machine), each with its own teams: the one that knows the conversation
+ * answers within moments, so a refusal from any other would beat it to the agent.
+ */
+export const STRANGER_GRACE_MS = 20_000;
 
 function toOutcome(result: ToolResult): RespondOutcome {
   return result.success
@@ -213,7 +223,16 @@ export class ChannelLink {
     // A held call the channel no longer lists timed out or was abandoned while it waited its
     // turn: its agent was told to retry, so running it now would do the work twice.
     if (call.delivery === 'wait' && !this.present.has(call.callId)) return;
-    const identity = this.options.identify(call.conversationId);
+    let identity = this.options.identify(call.conversationId);
+    if (!identity) {
+      // An accepted call is only ever taken off the host's queue by the emdash that knows
+      // its conversation; answering it from here would drop a report that is not ours.
+      if (call.delivery === 'acknowledge') return;
+      await this.strangerGrace();
+      // Answered or timed out meanwhile, or the team was created while we waited.
+      if (!this.present.has(call.callId)) return;
+      identity = this.options.identify(call.conversationId);
+    }
     if (!identity) {
       await this.respond(call, {
         ok: false,
@@ -276,6 +295,14 @@ export class ChannelLink {
     // reach it some other way.
     if (call.delivery === 'acknowledge' && !outcome.ok) this.options.onRefused?.(call, outcome);
     await this.respond(call, outcome, identity);
+  }
+
+  private strangerGrace(): Promise<void> {
+    const ms = this.options.strangerGraceMs ?? STRANGER_GRACE_MS;
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, ms);
+      timer.unref?.();
+    });
   }
 
   private async respond(

@@ -26,16 +26,21 @@ describe('ChannelLink', () => {
     store.cleanup();
   });
 
-  async function link(handlers: ToolHandlers): Promise<ChannelLink> {
+  async function link(
+    handlers: ToolHandlers,
+    options: { knows?: string; inFlight?: Map<string, Promise<void>> } = {}
+  ): Promise<ChannelLink> {
     const scope = createScope({ label: 'channel-link-test' });
     scopes.push(scope);
+    const knows = options.knows ?? 'conv-pa1';
     const created = new ChannelLink({
       client: channel.client,
       handlers,
       store: createProcessedCallStore(store.db, () => 1),
       identify: (conversationId) =>
-        conversationId === 'conv-pa1' ? { projectAgent: agentFixture(), worker: null } : null,
-      inFlight,
+        conversationId === knows ? { projectAgent: agentFixture(), worker: null } : null,
+      inFlight: options.inFlight ?? inFlight,
+      strangerGraceMs: 40,
       logger: createStubLogger().logger,
       scope,
     });
@@ -128,15 +133,52 @@ describe('ChannelLink', () => {
     ]);
   });
 
-  it('rejects a call from a conversation it does not know', async () => {
+  it('rejects a call from a conversation nobody answers for, after a grace period', async () => {
     const handler = vi.fn(async () => ok(null));
     await link({ list_rules: handler });
     const call = channel.pushCall('conv-stranger', 'list_rules', {});
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    // Not at once: another emdash on the same host may be the one that knows it.
+    expect(channel.responseTo(call.callId)).toBeUndefined();
     expect(await channel.waitForResponse(call.callId)).toMatchObject({
       ok: false,
       code: 'unknown-session',
     });
     expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('leaves another emdash on the same host to answer its own conversations', async () => {
+    // Two apps attached to one host: each knows only its own team.
+    const gate = deferred();
+    await link(
+      {
+        list_rules: async () => {
+          await gate.promise;
+          return ok('from the owner');
+        },
+      },
+      { knows: 'conv-pa1' }
+    );
+    await link(
+      { list_rules: async () => ok('from the other app') },
+      {
+        knows: 'conv-other',
+        inFlight: new Map(),
+      }
+    );
+    const waited = channel.pushCall('conv-pa1', 'list_rules', {}, 'wait');
+    const acknowledged = channel.pushCall('conv-pa1', 'report_findings', {}, 'acknowledge');
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    expect(channel.responseTo(waited.callId)).toBeUndefined();
+    gate.resolve();
+    expect(await channel.waitForResponse(waited.callId)).toEqual({
+      ok: true,
+      result: 'from the owner',
+    });
+    // An accepted call of a conversation the other app does not know is never dropped by it.
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    const answer = channel.responseTo(acknowledged.callId);
+    expect(answer === undefined || answer.ok || answer.code !== 'unknown-session').toBe(true);
   });
 
   it('commits handler writes and the processed record together, once', async () => {

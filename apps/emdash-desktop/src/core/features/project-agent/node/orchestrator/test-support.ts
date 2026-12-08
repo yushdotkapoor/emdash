@@ -627,6 +627,7 @@ export function createFakeHost(
     now: () => clock,
     logger,
     modelCheckTimeoutMs: 0,
+    strangerGraceMs: 20,
   };
   return {
     store,

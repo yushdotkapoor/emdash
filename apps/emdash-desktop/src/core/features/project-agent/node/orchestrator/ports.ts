@@ -111,6 +111,8 @@ export type OrchestratorDeps = {
   logger: Logger;
   /** How long a spawn waits for the session to report its model. Defaults to 5 s. */
   modelCheckTimeoutMs?: number;
+  /** Overrides how long a held call of an unknown conversation is left for another emdash. */
+  strangerGraceMs?: number;
 };
 
 export type ToolContext = {
