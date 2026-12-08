@@ -26,6 +26,7 @@ const expectedModalIds = [
   'integrationSetupModal',
   'languageServicesDialog',
   'linkConversationModal',
+  'projectAgentReportModal',
   'projectAgentRuleModal',
   'projectConfigImportModal',
   'promptModal',

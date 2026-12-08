@@ -78,7 +78,7 @@ export type TranscriptApi = {
   /** Imperative history write surface (seed / prepend / append). */
   history: ChatHistory;
   /** Apply a coherent live snapshot. Returns whether history needs catching up. */
-  observe(snapshot: ChatTranscriptSnapshot | null): boolean;
+  observe(snapshot: ChatTranscriptSnapshot | null, suspended?: boolean): boolean;
   /** Merge only the page's authoritative range; reject obsolete responses. */
   applyPage(page: ChatHistoryPage): boolean;
   readonly needsHistory: boolean;
@@ -157,6 +157,7 @@ export function createTranscript(): TranscriptApi {
     return displayed;
   };
   let head: ChatTranscriptSnapshot | undefined;
+  let finalHead = false;
   let unavailable = true;
   let historyGeneration: string | undefined;
   let displayGeneration: string | undefined;
@@ -316,7 +317,7 @@ export function createTranscript(): TranscriptApi {
 
   return {
     history,
-    observe(snapshot) {
+    observe(snapshot, suspended = false) {
       if (snapshot === null) {
         unavailable = true;
         activeTurnApi.set(null);
@@ -333,6 +334,7 @@ export function createTranscript(): TranscriptApi {
       unavailable = false;
       if (head && head.generation !== snapshot.generation) retiredGenerations.add(head.generation);
       head = snapshot;
+      finalHead = suspended;
       displayGeneration ??= snapshot.generation;
       // Keep the prior generation visible until replacement history is ready.
       if (displayGeneration === snapshot.generation) {
@@ -340,14 +342,23 @@ export function createTranscript(): TranscriptApi {
         activeTurnApi.set(
           turn && turn.seq > (snapshot.lastCommittedTurnSeq ?? -Infinity) ? turn : null
         );
+        if (finalHead) {
+          // A suspended, readable transcript is final. Unlike a transient null
+          // snapshot, it can revoke an optimistic turn (including a provider echo).
+          const end = snapshot.lastCommittedTurnSeq ?? -Infinity;
+          setRetained((turns) => turns.filter((entry) => entry.seq <= end));
+          if (committed().some((entry) => entry.seq > end))
+            history.replace(committed().filter((entry) => entry.seq <= end));
+        }
       }
       return (
         (snapshot.generation !== historyGeneration || snapshot.historyRevision > appliedRevision) &&
-        (previous
-          ? wasUnavailable ||
-            previous.generation !== snapshot.generation ||
-            previous.historyRevision !== snapshot.historyRevision
-          : historyGeneration !== undefined)
+        (finalHead ||
+          (previous
+            ? wasUnavailable ||
+              previous.generation !== snapshot.generation ||
+              previous.historyRevision !== snapshot.historyRevision
+            : historyGeneration !== undefined))
       );
     },
     applyPage(page) {
@@ -355,6 +366,7 @@ export function createTranscript(): TranscriptApi {
       const position = page.position;
       if (
         retiredGenerations.has(position.generation) ||
+        (finalHead && head && position.historyRevision < head.historyRevision) ||
         (head && position.generation !== head.generation)
       )
         return false;
@@ -432,6 +444,7 @@ export function createTranscript(): TranscriptApi {
         setCommitted([]);
         setRetained([]);
         head = undefined;
+        finalHead = false;
         unavailable = true;
         historyGeneration = undefined;
         displayGeneration = undefined;

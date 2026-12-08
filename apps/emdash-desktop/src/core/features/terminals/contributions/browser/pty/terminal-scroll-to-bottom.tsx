@@ -22,11 +22,7 @@ export function TerminalScrollToBottom({ terminal }: { terminal: Terminal }) {
   useEffect(() => {
     const update = () => setFar(isFarFromBottom(terminal));
     update();
-    const disposables = [
-      terminal.onScroll(update),
-      terminal.onWriteParsed(update),
-      terminal.onResize(update),
-    ];
+    const disposables = [terminal.onScroll(update), terminal.onWriteParsed(update)];
     return () => {
       for (const disposable of disposables) disposable.dispose();
     };
