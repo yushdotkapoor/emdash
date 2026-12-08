@@ -6,6 +6,7 @@ import {
 } from '@core/features/project-agent/api/browser/sidebar-rows';
 import { useProjectAgentTeams } from '@core/features/project-agent/api/browser/use-project-agent-team';
 import { useProjectAgentsEnabled } from '@core/features/project-agent/api/browser/use-project-agents-enabled';
+import { workerArchiveStore } from '@core/features/project-agent/api/browser/worker-archive-store';
 import type { TeamView } from '@core/features/project-agent/api/contract';
 import { getTaskStore } from '@core/features/tasks/api/browser/task-state/task-selectors';
 import type { Worker } from '@core/primitives/project-agent/api/types';
@@ -33,6 +34,7 @@ const NO_WORKERS: ReadonlyMap<string, Worker> = new Map();
 export function useAgentSidebarRows(rows: SidebarRow[]): AgentSidebarRows {
   const enabled = useProjectAgentsEnabled();
   useEffect(() => projectAgentCollapseStore.attach(), []);
+  useEffect(() => workerArchiveStore.attach(), []);
 
   const agentTaskKeys: string[] = [];
   const agentProjectIds: string[] = [];
@@ -45,6 +47,7 @@ export function useAgentSidebarRows(rows: SidebarRow[]): AgentSidebarRows {
   const agentTaskKey = agentTaskKeys.join('\n');
   const teams = useProjectAgentTeams(agentProjectIds, { enabled });
   const collapsedKey = [...projectAgentCollapseStore.collapsedIds].sort().join('\n');
+  const archiveKey = workerArchiveStore.key;
 
   return useMemo(() => {
     const agentTasks = new Set(agentTaskKey ? agentTaskKey.split('\n') : []);
@@ -68,9 +71,14 @@ export function useAgentSidebarRows(rows: SidebarRow[]): AgentSidebarRows {
     }
     const collapsed = new Set(collapsedKey ? collapsedKey.split('\n') : []);
     return {
-      rows: nestAgentRows<SidebarRow>(rows, { agents: [...agents.values()] }, collapsed),
+      rows: nestAgentRows<SidebarRow>(rows, { agents: [...agents.values()] }, collapsed, {
+        overrides: workerArchiveStore.overrides,
+        shownAgentIds: workerArchiveStore.shownAgentIds,
+      }),
       agents,
       workers,
     };
-  }, [rows, teams, enabled, agentTaskKey, collapsedKey]);
+    // `archiveKey` stands for the archive store's state, read inside.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, teams, enabled, agentTaskKey, collapsedKey, archiveKey]);
 }

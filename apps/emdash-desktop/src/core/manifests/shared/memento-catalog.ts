@@ -1,5 +1,8 @@
 import { acpDraftMemento } from '@core/features/conversations/contributions/mementos';
-import { projectAgentSidebarMemento } from '@core/features/project-agent/contributions/mementos';
+import {
+  projectAgentSidebarMemento,
+  projectAgentWorkerArchiveMemento,
+} from '@core/features/project-agent/contributions/mementos';
 import {
   projectViewMemento,
   workspaceChromeMemento,
@@ -42,6 +45,7 @@ export const mementoCatalog: readonly MementoCatalogEntry[] = [
   workbenchSidebarMemento,
   workbenchHistoryMemento,
   projectAgentSidebarMemento,
+  projectAgentWorkerArchiveMemento,
 ];
 
 export const mementoSweepPolicies = mementoCatalog.flatMap((definition) =>

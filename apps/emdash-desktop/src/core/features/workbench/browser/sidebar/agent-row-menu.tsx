@@ -1,6 +1,7 @@
 import { toast } from '@emdash/ui/react/primitives';
-import { RotateCw, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, RotateCw, Trash2 } from 'lucide-react';
 import { getProjectAgentClient } from '@core/features/project-agent/api/browser/client';
+import { workerArchiveStore } from '@core/features/project-agent/api/browser/worker-archive-store';
 import { getTaskManagerStore } from '@core/features/tasks/api/browser/task-state/task-selectors';
 import { useOpenModal } from '@core/manifests/browser/modal-api';
 import type { Worker } from '@core/primitives/project-agent/api/types';
@@ -45,10 +46,14 @@ export function useRestartProjectAgentItem(
 }
 
 /**
- * The menu of a worker row: restart it, or delete it. Deleting takes the worker off its team
+ * The menu of a worker row: restart it, put it away or bring it back, or delete it. Deleting takes the worker off its team
  * and then deletes its task the way any task is deleted, with the same choices.
  */
-export function useWorkerMenuItems(worker: Worker, onDeleted: () => void): RowMenuItem[] {
+export function useWorkerMenuItems(
+  worker: Worker,
+  archived: boolean,
+  onDeleted: () => void
+): RowMenuItem[] {
   const openConfirm = useOpenModal('confirmActionModal');
   const openDeleteTask = useOpenModal('deleteTaskModal');
 
@@ -98,8 +103,31 @@ export function useWorkerMenuItems(worker: Worker, onDeleted: () => void): RowMe
     }
   };
 
+  // Only a worker that has finished can be put away; a working one stays in view.
+  const finished =
+    worker.status === 'reported' || worker.status === 'stopped' || worker.status === 'failed';
+
   return [
     { key: 'restart', label: 'Restart worker', icon: RotateCw, onSelect: () => void restart() },
+    ...(archived
+      ? [
+          {
+            key: 'bring-back',
+            label: 'Bring back',
+            icon: ArchiveRestore,
+            onSelect: () => workerArchiveStore.bringBack(worker.id),
+          },
+        ]
+      : finished
+        ? [
+            {
+              key: 'archive',
+              label: 'Archive',
+              icon: Archive,
+              onSelect: () => workerArchiveStore.archive(worker.id),
+            },
+          ]
+        : []),
     {
       key: 'delete',
       label: 'Delete',

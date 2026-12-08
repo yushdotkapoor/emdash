@@ -15,6 +15,7 @@ import {
   seedProjectAgentWire,
   type ProjectAgentWireFake,
 } from '@core/features/project-agent/api/browser/testing/fixtures';
+import { workerArchiveStore } from '@core/features/project-agent/api/browser/worker-archive-store';
 
 // The sidebar list, its task rows and the nesting hook run for real against a seeded wire
 // fake; only the stores and neighbouring slices the rows read are replaced.
@@ -212,6 +213,11 @@ beforeEach(() => {
   ]);
   h.store = store;
   projectAgentCollapseStore.resetForTests();
+  workerArchiveStore.resetForTests();
+  // Most tests are about the rows themselves: keep the finished fixtures in view.
+  for (const id of ['w-investigate', 'w-fix', 'w-review', 'w-earlier']) {
+    workerArchiveStore.bringBack(id);
+  }
   seedProjectAgentsSetting(true);
   wire = seedProjectAgentWire(
     { restartWorker, restartProjectAgent, removeWorker },
@@ -662,4 +668,27 @@ it('gives every task row a three-dot menu with what right-click offers', async (
   expect(page.getByRole('menuitem', { name: 'Restart Project Agent' }).query()).toBeNull();
   await chooseItem('Archive');
   await vi.waitFor(() => expect(h.manager.archiveTask).toHaveBeenCalledWith('task-plain'));
+});
+
+it('puts finished workers away under one row that opens and closes', async () => {
+  workerArchiveStore.resetForTests();
+  mount();
+  // The investigator has reported and has no open task item; the other two are at work.
+  await expect.element(page.getByText('1 finished')).toBeInTheDocument();
+  expect(document.querySelectorAll('[data-sidebar-row="worker"]')).toHaveLength(2);
+
+  (page.getByText('1 finished').element() as HTMLElement).click();
+  await vi.waitFor(() =>
+    expect(document.querySelectorAll('[data-sidebar-row="worker"]')).toHaveLength(3)
+  );
+  expect(document.querySelectorAll('[data-sidebar-row="worker"][data-archived]')).toHaveLength(1);
+
+  // Brought back from its menu, it is an ordinary row again and the "finished" row is gone.
+  const archived = document.querySelector('[data-sidebar-row="worker"][data-archived]');
+  const trigger = archived ? archived.querySelector<HTMLElement>('[data-row-menu]') : null;
+  expect(trigger).not.toBeNull();
+  trigger?.click();
+  await chooseItem('Bring back');
+  await vi.waitFor(() => expect(page.getByText('1 finished').query()).toBeNull());
+  expect(document.querySelectorAll('[data-sidebar-row="worker"]')).toHaveLength(3);
 });

@@ -37,7 +37,7 @@ import {
 import { SidebarProjectItem } from './project-item';
 import { SidebarTaskItem } from './task-item';
 import { useAgentSidebarRows, type SidebarDisplayRow } from './use-agent-sidebar-rows';
-import { SidebarWorkerItem } from './worker-item';
+import { SidebarArchivedWorkersRow, SidebarWorkerItem } from './worker-item';
 
 const ROW_HEIGHT = 32;
 
@@ -66,7 +66,10 @@ export const SidebarVirtualList = observer(function SidebarVirtualList() {
       ? getSidebarStore().expandedProjectIds.has(taskParams.projectId)
       : null;
   const allDndIds = useMemo(
-    () => rows.filter((row) => row.kind !== 'worker').map(rowToDndId),
+    () =>
+      rows
+        .filter((row) => row.kind !== 'worker' && row.kind !== 'archived-workers')
+        .map(rowToDndId),
     [rows]
   );
 
@@ -237,7 +240,18 @@ export const SidebarVirtualList = observer(function SidebarVirtualList() {
                 // Outside the sortable list: a worker is neither draggable nor a drop target.
                 return (
                   <div key={dndId} style={vStyle} data-sidebar-sortable="false">
-                    {worker ? <SidebarWorkerItem worker={worker} /> : null}
+                    {worker ? <SidebarWorkerItem worker={worker} archived={row.archived} /> : null}
+                  </div>
+                );
+              }
+              if (row.kind === 'archived-workers') {
+                return (
+                  <div key={dndId} style={vStyle} data-sidebar-sortable="false">
+                    <SidebarArchivedWorkersRow
+                      agentId={row.agentId}
+                      count={row.count}
+                      shown={row.shown}
+                    />
                   </div>
                 );
               }
@@ -275,6 +289,7 @@ function rowToDndId(row: SidebarDisplayRow): string {
   if (row.kind === 'project') return toProjectDndId(row.projectId);
   // Not a drag id: `parseDndId` rejects it, so a worker row never matches a drop.
   if (row.kind === 'worker') return `worker::${row.workerId}`;
+  if (row.kind === 'archived-workers') return `archived-workers::${row.agentId}`;
   return toTaskDndId(row.projectId, row.taskId);
 }
 

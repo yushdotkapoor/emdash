@@ -219,7 +219,8 @@ describe('send_message', () => {
   it('refuses the message over the hourly team budget', async () => {
     const worker = await spawn(agent, 'Find the cause');
     for (let index = 0; index < TEAM_LIMIT_PER_HOUR; index += 1) {
-      host.advance(11_000);
+      // Slow enough for the per-pair limit, fast enough for all to fall within one hour.
+      host.advance(5_500);
       const outcome = await send(
         index % 2 === 0 ? worker.conversationId : agent.conversationId,
         index % 2 === 0 ? 'project-agent' : worker.id,
@@ -227,13 +228,13 @@ describe('send_message', () => {
       );
       expect(outcome).toMatchObject({ ok: true });
     }
-    host.advance(11_000);
+    host.advance(5_500);
     expect(await send(worker.conversationId, 'project-agent', 'Over budget')).toMatchObject({
       ok: false,
       code: 'rate-limited',
     });
-    expect(listForTeam(host.store.db, agent.id, 500)).toHaveLength(TEAM_LIMIT_PER_HOUR);
-  }, 30_000);
+    expect(listForTeam(host.store.db, agent.id, 1000)).toHaveLength(TEAM_LIMIT_PER_HOUR);
+  }, 60_000);
 
   it('keeps a message undelivered while it cannot be sent, then delivers it in order', async () => {
     const worker = await spawn(agent, 'Find the cause');

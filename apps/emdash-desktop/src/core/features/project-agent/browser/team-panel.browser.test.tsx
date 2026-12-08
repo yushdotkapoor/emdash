@@ -15,6 +15,7 @@ import {
   seedProjectAgentWire,
   type ProjectAgentWireFake,
 } from '../api/browser/testing/fixtures';
+import { workerArchiveStore } from '../api/browser/worker-archive-store';
 
 const h = vi.hoisted(() => ({
   confirm: vi.fn(async (_args: unknown) => ({ success: true as boolean })),
@@ -95,6 +96,9 @@ function mount(taskId = AGENT_TASK) {
 }
 
 beforeEach(() => {
+  workerArchiveStore.resetForTests();
+  // Most tests are about the cards themselves: keep the finished fixture in view.
+  workerArchiveStore.bringBack('w-investigate');
   vi.clearAllMocks();
   h.confirm.mockImplementation(async () => ({ success: true }));
   queryClient.clear();
@@ -259,4 +263,13 @@ it('says so when the task has no Project Agent or no workers', async () => {
   wire.team.set(makeTeam({ agents: [makeAgent({ taskId: AGENT_TASK, workers: [] })] }));
   mount();
   await expect.element(page.getByText('No workers yet')).toBeVisible();
+});
+
+it('puts a finished worker under one line that opens', async () => {
+  workerArchiveStore.resetForTests();
+  mount();
+  await expect.element(page.getByText('1 finished')).toBeInTheDocument();
+  expect(page.getByText('Investigate flaky test').query()).toBeNull();
+  (page.getByText('1 finished').element() as HTMLElement).click();
+  await expect.element(page.getByText('Investigate flaky test')).toBeInTheDocument();
 });

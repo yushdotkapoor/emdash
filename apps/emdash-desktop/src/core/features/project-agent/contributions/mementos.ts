@@ -29,3 +29,32 @@ export const projectAgentSidebarMemento = defineMemento({
     collapsedProjectAgentIds: [],
   },
 });
+
+const projectAgentWorkerArchiveV1Schema = z.object({
+  version: z.literal('1'),
+  /** Workers the user put away by hand. */
+  archivedWorkerIds: z.array(z.string()),
+  /** Workers the user brought back by hand; the automatic rule leaves them in view. */
+  keptWorkerIds: z.array(z.string()),
+  /** Project Agents whose put-away workers are listed in the left sidebar. */
+  shownAgentIds: z.array(z.string()),
+});
+
+export const projectAgentWorkerArchiveSchema = defineVersionedSchema()
+  .initial('1', projectAgentWorkerArchiveV1Schema)
+  .build();
+
+export type ProjectAgentWorkerArchiveState = typeof projectAgentWorkerArchiveSchema.Type;
+
+/** Which finished workers are put away, beyond what the automatic rule decides. */
+export const projectAgentWorkerArchiveMemento = defineMemento({
+  id: 'project-agent.worker-archive',
+  subject: appSubject,
+  schema: projectAgentWorkerArchiveSchema,
+  default: {
+    version: '1' as const,
+    archivedWorkerIds: [],
+    keptWorkerIds: [],
+    shownAgentIds: [],
+  },
+});

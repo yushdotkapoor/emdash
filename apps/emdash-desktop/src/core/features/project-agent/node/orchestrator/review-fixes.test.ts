@@ -152,9 +152,9 @@ describe('review regressions', () => {
       ruleIds: [],
     });
     expect(result).toMatchObject({ ok: false, code: 'spawn-failed' });
-    const [worker] = listWorkers(host.store.db, agent.id);
-    expect(worker?.status).toBe('failed');
-    expect(host.acp.terminated).toContain(worker?.conversationId);
-    expect(host.channel.registered.has(worker?.conversationId ?? '')).toBe(false);
+    expect(listWorkers(host.store.db, agent.id)).toEqual([]);
+    // Only the agent's own session is left: the worker's was ended and taken off the channel.
+    expect(host.acp.terminated).toHaveLength(1);
+    expect([...host.channel.registered.keys()]).toEqual([agent.conversationId]);
   });
 });

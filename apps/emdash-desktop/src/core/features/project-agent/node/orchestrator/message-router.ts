@@ -27,7 +27,7 @@ import { applyWorkerEvent } from './worker-updates';
 /** Loop guard (spec 5.7): messages one agent may send another per minute. */
 export const PAIR_LIMIT_PER_MINUTE = 6;
 /** Loop guard (spec 5.7): messages a whole team may send per hour. */
-export const TEAM_LIMIT_PER_HOUR = 120;
+export const TEAM_LIMIT_PER_HOUR = 600;
 
 const MANAGER_ADDRESS = 'project-agent';
 const MANAGER_PREFIX = 'project-agent:';

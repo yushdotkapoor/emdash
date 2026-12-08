@@ -324,31 +324,35 @@ describe('spawn_worker', () => {
     expect(listWorkers(host.store.db, agent.id)).toEqual([]);
   });
 
-  it('leaves a failed worker with the reason when the session does not start', async () => {
+  it('keeps nothing of a worker whose session does not start', async () => {
     host.acp.failStart = 'claude: command not found';
+    const tasksBefore = host.tasks.size;
     const outcome = await callTool(host, agent.conversationId, 'spawn_worker', {
       ...BASE,
       role: 'implementer',
     });
-    expect(outcome).toMatchObject({ ok: false, code: 'spawn-failed' });
-    const [worker] = listWorkers(host.store.db, agent.id);
-    expect(worker).toMatchObject({ status: 'failed', ownsTask: true });
-    expect(worker?.statusReason).toContain('claude: command not found');
-    expect(worker?.endedAt).not.toBeNull();
-    // Its task stays, visible under the Project Agent, for the user to inspect or delete.
-    expect(host.tasks.has(worker?.taskId ?? '')).toBe(true);
+    expect(outcome).toMatchObject({
+      ok: false,
+      code: 'spawn-failed',
+      message: expect.stringContaining('claude: command not found'),
+    });
+    // It never ran: no worker is listed and the task made for it is gone again.
+    expect(listWorkers(host.store.db, agent.id)).toEqual([]);
+    expect(host.tasks.size).toBe(tasksBefore);
   });
 
-  it('records the worker before its task exists', async () => {
+  it('keeps nothing of a worker whose task could not be created', async () => {
     host.state.failTaskCreate = 'The worktree could not be created.';
     const outcome = await callTool(host, agent.conversationId, 'spawn_worker', {
       ...BASE,
       role: 'implementer',
     });
-    expect(outcome).toMatchObject({ ok: false, code: 'spawn-failed' });
-    const [worker] = listWorkers(host.store.db, agent.id);
-    expect(worker).toMatchObject({ status: 'failed' });
-    expect(worker?.statusReason).toContain('The worktree could not be created.');
+    expect(outcome).toMatchObject({
+      ok: false,
+      code: 'spawn-failed',
+      message: expect.stringContaining('The worktree could not be created.'),
+    });
+    expect(listWorkers(host.store.db, agent.id)).toEqual([]);
   });
 
   it('is a spawning worker while its session is starting', async () => {

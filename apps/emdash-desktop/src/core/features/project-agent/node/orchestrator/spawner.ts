@@ -10,7 +10,7 @@ import {
   buildWorkspaceConfigFromPreset,
   type WorkspaceConfig,
 } from '@core/primitives/workspaces/api';
-import { getWorker, insertWorker, listWorkers } from '../repo/workers-repo';
+import { deleteWorker, getWorker, insertWorker, listWorkers } from '../repo/workers-repo';
 import { withEventLabel } from './event-labels';
 import {
   errorMessage,
@@ -293,11 +293,27 @@ export function createSpawner(runtime: TeamRuntime, hooks: SpawnHooks) {
     } catch (error) {
       const reason = errorMessage(error);
       inFlight.delete(worker.id);
-      applyWorkerEvent(deps, worker.id, 'errored', reason);
       // The start may have got further on the host than its answer says. Nothing of a failed
       // worker is left running or able to report.
       await client.acp.terminate({ conversationId: worker.conversationId }).catch(() => {});
       await link.unregister(worker.conversationId).catch(() => {});
+      // A worker that never ran has nothing to show: it leaves the team, and the task made
+      // for it goes too. Its Project Agent learns why from this answer.
+      deleteWorker(db, worker.id);
+      deps.service.pokeTeam(agent.projectId);
+      try {
+        if (await deps.tasks.exists(worker.taskId)) {
+          await deps.tasks.delete(agent.projectId, worker.taskId);
+        }
+      } catch (cleanupError) {
+        deps.logger.warn(
+          'Project Agent: could not remove the task of a worker that did not start',
+          {
+            taskId: worker.taskId,
+            error: errorMessage(cleanupError),
+          }
+        );
+      }
       deps.logger.warn('Project Agent: worker did not start', {
         workerId: worker.id,
         error: reason,
@@ -305,7 +321,7 @@ export function createSpawner(runtime: TeamRuntime, hooks: SpawnHooks) {
       return err(
         toolFailure(
           'spawn-failed',
-          `The worker could not be started: ${reason}. It is listed as failed (id ${worker.id}).`
+          `The worker could not be started: ${reason}. Nothing of it was kept; spawn it again once the cause is fixed.`
         )
       );
     }
