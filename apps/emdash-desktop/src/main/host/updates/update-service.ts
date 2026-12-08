@@ -9,6 +9,7 @@ import { IS_CANARY, UPDATE_CHANNEL } from '@core/primitives/app-identity/api/app
 import { resolveAppVersion } from '@main/core/app/utils';
 import { log } from '@main/lib/logger';
 import { cancelRelaunchRequest, isSelfBuildEnabled, quitForSwap, runSelfBuild } from './self-build';
+import { canInstallSilently } from './silent-install';
 import { formatUpdaterError, getUpdaterErrorDetails, sanitizeUpdaterLogArgs } from './utils';
 
 let autoUpdater: typeof _electronUpdater.autoUpdater | undefined;
@@ -23,6 +24,23 @@ const ALLOW_DOWNGRADE = false;
 const CHECK_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
 const STARTUP_DELAY_MS = 30 * 1000; // 30 seconds
 const INSTALL_RESTART_GUARD_TIMEOUT_MS = 2 * 60 * 1000;
+const SILENT_CHECK_TIMEOUT_MS = 5 * 1000;
+
+/** Whether to install without the wizard. An error or a slow check keeps the wizard. */
+async function shouldInstallSilently(): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<boolean>((resolve) => {
+    timer = setTimeout(resolve, SILENT_CHECK_TIMEOUT_MS, false);
+  });
+  try {
+    return await Promise.race([canInstallSilently(), timeout]);
+  } catch (error) {
+    log.warn('Silent install check failed, keeping the wizard', { error });
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export interface UpdateState {
   status: 'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'installing' | 'error';
@@ -331,14 +349,16 @@ export class UpdateService implements Disposable {
       rollback('quitAndInstall timed out before app quit; allowing retry');
     }, INSTALL_RESTART_GUARD_TIMEOUT_MS);
 
-    setTimeout(() => {
+    const install = async () => {
+      const silent = await shouldInstallSilently();
       try {
         if (this.selfBuilt) quitForSwap();
-        else getAutoUpdater().quitAndInstall(false, true);
+        else getAutoUpdater().quitAndInstall(silent, true);
       } catch (error) {
         rollback(`quitAndInstall threw: ${formatUpdaterError(error)}`);
       }
-    }, 250);
+    };
+    setTimeout(() => void install(), 250);
   }
 
   async fetchReleaseNotes(): Promise<string | null> {

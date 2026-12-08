@@ -121,6 +121,7 @@ describe('deleting a worker task', () => {
     };
     const dependencies: TaskDeletionDependencies = {
       db: fixture.db,
+      forgetEditorBuffers: vi.fn(),
       runtimes,
       sessionCleanup: {
         resolve: vi.fn(async () => ({

@@ -51,6 +51,7 @@ import { loadStoredGitSettings } from '@core/features/projects/api/node/settings
 import type { ProjectSettingsService } from '@core/features/projects/api/node/settings/project-settings-service';
 import type { ProjectDeletionDependencies } from '@core/features/projects/node/operations/deleteProject';
 import { getProjectById } from '@core/features/projects/node/operations/getProjects';
+import { createPickedFolderGit } from '@core/features/projects/node/operations/picked-folder-git';
 import { createProjectsWireController } from '@core/features/projects/node/wire-controller';
 import type { GitLabRepositoryService } from '@core/features/repository/node/gitlab-repository-service';
 import { createRepositoryWireController } from '@core/features/repository/node/wire-controller';
@@ -139,6 +140,7 @@ export type DesktopControllerContext = {
   readonly github: Omit<Parameters<typeof createGithubWireController>[0], 'logger'>;
   readonly gitlabRepositories: GitLabRepositoryService;
   readonly gitCredentials: GitCredentialsService;
+  readonly getGitExecutable: (connectionId?: string) => string;
   readonly hostAvailability: HostAvailabilityService;
   readonly hostIsReachable: HostReachabilityProbe;
   readonly hostOperations: DesktopHostControllerOperations;
@@ -367,6 +369,8 @@ export const desktopNodeControllers = {
     create: ({
       db,
       gitCredentials,
+      getGitExecutable,
+      ssh,
       projectDeletion,
       projects,
       projectSettings,
@@ -379,6 +383,7 @@ export const desktopNodeControllers = {
         desktopDomainContracts.projects,
         createProjectsWireController({
           db,
+          pickedFolderGit: createPickedFolderGit(getGitExecutable, ssh.manager),
           placement: workspacePlacement,
           projectDeletion,
           projects,

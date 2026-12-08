@@ -4,6 +4,7 @@ import {
   LOCAL_HOST_REF,
   type HostRef,
 } from '@emdash/core/primitives/host/api';
+import { encodeResourceUri } from '@emdash/core/primitives/path/api';
 import { integrationPluginRegistry } from '@emdash/plugins/integrations';
 import { pullRequestsPluginRegistry } from '@emdash/plugins/pull-requests';
 import { repositoryPluginRegistry } from '@emdash/plugins/repository';
@@ -461,6 +462,8 @@ export async function bootServices(
       getMementosRuntimeClient,
       telemetry: telemetryService,
       evictFileSearchRoot: fileSearchRuntime.evictRoot,
+      forgetEditorBuffers: (path, host) =>
+        database.editorBuffer.clearBuffersUnder(encodeResourceUri({ host, path })),
     },
   });
   const projectAgentOrchestrator = bootProjectAgentOrchestrator({

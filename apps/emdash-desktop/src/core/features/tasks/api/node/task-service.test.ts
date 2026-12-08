@@ -132,7 +132,7 @@ it('does not repeat Host creation when a retry overlaps an already-committed tas
 describe('TaskService offline desktop mutations', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    operationMocks.deleteTask.mockResolvedValue(ok<void>());
+    operationMocks.deleteTask.mockResolvedValue(ok({ worktreeRemoved: true }));
     operationMocks.archiveTask.mockResolvedValue(undefined);
   });
 
@@ -165,6 +165,8 @@ describe('TaskService offline desktop mutations', () => {
 
     await expect(service.deleteTasks('project-1', ['task-1', 'task-2'])).resolves.toEqual({
       worktreeErrors: ['worktree stayed'],
+      // Only task-2's worktree was removed from disk.
+      removedWorktreeTaskIds: ['task-2'],
     });
     expect(deleted).toHaveBeenCalledTimes(2);
   });
@@ -207,7 +209,7 @@ describe('TaskService lifecycle interceptor', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    operationMocks.deleteTask.mockResolvedValue(ok<void>());
+    operationMocks.deleteTask.mockResolvedValue(ok({ worktreeRemoved: false }));
     operationMocks.archiveTask.mockResolvedValue(undefined);
     operationMocks.loadInterceptedTask.mockImplementation(async (_db: unknown, id: string) =>
       TYPES[id] ? { id, projectId: 'project-1', type: TYPES[id] } : null
@@ -270,7 +272,7 @@ describe('TaskService lifecycle interceptor', () => {
     const interceptor = intercept(service);
     await expect(
       service.deleteTasks('project-1', ['worker-task', 'agent-task', 'plain-task'])
-    ).resolves.toEqual({ worktreeErrors: [] });
+    ).resolves.toEqual({ worktreeErrors: [], removedWorktreeTaskIds: [] });
     expect(interceptor.delete).toHaveBeenCalledOnce();
     expect([...deletedIds()].sort()).toEqual(['agent-task', 'plain-task', 'worker-task']);
   });
@@ -280,6 +282,7 @@ describe('TaskService lifecycle interceptor', () => {
     intercept(service, ['worktree of a worker stayed']);
     await expect(service.deleteTasks('project-1', ['agent-task'])).resolves.toEqual({
       worktreeErrors: ['worktree of a worker stayed'],
+      removedWorktreeTaskIds: [],
     });
     await expect(service.delete({ taskId: 'agent-task' })).resolves.toMatchObject({
       success: false,
