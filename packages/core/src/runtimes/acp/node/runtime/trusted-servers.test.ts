@@ -163,6 +163,9 @@ async function startSession(mcpServers: ReturnType<typeof makeStartInput>['mcpSe
   const conversationId = 'conv-trust';
   const result = await rt.startSession(makeStartInput({ conversationId, mcpServers }), 'resume');
   expect(isOk(result)).toBe(true);
+  // A turn in flight: an idle session cancels a permission request as soon as it arrives.
+  h.agent.prompt.mockImplementationOnce(() => new Promise(() => {}));
+  await rt.sendPrompt(conversationId, { text: 'work' });
   const pending = () =>
     peek(rt.sessionLiveModels(conversationId)!.states.state)?.pendingPermissions ?? [];
   const request = (toolCall: unknown, options = claudeOptions) =>
