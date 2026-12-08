@@ -1,7 +1,9 @@
 import type { ChatCommands } from '@emdash/chat-ui';
 import type { ChatView } from '@emdash/chat-ui';
+import { Button } from '@emdash/ui/react/primitives';
+import { ArrowDown } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChatTranscript } from '@core/features/conversations/api/browser/chat/chat-transcript';
 import { conversationRegistry } from '@core/features/conversations/api/browser/stores/conversation-registry';
@@ -27,7 +29,12 @@ export const AcpSubagentPanel = observer(function AcpSubagentPanel() {
     : undefined;
   const iconSrc = useAgentIconSrc(providerId);
   const [footerSlot, setFooterSlot] = useState<HTMLElement | null>(null);
-  const handleReady = useCallback((view: ChatView) => setFooterSlot(view.composerSlot), []);
+  const viewRef = useRef<ChatView | null>(null);
+  const [atBottom, setAtBottom] = useState(true);
+  const handleReady = useCallback((view: ChatView) => {
+    viewRef.current = view;
+    setFooterSlot(view.composerSlot);
+  }, []);
 
   const commands = useMemo<ChatCommands>(() => {
     if (!store) return {};
@@ -60,6 +67,7 @@ export const AcpSubagentPanel = observer(function AcpSubagentPanel() {
         stickToBottom
         commands={commands}
         onReady={handleReady}
+        onAtBottomChange={setAtBottom}
         style={{ position: 'absolute', inset: 0 }}
       />
       {footerSlot &&
@@ -67,6 +75,22 @@ export const AcpSubagentPanel = observer(function AcpSubagentPanel() {
           <SubagentFooter iconSrc={iconSrc} config={store.config} info={store.info} />,
           footerSlot
         )}
+      {footerSlot && !atBottom
+        ? createPortal(
+            <div className="pointer-events-none absolute inset-x-0 bottom-full mb-2 flex justify-center">
+              <Button
+                variant="secondary"
+                icon
+                aria-label="Scroll to bottom"
+                onClick={() => viewRef.current?.scrollToBottom({ behavior: 'smooth' })}
+                className="pointer-events-auto rounded-full shadow-md"
+              >
+                <ArrowDown />
+              </Button>
+            </div>,
+            footerSlot
+          )
+        : null}
       {store.historyDropped ? (
         <p
           role="status"

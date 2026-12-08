@@ -40,6 +40,7 @@ import {
   createPaneDimensionSink,
   PaneDimensionProvider,
 } from '@core/primitives/workbench-shell/browser/tabs/pane-dimension-provider';
+import { TerminalScrollToBottom } from './terminal-scroll-to-bottom';
 
 type Props = {
   /**
@@ -386,7 +387,7 @@ const PtyPaneInner = forwardRef<{ focus: () => void }, Props>(
 
     return (
       <div
-        className={cn('terminal-pane flex h-full w-full min-w-0 bg', className)}
+        className={cn('terminal-pane relative flex h-full w-full min-w-0 bg', className)}
         style={{
           width: '100%',
           height: '100%',
@@ -412,6 +413,7 @@ const PtyPaneInner = forwardRef<{ focus: () => void }, Props>(
           onDragOver={(event) => event.preventDefault()}
           onDrop={handleDrop}
         />
+        <TerminalScrollToBottom terminal={pty.terminal} />
       </div>
     );
   }
