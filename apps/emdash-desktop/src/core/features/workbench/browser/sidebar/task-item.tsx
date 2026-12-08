@@ -1,3 +1,5 @@
+import { toast } from '@emdash/ui/react/primitives';
+import { Archive, Copy, Pencil, Pin, PinOff, RotateCcw, Trash2 } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
 import { openWorkerChat } from '@core/features/project-agent/api/browser/open-worker-chat';
 import { projectViewDef } from '@core/features/projects/contributions/views';
@@ -25,13 +27,14 @@ import {
 import { cn } from '@core/primitives/styling/browser/cn';
 import { selectCurrentPr } from '@root/src/core/services/pull-requests/api';
 import { PrBadge } from '@root/src/core/services/pull-requests/browser/components/pr-badge';
-import { AgentRowMenu } from './agent-row-menu';
+import { useRestartProjectAgentItem } from './agent-row-menu';
 import {
   ProjectAgentChevron,
   ProjectAgentTrailing,
   projectAgentRemovalWarning,
   type SidebarProjectAgent,
 } from './project-agent-row';
+import { RowMenu, type RowMenuItem } from './row-menu';
 import { SidebarMenuAction, SidebarMenuRow } from './sidebar-primitives';
 
 interface SidebarTaskItemProps {
@@ -122,6 +125,55 @@ export const SidebarTaskItem = observer(function SidebarTaskItem({
   const handleReconnect =
     workspaceStore?.connectionState != null ? () => workspaceStore.reconnect() : undefined;
 
+  // The three-dot menu lists what the right-click menu lists, in the same order.
+  const restartItem = useRestartProjectAgentItem(projectAgent);
+  const copyBranchName = () => {
+    if (!branchName) return;
+    navigator.clipboard.writeText(branchName).then(
+      () => toast('Branch name copied'),
+      () =>
+        toast.error('Copy failed', {
+          description: 'The branch name could not be copied to the clipboard.',
+        })
+    );
+  };
+  const menuItems: RowMenuItem[] = [
+    ...(canPin
+      ? [
+          task.data.isPinned
+            ? {
+                key: 'unpin',
+                label: 'Unpin task',
+                icon: PinOff,
+                onSelect: () => void task.setPinned(false),
+              }
+            : {
+                key: 'pin',
+                label: 'Pin task',
+                icon: Pin,
+                onSelect: () => void task.setPinned(true),
+              },
+        ]
+      : []),
+    { key: 'rename', label: 'Rename', icon: Pencil, onSelect: handleRename },
+    ...(handleReconnect
+      ? [{ key: 'reconnect', label: 'Reconnect', icon: RotateCcw, onSelect: handleReconnect }]
+      : []),
+    ...(restartItem ? [restartItem] : []),
+    { key: 'archive', label: 'Archive', icon: Archive, onSelect: handleArchive },
+    ...(branchName
+      ? [{ key: 'copy-branch', label: 'Copy branch name', icon: Copy, onSelect: copyBranchName }]
+      : []),
+    {
+      key: 'delete',
+      label: 'Delete',
+      icon: Trash2,
+      destructive: true,
+      separated: true,
+      onSelect: handleDelete,
+    },
+  ];
+
   return (
     <TaskContextMenu
       isPinned={task.data.isPinned}
@@ -170,11 +222,7 @@ export const SidebarTaskItem = observer(function SidebarTaskItem({
           ) : (
             <TaskSidebarTrailingSlot task={task} showTimestamp={showTimestamps} />
           )}
-          {projectAgent ? (
-            <AgentRowMenu
-              target={{ kind: 'project-agent', id: projectAgent.id, name: projectAgent.name }}
-            />
-          ) : null}
+          <RowMenu name={taskName || 'task'} items={menuItems} />
         </div>
       </SidebarMenuRow>
     </TaskContextMenu>

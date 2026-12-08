@@ -104,6 +104,27 @@ describe('restarting from the UI', () => {
     expect(lastPrompt(agent.conversationId)).toContain('restarted');
   });
 
+  it('removes a worker: its session ends, it leaves the team and the agent is told', async () => {
+    const worker = await spawn('Look around');
+    const kept = await spawn('Stays');
+    const before = promptsTo(agent.conversationId).length;
+
+    expect(await host.service.removeWorker({ workerId: worker.id })).toMatchObject({
+      success: true,
+    });
+    await settle();
+
+    expect(host.acp.terminated).toContain(worker.conversationId);
+    expect(getWorker(host.store.db, worker.id)).toBeNull();
+    expect(getWorker(host.store.db, kept.id)?.status).toBe('running');
+    expect(promptsTo(agent.conversationId)).toHaveLength(before + 1);
+    expect(lastPrompt(agent.conversationId)).toContain('removed your worker "Look around"');
+    expect(await host.service.removeWorker({ workerId: worker.id })).toMatchObject({
+      success: false,
+      error: { type: 'not-found' },
+    });
+  });
+
   it('says so when the worker or the agent is gone', async () => {
     expect(await host.service.restartWorker({ workerId: 'nope' })).toMatchObject({
       success: false,

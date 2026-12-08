@@ -10,6 +10,7 @@ import {
   WORKER_STATUS_LABELS,
   workerIndicatorStatus,
 } from '@core/features/project-agent/api/browser/worker-display';
+import { projectViewDef } from '@core/features/projects/contributions/views';
 import { taskViewDef } from '@core/features/tasks/contributions/views';
 import {
   useNavigate,
@@ -17,13 +18,14 @@ import {
   useWorkspaceSlots,
 } from '@core/primitives/navigation/browser/navigation-hooks';
 import type { Worker } from '@core/primitives/project-agent/api/types';
-import { AgentRowMenu } from './agent-row-menu';
+import { useWorkerMenuItems } from './agent-row-menu';
+import { RowMenu } from './row-menu';
 import { SidebarMenuAction, SidebarMenuRow } from './sidebar-primitives';
 
 /**
  * A worker nested under its Project Agent. It is not a task row: it cannot be dragged,
  * pinned, renamed or deleted from here. Clicking opens the worker's task and its chat tab;
- * the three-dot menu restarts it.
+ * the three-dot menu restarts or deletes it.
  */
 export const SidebarWorkerItem = observer(function SidebarWorkerItem({
   worker,
@@ -53,6 +55,11 @@ export const SidebarWorkerItem = observer(function SidebarWorkerItem({
     navigate(taskViewDef({ projectId: target.projectId, taskId: target.taskId }));
     openWorkerChat(target);
   };
+
+  // Deleting the worker whose task is open leaves nothing to show there.
+  const menuItems = useWorkerMenuItems(worker, () => {
+    if (isActive) navigate(projectViewDef({ projectId: worker.projectId }));
+  });
 
   return (
     <SidebarMenuRow
@@ -93,7 +100,7 @@ export const SidebarWorkerItem = observer(function SidebarWorkerItem({
             </Tooltip.Root>
           )}
         </span>
-        <AgentRowMenu target={{ kind: 'worker', id: worker.id, name: worker.title }} />
+        <RowMenu name={worker.title} items={menuItems} />
       </div>
     </SidebarMenuRow>
   );

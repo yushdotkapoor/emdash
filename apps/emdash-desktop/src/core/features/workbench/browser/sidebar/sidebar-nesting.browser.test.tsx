@@ -214,7 +214,7 @@ beforeEach(() => {
   projectAgentCollapseStore.resetForTests();
   seedProjectAgentsSetting(true);
   wire = seedProjectAgentWire(
-    { restartWorker, restartProjectAgent },
+    { restartWorker, restartProjectAgent, removeWorker },
     makeTeam({ agents: [makeAgent({ taskId: AGENT_TASK, rollup: 'working', workers })] })
   );
 });
@@ -225,6 +225,10 @@ afterEach(async () => {
 });
 
 const restartWorker = vi.fn(async (_input: { workerId: string }) => ({
+  success: true,
+  data: undefined,
+}));
+const removeWorker = vi.fn(async (_input: { workerId: string }) => ({
   success: true,
   data: undefined,
 }));
@@ -622,4 +626,40 @@ it('restarts the Project Agent from its three-dot menu', async () => {
   await vi.waitFor(() => expect(restartProjectAgent).toHaveBeenCalledTimes(1));
   expect(restartProjectAgent.mock.calls[0]?.[0]).toEqual({ projectAgentId: 'agent-1' });
   expect(restartWorker).not.toHaveBeenCalled();
+});
+
+it('deletes a worker from its three-dot menu: off the team first, then its task', async () => {
+  mount();
+  const openDelete = (h.openModals.deleteTaskModal ??= vi.fn(async () => ({ success: false })));
+  await openMenu('Fix retry logic');
+  await chooseItem('Delete');
+  await vi.waitFor(() => expect(openDelete).toHaveBeenCalledTimes(1));
+  expect(removeWorker).not.toHaveBeenCalled();
+  expect(h.manager.deleteTasks).not.toHaveBeenCalled();
+
+  openDelete.mockImplementationOnce(async () => ({
+    success: true,
+    data: { deleteWorktree: true, deleteBranch: false, deleteConversations: true },
+  }));
+  await openMenu('Fix retry logic');
+  await chooseItem('Delete');
+  await vi.waitFor(() => expect(h.manager.deleteTasks).toHaveBeenCalledTimes(1));
+  expect(removeWorker.mock.calls[0]?.[0]).toEqual({ workerId: 'w-fix' });
+  expect(h.manager.deleteTasks).toHaveBeenCalledWith(['task-worker-fix'], {
+    deleteWorktree: true,
+    deleteBranch: false,
+    deleteConversations: true,
+  });
+});
+
+it('gives every task row a three-dot menu with what right-click offers', async () => {
+  mount();
+  await openMenu('some ordinary task');
+  for (const name of ['Rename', 'Archive', 'Delete']) {
+    await expect.element(page.getByRole('menuitem', { name })).toBeInTheDocument();
+  }
+  // Restarting is for Project Agents only.
+  expect(page.getByRole('menuitem', { name: 'Restart Project Agent' }).query()).toBeNull();
+  await chooseItem('Archive');
+  await vi.waitFor(() => expect(h.manager.archiveTask).toHaveBeenCalledWith('task-plain'));
 });

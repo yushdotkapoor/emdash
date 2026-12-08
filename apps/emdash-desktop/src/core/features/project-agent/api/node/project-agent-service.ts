@@ -62,6 +62,7 @@ export type ProjectAgentOrchestratorDelegate = {
   createProjectAgent?(input: CreateProjectAgentInput): Promise<ServiceResult<ProjectAgent>>;
   stopWorker?(input: { workerId: string }): Promise<ServiceResult<void>>;
   restartWorker?(input: { workerId: string }): Promise<ServiceResult<void>>;
+  removeWorker?(input: { workerId: string }): Promise<ServiceResult<void>>;
   restartProjectAgent?(input: { projectAgentId: string }): Promise<ServiceResult<void>>;
 };
 
@@ -368,6 +369,12 @@ export class ProjectAgentService {
     const restart = this.orchestrator?.restartWorker;
     if (!restart) return err(notRunning());
     return restart(input);
+  }
+
+  async removeWorker(input: { workerId: string }): Promise<ServiceResult<void>> {
+    const remove = this.orchestrator?.removeWorker;
+    if (!remove) return err(notRunning());
+    return remove(input);
   }
 
   async restartProjectAgent(input: { projectAgentId: string }): Promise<ServiceResult<void>> {

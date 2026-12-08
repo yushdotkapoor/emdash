@@ -20,7 +20,7 @@ import {
   insertAgent,
   listAgents,
 } from '../repo/agents-repo';
-import { getWorker, getWorkerByConversation } from '../repo/workers-repo';
+import { deleteWorker, getWorker, getWorkerByConversation } from '../repo/workers-repo';
 import { createCascade, type Cascade } from './cascade';
 import { ChannelLink } from './channel-link';
 import { probeChannelSupport } from './channel-support';
@@ -154,6 +154,7 @@ export class ProjectAgentOrchestrator {
       createProjectAgent: (input) => this.createProjectAgent(input),
       stopWorker: (input) => this.stopWorker(input.workerId),
       restartWorker: (input) => this.restartWorker(input.workerId),
+      removeWorker: (input) => this.removeWorker(input.workerId),
       restartProjectAgent: (input) => this.restartProjectAgent(input.projectAgentId),
     });
     this.unregisterProvider = sessionMcpServerProviders.register(async (context) => {
@@ -449,6 +450,32 @@ export class ProjectAgentOrchestrator {
       this.observer.unwatch(worker.id);
       applyWorkerEvent(this.deps, worker.id, 'stopped', `Restart failed: ${sent.error.message}`);
       return err(projectAgentError('host-offline', sent.error.message));
+    }
+    return ok<void>(undefined);
+  }
+
+  /**
+   * The UI's removal of a worker: its session is ended and the worker with its reports is
+   * taken off the team, then its Project Agent is told. The worker's task is deleted by the
+   * caller afterwards, through the ordinary task deletion.
+   */
+  async removeWorker(workerId: string): Promise<ServiceResult<void>> {
+    const { db } = this.deps.service;
+    const worker = getWorker(db, workerId);
+    if (!worker) return err(projectAgentError('not-found', 'That worker no longer exists.'));
+    // Forced: a worker on a host that cannot be reached must still be removable.
+    await this.control.stop(worker, 'Removed by the user.', { force: true });
+    deleteWorker(db, worker.id);
+    this.deps.service.pokeTeam(worker.projectId);
+    const agent = getAgent(db, worker.projectAgentId);
+    if (agent) {
+      this.background(
+        this.observer.notifyProjectAgent(
+          agent,
+          { kind: 'team-change' },
+          `emdash notice: the user removed your worker "${worker.title}" (id ${worker.id}, ${worker.role}). It is gone with its task and can no longer be messaged. What it reported to you earlier still stands. Replace it only if its work is still needed.`
+        )
+      );
     }
     return ok<void>(undefined);
   }

@@ -1,67 +1,112 @@
-import { DropdownMenu, toast } from '@emdash/ui/react/primitives';
-import { Ellipsis, RotateCw } from 'lucide-react';
+import { toast } from '@emdash/ui/react/primitives';
+import { RotateCw, Trash2 } from 'lucide-react';
 import { getProjectAgentClient } from '@core/features/project-agent/api/browser/client';
+import { getTaskManagerStore } from '@core/features/tasks/api/browser/task-state/task-selectors';
 import { useOpenModal } from '@core/manifests/browser/modal-api';
+import type { Worker } from '@core/primitives/project-agent/api/types';
+import type { RowMenuItem } from './row-menu';
 
-type RestartTarget =
-  | { kind: 'project-agent'; id: string; name: string }
-  | { kind: 'worker'; id: string; name: string };
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 /**
- * The three-dot menu of a Project Agent row or a worker row in the sidebar. Restarting ends
- * the session and starts it again from its saved conversation, after a confirmation.
+ * "Restart Project Agent", for the menu of a Project Agent's task row: after a confirmation
+ * its own session is ended and started again from its saved conversation.
  */
-export function AgentRowMenu({ target }: { target: RestartTarget }) {
+export function useRestartProjectAgentItem(
+  agent: { id: string; name: string } | undefined
+): RowMenuItem | null {
   const openConfirm = useOpenModal('confirmActionModal');
-  const isAgent = target.kind === 'project-agent';
-  const label = isAgent ? 'Restart Project Agent' : 'Restart worker';
+  if (!agent) return null;
+  return {
+    key: 'restart-project-agent',
+    label: 'Restart Project Agent',
+    icon: RotateCw,
+    onSelect: () => {
+      void (async () => {
+        const outcome = await openConfirm({
+          title: 'Restart Project Agent?',
+          description: `"${agent.name}" will be interrupted and its session started again. Its conversation is kept and its workers are left as they are.`,
+          confirmLabel: 'Restart',
+        });
+        if (!outcome.success) return;
+        try {
+          const client = await getProjectAgentClient();
+          const result = await client.restartProjectAgent({ projectAgentId: agent.id });
+          if (result.success) toast.success(`Restarted "${agent.name}"`);
+          else toast.error('Could not restart', { description: result.error.message });
+        } catch (error) {
+          toast.error('Could not restart', { description: describe(error) });
+        }
+      })();
+    },
+  };
+}
+
+/**
+ * The menu of a worker row: restart it, or delete it. Deleting takes the worker off its team
+ * and then deletes its task the way any task is deleted, with the same choices.
+ */
+export function useWorkerMenuItems(worker: Worker, onDeleted: () => void): RowMenuItem[] {
+  const openConfirm = useOpenModal('confirmActionModal');
+  const openDeleteTask = useOpenModal('deleteTaskModal');
 
   const restart = async () => {
     const outcome = await openConfirm({
-      title: `${label}?`,
-      description: isAgent
-        ? `"${target.name}" will be interrupted and its session started again. Its conversation is kept and its workers are left as they are.`
-        : `"${target.name}" will be interrupted and its session started again. Its conversation and files are kept, and it is told to carry on.`,
+      title: 'Restart worker?',
+      description: `"${worker.title}" will be interrupted and its session started again. Its conversation and files are kept, and it is told to carry on.`,
       confirmLabel: 'Restart',
     });
     if (!outcome.success) return;
     try {
       const client = await getProjectAgentClient();
-      const result = isAgent
-        ? await client.restartProjectAgent({ projectAgentId: target.id })
-        : await client.restartWorker({ workerId: target.id });
-      if (result.success) toast.success(`Restarted "${target.name}"`);
+      const result = await client.restartWorker({ workerId: worker.id });
+      if (result.success) toast.success(`Restarted "${worker.title}"`);
       else toast.error('Could not restart', { description: result.error.message });
     } catch (error) {
-      toast.error('Could not restart', {
-        description: error instanceof Error ? error.message : String(error),
-      });
+      toast.error('Could not restart', { description: describe(error) });
     }
   };
 
-  return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger
-        render={
-          <button
-            type="button"
-            data-agent-row-menu={target.kind}
-            aria-label={`Actions for ${target.name}`}
-            className="flex size-5 shrink-0 items-center justify-center rounded-sm text-foreground-passive hover:bg-background-quaternary hover:text-foreground"
-            onMouseDown={(event) => event.stopPropagation()}
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => event.stopPropagation()}
-          >
-            <Ellipsis aria-hidden className="size-3.5" />
-          </button>
-        }
-      />
-      <DropdownMenu.Content className="min-w-44" onClick={(event) => event.stopPropagation()}>
-        <DropdownMenu.Item onClick={() => void restart()}>
-          <RotateCw aria-hidden className="size-3.5" />
-          {label}
-        </DropdownMenu.Item>
-      </DropdownMenu.Content>
-    </DropdownMenu.Root>
-  );
+  const remove = async () => {
+    const outcome = await openDeleteTask({
+      projectId: worker.projectId,
+      tasks: [{ taskId: worker.taskId, taskName: worker.title }],
+      note: 'The worker is stopped and leaves its Project Agent, together with the reports kept for it. What it already told the Project Agent stays in that chat.',
+    });
+    if (!outcome.success) return;
+    try {
+      const client = await getProjectAgentClient();
+      const result = await client.removeWorker({ workerId: worker.id });
+      if (!result.success) {
+        toast.error('Could not delete the worker', { description: result.error.message });
+        return;
+      }
+      // A worker of an earlier build shares its Project Agent's task, which must stay.
+      if (worker.ownsTask) {
+        const { deleteWorktree, deleteBranch, deleteConversations } = outcome.data;
+        await getTaskManagerStore(worker.projectId)?.deleteTasks([worker.taskId], {
+          deleteWorktree,
+          deleteBranch,
+          deleteConversations,
+        });
+      }
+      onDeleted();
+    } catch (error) {
+      toast.error('Could not delete the worker', { description: describe(error) });
+    }
+  };
+
+  return [
+    { key: 'restart', label: 'Restart worker', icon: RotateCw, onSelect: () => void restart() },
+    {
+      key: 'delete',
+      label: 'Delete',
+      icon: Trash2,
+      destructive: true,
+      separated: true,
+      onSelect: () => void remove(),
+    },
+  ];
 }

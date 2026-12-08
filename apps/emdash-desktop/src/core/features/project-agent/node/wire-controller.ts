@@ -49,6 +49,7 @@ export function createProjectAgentWireController(options: {
       createProjectAgent: (input) => service.createProjectAgent(input),
       stopWorker: (input) => service.stopWorker(input),
       restartWorker: (input) => service.restartWorker(input),
+      removeWorker: (input) => service.removeWorker(input),
       restartProjectAgent: (input) => service.restartProjectAgent(input),
       listFindings: ({ workerId }) => service.listFindings(workerId),
       readReport: ({ projectAgentId, name }) => service.readReport(projectAgentId, name),

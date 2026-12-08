@@ -7,7 +7,7 @@ import {
 } from '@core/primitives/project-agent/api/types';
 import { NON_TERMINAL_WORKER_STATUSES } from '@core/primitives/project-agent/api/worker-state';
 import type { ProjectAgentDb } from '../store/open-store';
-import { projectAgentWorkers } from '../store/schema';
+import { projectAgentFindings, projectAgentWorkers } from '../store/schema';
 
 type WorkerRow = typeof projectAgentWorkers.$inferSelect;
 
@@ -129,4 +129,12 @@ export function updateWorker(db: ProjectAgentDb, id: string, patch: WorkerPatch)
   if (patch.planItemId !== undefined) set.planItemId = patch.planItemId;
   if (Object.keys(set).length === 0) return;
   db.update(projectAgentWorkers).set(set).where(eq(projectAgentWorkers.id, id)).run();
+}
+
+/** Removes a worker and what it reported. Its task and conversation are not touched. */
+export function deleteWorker(db: ProjectAgentDb, id: string): void {
+  db.transaction((tx) => {
+    tx.delete(projectAgentFindings).where(eq(projectAgentFindings.workerId, id)).run();
+    tx.delete(projectAgentWorkers).where(eq(projectAgentWorkers.id, id)).run();
+  });
 }
