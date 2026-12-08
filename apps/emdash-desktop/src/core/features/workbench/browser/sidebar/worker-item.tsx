@@ -17,11 +17,13 @@ import {
   useWorkspaceSlots,
 } from '@core/primitives/navigation/browser/navigation-hooks';
 import type { Worker } from '@core/primitives/project-agent/api/types';
+import { AgentRowMenu } from './agent-row-menu';
 import { SidebarMenuAction, SidebarMenuRow } from './sidebar-primitives';
 
 /**
  * A worker nested under its Project Agent. It is not a task row: it cannot be dragged,
- * pinned, renamed or deleted from here. Clicking opens the worker's task and its chat tab.
+ * pinned, renamed or deleted from here. Clicking opens the worker's task and its chat tab;
+ * the three-dot menu restarts it.
  */
 export const SidebarWorkerItem = observer(function SidebarWorkerItem({
   worker,
@@ -91,6 +93,7 @@ export const SidebarWorkerItem = observer(function SidebarWorkerItem({
             </Tooltip.Root>
           )}
         </span>
+        <AgentRowMenu target={{ kind: 'worker', id: worker.id, name: worker.title }} />
       </div>
     </SidebarMenuRow>
   );

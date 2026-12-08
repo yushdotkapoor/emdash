@@ -214,7 +214,7 @@ beforeEach(() => {
   projectAgentCollapseStore.resetForTests();
   seedProjectAgentsSetting(true);
   wire = seedProjectAgentWire(
-    {},
+    { restartWorker, restartProjectAgent },
     makeTeam({ agents: [makeAgent({ taskId: AGENT_TASK, rollup: 'working', workers })] })
   );
 });
@@ -223,6 +223,15 @@ afterEach(async () => {
   unmount();
   await wire.dispose();
 });
+
+const restartWorker = vi.fn(async (_input: { workerId: string }) => ({
+  success: true,
+  data: undefined,
+}));
+const restartProjectAgent = vi.fn(async (_input: { projectAgentId: string }) => ({
+  success: true,
+  data: undefined,
+}));
 
 const workerRow = (title: string) => page.getByRole('button', { name: `Open worker ${title}` });
 
@@ -572,4 +581,45 @@ it('shows no Project Agent rows while the setting is off', async () => {
     .element(page.getByRole('button', { name: 'Open task some ordinary task' }))
     .toBeVisible();
   expect(rowLabels()).toEqual(['Open task some ordinary task']);
+});
+
+// The test page has no stylesheet, so rows overlap and a pointer click lands on a neighbour:
+// the menu is driven through the elements themselves.
+const openMenu = async (name: string) => {
+  const trigger = page.getByRole('button', { name: `Actions for ${name}` });
+  await expect.element(trigger).toBeInTheDocument();
+  (trigger.element() as HTMLElement).click();
+};
+const chooseItem = async (name: string) => {
+  const item = page.getByRole('menuitem', { name });
+  await expect.element(item).toBeInTheDocument();
+  (item.element() as HTMLElement).click();
+};
+
+it('restarts a worker from its three-dot menu, only after the confirmation', async () => {
+  mount();
+  const confirm = (h.openModals.confirmActionModal ??= vi.fn(async () => ({ success: false })));
+  await openMenu('Fix retry logic');
+  await chooseItem('Restart worker');
+  await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+  expect(restartWorker).not.toHaveBeenCalled();
+  // Opening the menu is not opening the worker.
+  expect(h.navigate).not.toHaveBeenCalled();
+
+  confirm.mockImplementationOnce(async () => ({ success: true }));
+  await openMenu('Fix retry logic');
+  await chooseItem('Restart worker');
+  await vi.waitFor(() => expect(restartWorker).toHaveBeenCalledTimes(1));
+  expect(restartWorker.mock.calls[0]?.[0]).toEqual({ workerId: 'w-fix' });
+});
+
+it('restarts the Project Agent from its three-dot menu', async () => {
+  mount();
+  const confirm = (h.openModals.confirmActionModal ??= vi.fn(async () => ({ success: false })));
+  confirm.mockImplementationOnce(async () => ({ success: true }));
+  await openMenu('Release manager');
+  await chooseItem('Restart Project Agent');
+  await vi.waitFor(() => expect(restartProjectAgent).toHaveBeenCalledTimes(1));
+  expect(restartProjectAgent.mock.calls[0]?.[0]).toEqual({ projectAgentId: 'agent-1' });
+  expect(restartWorker).not.toHaveBeenCalled();
 });

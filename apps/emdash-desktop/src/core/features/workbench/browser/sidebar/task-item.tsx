@@ -25,6 +25,7 @@ import {
 import { cn } from '@core/primitives/styling/browser/cn';
 import { selectCurrentPr } from '@root/src/core/services/pull-requests/api';
 import { PrBadge } from '@root/src/core/services/pull-requests/browser/components/pr-badge';
+import { AgentRowMenu } from './agent-row-menu';
 import {
   ProjectAgentChevron,
   ProjectAgentTrailing,
@@ -169,6 +170,11 @@ export const SidebarTaskItem = observer(function SidebarTaskItem({
           ) : (
             <TaskSidebarTrailingSlot task={task} showTimestamp={showTimestamps} />
           )}
+          {projectAgent ? (
+            <AgentRowMenu
+              target={{ kind: 'project-agent', id: projectAgent.id, name: projectAgent.name }}
+            />
+          ) : null}
         </div>
       </SidebarMenuRow>
     </TaskContextMenu>

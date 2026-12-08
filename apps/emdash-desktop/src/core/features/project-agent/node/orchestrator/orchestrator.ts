@@ -51,6 +51,7 @@ import { createTeamTools } from './team-tools';
 import { recordToolCall } from './tool-call-recorder';
 import { createToolHandlers } from './tool-handlers';
 import { createWorkerControl, type WorkerControl } from './worker-control';
+import { applyWorkerEvent } from './worker-updates';
 
 type ServiceResult<T> = Result<T, ProjectAgentError>;
 
@@ -73,6 +74,12 @@ export function isSupportedProvider(provider: string): boolean {
  * beyond live subscriptions: agents, workers, findings and messages live in the slice store.
  * One code path serves local and SSH projects, through the per-host runtime client.
  */
+const RESTART_REASON = 'Restarted by the user.';
+const WORKER_RESTART_TEXT =
+  'emdash notice: the user restarted you. Your session was ended and started again; your conversation so far is kept. Check where your work stands, carry on with your brief from there, and report with report_findings when you are done. If you had already reported and nothing is left to do, say so in one short report.';
+const AGENT_RESTART_TEXT =
+  'emdash notice: the user restarted your session. Your conversation so far is kept and your workers were left as they are. Call list_workers and get_plan to see where things stand, then carry on. Do not spawn replacements for workers that are still there.';
+
 const REHOME_ATTEMPTS = 60;
 const REHOME_RETRY_MS = 5_000;
 
@@ -146,6 +153,8 @@ export class ProjectAgentOrchestrator {
     this.deps.service.setOrchestrator({
       createProjectAgent: (input) => this.createProjectAgent(input),
       stopWorker: (input) => this.stopWorker(input.workerId),
+      restartWorker: (input) => this.restartWorker(input.workerId),
+      restartProjectAgent: (input) => this.restartProjectAgent(input.projectAgentId),
     });
     this.unregisterProvider = sessionMcpServerProviders.register(async (context) => {
       const identity = this.identify(context.conversationId);
@@ -413,6 +422,64 @@ export class ProjectAgentOrchestrator {
     if (!worker) return err(projectAgentError('not-found', 'That worker no longer exists.'));
     const stopped = await this.control.stop(worker, 'Stopped by the user.');
     if (!stopped.success) return err(projectAgentError('host-offline', stopped.error.message));
+    return ok<void>(undefined);
+  }
+
+  /**
+   * The UI's restart of a worker: its session is ended (when it has one), started again from
+   * its saved conversation, and told to carry on. A stopped or failed worker comes back.
+   */
+  async restartWorker(workerId: string): Promise<ServiceResult<void>> {
+    const { db } = this.deps.service;
+    const worker = getWorker(db, workerId);
+    if (!worker) return err(projectAgentError('not-found', 'That worker no longer exists.'));
+    const access = await this.access(worker.projectId);
+    if (!access.success) return err(projectAgentError('host-offline', access.error.message));
+    const stopped = await this.control.stop(worker, RESTART_REASON);
+    if (!stopped.success) return err(projectAgentError('host-offline', stopped.error.message));
+    const resumed = applyWorkerEvent(this.deps, worker.id, 'resumed');
+    if (!resumed) return err(projectAgentError('invalid', 'That worker cannot be restarted.'));
+    this.observer.watch(resumed, access.data.client, { mode: 'resumed' });
+    const sent = await this.observer.sendAssigned(
+      resumed,
+      { kind: 'notice', workerId: worker.id },
+      WORKER_RESTART_TEXT
+    );
+    if (!sent.success) {
+      this.observer.unwatch(worker.id);
+      applyWorkerEvent(this.deps, worker.id, 'stopped', `Restart failed: ${sent.error.message}`);
+      return err(projectAgentError('host-offline', sent.error.message));
+    }
+    return ok<void>(undefined);
+  }
+
+  /**
+   * The UI's restart of a Project Agent: its own session is ended and started again from its
+   * saved conversation. Its workers and their sessions are left as they are.
+   */
+  async restartProjectAgent(projectAgentId: string): Promise<ServiceResult<void>> {
+    const agent = getAgent(this.deps.service.db, projectAgentId);
+    if (!agent) return err(projectAgentError('not-found', 'That Project Agent no longer exists.'));
+    const access = await this.access(agent.projectId);
+    if (!access.success) return err(projectAgentError('host-offline', access.error.message));
+    const { client, link } = access.data;
+    try {
+      await client.acp.cancelTurn({ conversationId: agent.conversationId });
+      const terminated = await client.acp.terminate({ conversationId: agent.conversationId });
+      if (!terminated.success) throw new Error(errorMessage(terminated.error));
+      await link.unregister(agent.conversationId);
+    } catch (error) {
+      return err(
+        projectAgentError('host-offline', `The session could not be ended: ${errorMessage(error)}`)
+      );
+    }
+    const sent = await this.observer.deliver(
+      agent.projectId,
+      agent.conversationId,
+      { kind: 'notice' },
+      AGENT_RESTART_TEXT
+    );
+    if (!sent.success) return err(projectAgentError('host-offline', sent.error.message));
     return ok<void>(undefined);
   }
 

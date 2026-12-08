@@ -137,6 +137,18 @@ export const projectAgentContract = defineContract({
     data: z.void(),
     error: projectAgentErrorSchema,
   }),
+  /** Ends a worker's session, starts it again and tells it to carry on. */
+  restartWorker: fallible({
+    input: z.object({ workerId: z.string() }),
+    data: z.void(),
+    error: projectAgentErrorSchema,
+  }),
+  /** Ends a Project Agent's own session and starts it again; its workers are left alone. */
+  restartProjectAgent: fallible({
+    input: z.object({ projectAgentId: z.string() }),
+    data: z.void(),
+    error: projectAgentErrorSchema,
+  }),
   listFindings: procedure({
     input: z.object({ workerId: z.string() }),
     output: z.array(findingSchema),

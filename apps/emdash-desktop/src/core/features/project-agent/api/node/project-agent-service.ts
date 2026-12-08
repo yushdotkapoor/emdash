@@ -61,6 +61,8 @@ export type TeamPoke = { projectId: string };
 export type ProjectAgentOrchestratorDelegate = {
   createProjectAgent?(input: CreateProjectAgentInput): Promise<ServiceResult<ProjectAgent>>;
   stopWorker?(input: { workerId: string }): Promise<ServiceResult<void>>;
+  restartWorker?(input: { workerId: string }): Promise<ServiceResult<void>>;
+  restartProjectAgent?(input: { projectAgentId: string }): Promise<ServiceResult<void>>;
 };
 
 export type ProposeRuleChangeInput = {
@@ -360,6 +362,18 @@ export class ProjectAgentService {
     const create = this.orchestrator?.createProjectAgent;
     if (!create) return err(notRunning());
     return create(input);
+  }
+
+  async restartWorker(input: { workerId: string }): Promise<ServiceResult<void>> {
+    const restart = this.orchestrator?.restartWorker;
+    if (!restart) return err(notRunning());
+    return restart(input);
+  }
+
+  async restartProjectAgent(input: { projectAgentId: string }): Promise<ServiceResult<void>> {
+    const restart = this.orchestrator?.restartProjectAgent;
+    if (!restart) return err(notRunning());
+    return restart(input);
   }
 
   async stopWorker(input: { workerId: string }): Promise<ServiceResult<void>> {
