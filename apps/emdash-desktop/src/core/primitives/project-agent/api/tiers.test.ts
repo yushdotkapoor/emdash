@@ -3,15 +3,16 @@ import { DEFAULT_SETTINGS, permissionModeFor, resolveModel } from './tiers';
 import { projectAgentSettingsSchema } from './types';
 
 describe('tiers', () => {
-  it('never maps a default tier to haiku', () => {
-    for (const m of Object.values(DEFAULT_SETTINGS.tierMap.claude)) expect(m).not.toMatch(/haiku/i);
-    expect(JSON.stringify(DEFAULT_SETTINGS)).not.toMatch(/haiku/i);
+  it('maps only the light tier to haiku by default', () => {
+    const { light, ...rest } = DEFAULT_SETTINGS.tierMap.claude ?? {};
+    expect(light).toBe('haiku');
+    for (const m of Object.values(rest)) expect(m).not.toMatch(/haiku/i);
   });
 
   it('has the pinned defaults and they satisfy the settings schema', () => {
     expect(DEFAULT_SETTINGS).toEqual({
       version: '1',
-      tierMap: { claude: { light: 'sonnet', standard: 'opus', max: 'fable' }, codex: {} },
+      tierMap: { claude: { light: 'haiku', standard: 'opus', max: 'fable' }, codex: {} },
       autonomy: 'balanced',
       maxConcurrentWorkers: 4,
       defaultProvider: 'claude',
@@ -38,7 +39,7 @@ describe('tiers', () => {
   });
 
   it('resolves mapped tiers and treats a blank mapping as provider default', () => {
-    expect(resolveModel(DEFAULT_SETTINGS, 'claude', 'light')).toBe('sonnet');
+    expect(resolveModel(DEFAULT_SETTINGS, 'claude', 'light')).toBe('haiku');
     expect(resolveModel(DEFAULT_SETTINGS, 'claude', 'standard')).toBe('opus');
     expect(resolveModel(DEFAULT_SETTINGS, 'claude', 'max')).toBe('fable');
     const blank = { ...DEFAULT_SETTINGS, tierMap: { claude: { light: '  ' } } };

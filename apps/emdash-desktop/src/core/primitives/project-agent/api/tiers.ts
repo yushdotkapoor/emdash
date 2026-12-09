@@ -7,7 +7,7 @@ import type { Autonomy, ModelTier, ProjectAgentSettings } from './types';
 export const DEFAULT_SETTINGS: ProjectAgentSettings = {
   version: '1',
   tierMap: {
-    claude: { light: 'sonnet', standard: 'opus', max: 'fable' },
+    claude: { light: 'haiku', standard: 'opus', max: 'fable' },
     codex: {},
   },
   autonomy: 'balanced',

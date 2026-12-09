@@ -32,7 +32,8 @@ talks to its workers directly.
    Project Agent builds on those reports (investigate, then process, then
    implement, then review).
 6. Model choice per worker by tier, with a stated reason, and escalation when a
-   worker struggles. Haiku is never used by default. (Decided by the user.)
+   worker struggles. Haiku is the Light tier's default, and no other tier's. (Decided by the user
+   on 2026-12-08, replacing "Haiku is never used by default", to keep cheap work cheap.)
 7. Messaging: worker to worker, worker to Project Agent, Project Agent to
    Project Agent.
 8. The chat GUI is the default surface. Project Agents and workers always use it.
@@ -399,19 +400,22 @@ For any other pending permission, the orchestrator marks the worker
 user answers in that worker's chat as today. The Project Agent never answers
 permission prompts on a worker's behalf.
 
-The Project Agent's own session uses the mode the user picks when creating it.
+The Project Agent's own session uses the mode the user picks when creating it, and the
+Standard tier's model.
 
 ### 5.9 Model tiers
 
 | Tier | Used for | Claude default | Codex default |
 |---|---|---|---|
-| Light | reading, lookups, shallow investigation | `sonnet` | provider default until the user maps it |
+| Light | reading, lookups, narrow investigation, re-checking a small change | `haiku` | provider default until the user maps it |
 | Standard | deep investigation, implementation, reviews | `opus` | provider default until the user maps it |
 | Max | the hardest work | `fable` | provider default until the user maps it |
 
 - The mapping is per project and per provider, editable in the settings UI from
   the provider's reported model list.
-- Haiku is never a default.
+- Haiku is the default of the Light tier only.
+- The Project Agent's own session runs on the Standard tier's model, not the provider default.
+  The user can switch it from the chat.
 - A rule can constrain tiers in plain language (for example "reviewers run on
   Standard or above"); the Project Agent's brief tells it to honour such rules.
 - `tier_reason` is required on every spawn and shown on the worker.

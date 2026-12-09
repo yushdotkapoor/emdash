@@ -140,7 +140,7 @@ export type ReadMessagesInput = z.infer<typeof readMessagesInputSchema>;
 const sendMessage: ChannelToolDef = {
   name: 'send_message',
   description:
-    'Send a message to another agent. `to` is "project-agent" (your own Project Agent), a worker id, or "project-agent:<id>" for another Project Agent. The message is delivered to the recipient as a prompt. A Project Agent messaging one of its own workers may pass `planItemId` to assign that worker to the plan item the message is about.',
+    'Send a message to another agent. `to` is "project-agent" (your own Project Agent), a worker id, or "project-agent:<id>" for another Project Agent. The message is delivered to the recipient as a prompt. A message from a Project Agent to one of its own workers that stopped or finished brings that worker back with its context. A Project Agent messaging one of its own workers may pass `planItemId` to assign that worker to the plan item the message is about.',
   input: sendMessageInputSchema,
   delivery: 'acknowledge',
 };
@@ -158,13 +158,14 @@ export const TOOLSETS: Record<ToolsetId, ChannelToolDef[]> = {
     {
       name: 'spawn_worker',
       description:
-        'Start a worker agent. Choose its role, a short title, a complete brief, the lowest model tier that fits with the reason for it, and the ids of the project rules it will need. A reviewer needs `targetWorkerId` (the implementer to review). `baseRef` starts an implementer from another branch. Pass `planItemId` when the worker does the work of one item of your plan: the worker is assigned to that item, and an item that was `planned` becomes `in-progress`. Returns once the worker session has started.',
+        'Start a new worker agent. A new worker reads everything from scratch, so first check list_workers: a follow-up on what a worker already read or did goes to that worker with send_message instead (a reviewer is always new). Choose its role, a short title, a complete brief, the lowest model tier that fits with the reason for it (light runs the cheapest model and suits lookups, reading and narrow investigations), and the ids of the project rules it will need. A reviewer needs `targetWorkerId` (the implementer to review). `baseRef` starts an implementer from another branch. Pass `planItemId` when the worker does the work of one item of your plan: the worker is assigned to that item, and an item that was `planned` becomes `in-progress`. Returns once the worker session has started.',
       input: spawnWorkerInputSchema,
       delivery: 'wait',
     },
     {
       name: 'list_workers',
-      description: 'List your workers with their role, status, tier and model.',
+      description:
+        'List your workers with their title, role, status, tier, model and plan item, to find one that already knows the material before you spawn another.',
       input: empty,
       delivery: 'wait',
     },

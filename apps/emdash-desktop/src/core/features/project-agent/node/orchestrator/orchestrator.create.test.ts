@@ -45,7 +45,8 @@ describe('ProjectAgentOrchestrator.createProjectAgent', () => {
       taskId: agent.taskId,
       provider: 'claude',
       title: 'Release manager',
-      options: { mode: 'auto' },
+      // The Project Agent runs on the standard tier's model, not the provider default.
+      options: { mode: 'auto', model: 'opus' },
     });
     expect(conversation?.initialQueue).toHaveLength(1);
     expect(conversation?.initialQueue[0]?.hiddenContext).toBe(MANAGER_BRIEF);
@@ -56,6 +57,18 @@ describe('ProjectAgentOrchestrator.createProjectAgent', () => {
     expect(host.service.teamView('p1').hostSupport).toBe('supported');
     // Nothing was started: the session opens when the user opens the chat.
     expect(host.acp.started).toEqual([]);
+  });
+
+  it('leaves a Project Agent on the provider default when its standard tier is unmapped', async () => {
+    await orchestrator.attachHost(LOCAL_HOST_REF);
+    // Codex tiers start unmapped.
+    const result = await orchestrator.createProjectAgent({
+      ...INPUT,
+      provider: 'codex',
+      mode: 'agent',
+    });
+    if (!result.success) throw new Error(result.error.message);
+    expect(host.conversations.get(result.data.conversationId)?.options).toEqual({ mode: 'agent' });
   });
 
   it('serves the wire procedure through the service once started', async () => {

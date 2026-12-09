@@ -150,6 +150,7 @@ export function createTeamTools(parts: TeamToolParts): ToolHandlers {
           requestedModel: worker.requestedModel,
           effectiveModel: worker.effectiveModel,
           targetWorkerId: worker.targetWorkerId,
+          planItemId: worker.planItemId ?? null,
         })),
       })
     ),

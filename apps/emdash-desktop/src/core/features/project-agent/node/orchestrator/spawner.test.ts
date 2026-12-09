@@ -311,7 +311,7 @@ describe('spawn_worker', () => {
     expect(codex.requestedModel).toBeNull();
 
     const light = await spawn({ role: 'investigator', tier: 'light' });
-    expect(light.requestedModel).toBe('sonnet');
+    expect(light.requestedModel).toBe('haiku');
   });
 
   it('rejects a provider the feature does not run on', async () => {

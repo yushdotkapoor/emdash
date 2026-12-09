@@ -286,10 +286,10 @@ it('changes one tier and sends the settings with only that tier changed', async 
   mount();
   const max = page.getByRole('combobox', { name: 'Claude Code max model' });
   await expect.element(max).toBeVisible();
-  // The stored mapping shows as stored; Haiku is offered but nothing selects it for the user.
+  // The stored mapping shows as stored: the light tier defaults to Haiku.
   await expect
     .element(page.getByRole('combobox', { name: 'Claude Code light model' }))
-    .toHaveTextContent('Sonnet');
+    .toHaveTextContent('Haiku');
   await max.click();
   await expect.element(page.getByRole('option', { name: 'Haiku' })).toBeVisible();
   await expect.element(page.getByRole('option', { name: 'Provider default' })).toBeVisible();
@@ -302,7 +302,7 @@ it('changes one tier and sends the settings with only that tier changed', async 
       ...DEFAULT_SETTINGS,
       tierMap: {
         ...DEFAULT_SETTINGS.tierMap,
-        claude: { light: 'sonnet', standard: 'opus', max: 'opus' },
+        claude: { light: 'haiku', standard: 'opus', max: 'opus' },
       },
     },
   });

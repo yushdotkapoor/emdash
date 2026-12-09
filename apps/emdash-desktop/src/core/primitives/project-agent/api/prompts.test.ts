@@ -193,7 +193,7 @@ describe('composeFindingNotice', () => {
 });
 
 describe('MANAGER_BRIEF', () => {
-  it('is version 2', () => expect(MANAGER_BRIEF_VERSION).toBe(2));
+  it('is version 3', () => expect(MANAGER_BRIEF_VERSION).toBe(3));
 
   it('tells the agent to plan first and to keep the plan current', () => {
     expect(MANAGER_BRIEF).toContain('plan_set');
