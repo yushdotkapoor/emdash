@@ -69,6 +69,20 @@ it('comments on selected text, lists the draft, edits it and sends', async () =>
   expect(onSend).toHaveBeenCalledTimes(1);
 });
 
+it('keeps the comment button while the chat scrolls under the selection', async () => {
+  const store = new ChatAnnotationsStore();
+  await render(<Harness store={store} onSend={() => {}} />);
+  select('agent');
+  await expect.element(page.getByRole('button', { name: 'Comment' })).toBeInTheDocument();
+  // A chat the agent is writing in scrolls by itself, many times a second.
+  const scroller = page.getByTestId('agent').element().parentElement;
+  for (let i = 0; i < 5; i++) {
+    scroller?.dispatchEvent(new Event('scroll'));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+  await expect.element(page.getByRole('button', { name: 'Comment' })).toBeInTheDocument();
+});
+
 it('offers no comment for text selected in the composer', async () => {
   const store = new ChatAnnotationsStore();
   await render(<Harness store={store} onSend={() => {}} />);

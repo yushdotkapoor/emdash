@@ -78,14 +78,22 @@ export function ChatSelectionAnnotator({
       const selection = window.getSelection();
       if (!selection || selection.isCollapsed) setPicked(null);
     };
+    // A live chat scrolls on its own as the agent writes, so a scroll must not dismiss the
+    // button: it follows the selection instead, and goes only when the selection does.
+    let frame = 0;
     const onScroll = () => {
-      if (!editingRef.current) setPicked(null);
+      if (editingRef.current || frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        read();
+      });
     };
     document.addEventListener('mouseup', later);
     document.addEventListener('keyup', later);
     document.addEventListener('selectionchange', onSelectionChange);
     root.addEventListener('scroll', onScroll, true);
     return () => {
+      if (frame) window.cancelAnimationFrame(frame);
       document.removeEventListener('mouseup', later);
       document.removeEventListener('keyup', later);
       document.removeEventListener('selectionchange', onSelectionChange);
