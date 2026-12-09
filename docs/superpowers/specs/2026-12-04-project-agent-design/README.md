@@ -668,8 +668,9 @@ provider by default.
   sent again with the first prompt. The app starts the new session itself for a Project
   Agent and for a worker still at work, since nobody may have the chat open; a worker that
   already reported or stopped stays so until its Project Agent messages it.
-- **Where to switch.** The chat's menu in the task sidebar has "Continue on Codex" (or
-  Claude) for every chat-mode chat; the new chat opens in a tab when it is ready.
+- **Where to switch.** The right-click menu of a chat's tab, and of the chat in the task
+  sidebar's conversation list, has "Continue on Codex" (or Claude) for every chat-mode
+  chat; the new chat opens in a tab when it is ready.
 - **Asked, not automatic.** When a chat's last turn ends with the provider's limit message
   ("You've hit your … limit · resets …"), a banner above the chat offers to continue on the
   other provider. In a Project Agent's chat it also offers to move the Project Agent and its

@@ -1,6 +1,10 @@
 import { AgentStatus } from '@emdash/ui/react/components';
 import { observer } from 'mobx-react-lite';
 import { formatConversationTitleForDisplay } from '@core/features/conversations/api/browser/conversation-title-utils';
+import {
+  switchChatProvider,
+  switchTarget,
+} from '@core/features/conversations/api/browser/provider-switch';
 import { conversationRegistry } from '@core/features/conversations/api/browser/stores/conversation-registry';
 import type { TaskTabContext } from '@core/features/workbench/api/browser/tabs/task-tab-context';
 import { MAX_CONVERSATION_TITLE_LENGTH } from '@core/primitives/conversations/api';
@@ -52,6 +56,7 @@ export const AcpChatTabBarItem = observer(function AcpChatTabBarItem({
   const label = conversation
     ? formatConversationTitleForDisplay(conversation.data.providerId, conversation.data.title)
     : 'ACP Chat';
+  const switchTo = switchTarget(providerId);
 
   return (
     <GenericTabItem
@@ -75,6 +80,22 @@ export const AcpChatTabBarItem = observer(function AcpChatTabBarItem({
           shortcut: { commandId: 'workbench.tabRename' },
           run: () => host.requestRename(tab.tabId),
         },
+        ...(switchTo
+          ? [
+              {
+                id: 'conversation:switch-provider',
+                label: `Continue on ${switchTo.name}`,
+                group: 'provider',
+                run: async () => {
+                  const next = await switchChatProvider(
+                    { taskId: store.taskId, conversationId: store.conversationId },
+                    switchTo.provider
+                  );
+                  if (next) host.openKind('acp-chat', { conversationId: next });
+                },
+              },
+            ]
+          : []),
       ]}
       renameValue={rawTitle}
       renameMaxLength={MAX_CONVERSATION_TITLE_LENGTH}
