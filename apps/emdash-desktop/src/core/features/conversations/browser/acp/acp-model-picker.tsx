@@ -2,6 +2,7 @@ import { Radio } from '@base-ui/react/radio';
 import { RadioGroup } from '@base-ui/react/radio-group';
 import {
   acceptsProviderValue,
+  providerChoiceItems,
   providerChoices,
   type ProviderConfigOption,
   type ProviderOptionValues,
@@ -92,7 +93,7 @@ function renderChoices(
   renderChoice: (choice: Choice) => ReactNode,
   renderGroup: (id: string, name: string, children: ReactNode) => ReactNode
 ) {
-  return option.options.map((item) =>
+  return providerChoiceItems(option).map((item) =>
     'group' in item
       ? renderGroup(item.group, item.name, item.options.map(renderChoice))
       : renderChoice(item)
@@ -144,13 +145,14 @@ function ModelChoices({
     [otherProviders]
   );
   const choices = useMemo(() => providerChoices(option), [option]);
+  const items = useMemo(() => providerChoiceItems(option), [option]);
   const groups = useMemo(() => {
     const others = otherProviders ?? [];
-    if (!option.options.some((item) => 'group' in item) && others.length === 0) return null;
+    if (!items.some((item) => 'group' in item) && others.length === 0) return null;
     // Base UI expects either a flat list or a list of groups. Keep each run
     // of top-level choices in place without inventing a visible heading.
     const result: { key: string; name?: string; items: Choice[] }[] = [];
-    for (const item of option.options) {
+    for (const item of items) {
       if ('group' in item) {
         result.push({ key: `group:${item.group}`, name: item.name, items: item.options });
       } else {
@@ -173,7 +175,7 @@ function ModelChoices({
       });
     }
     return result;
-  }, [option.options, otherProviders, providerName]);
+  }, [items, otherProviders, providerName]);
   const renderItem = (choice: Choice) => (
     <Combobox.Item
       key={choice.value}
