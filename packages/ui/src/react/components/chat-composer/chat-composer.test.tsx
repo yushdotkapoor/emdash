@@ -35,6 +35,29 @@ describe('ChatComposer', () => {
     expect(remove).toHaveBeenCalledWith('a');
   });
 
+  it('folds a long queue away from its header, and shows it again', () => {
+    const { getByRole, queryByRole } = render(
+      <ChatComposer
+        onSubmit={vi.fn()}
+        onEditQueuedPrompt={vi.fn()}
+        onReorderQueuedPrompts={vi.fn()}
+        onSendQueuedPromptNow={vi.fn()}
+        onDeleteQueuedPrompt={vi.fn()}
+        queuedPrompts={Array.from({ length: 35 }, (_, index) => ({
+          id: `p${index}`,
+          text: `prompt ${index}`,
+        }))}
+      />
+    );
+    const header = getByRole('button', { name: /Queued prompts \(35\)/ });
+    expect(header.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(header);
+    expect(header.getAttribute('aria-expanded')).toBe('false');
+    expect(queryByRole('button', { name: 'Delete queued prompt 1' })).toBeNull();
+    fireEvent.click(header);
+    expect(getByRole('button', { name: 'Delete queued prompt 1' })).toBeTruthy();
+  });
+
   it('shows startup failures on the MCP trigger and affected server, including while disabled', async () => {
     const { getByRole, findByRole, queryByText, getByText } = render(
       <ChatComposer

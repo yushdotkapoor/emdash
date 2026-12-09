@@ -39,10 +39,21 @@ export const header = style({
   display: 'flex',
   alignItems: 'center',
   gap: '0.375rem',
+  border: 0,
+  backgroundColor: 'transparent',
+  font: 'inherit',
+  textAlign: 'left',
+  cursor: 'pointer',
+  borderRadius: tokenVars.radiusMd,
   paddingLeft: '0.25rem',
   paddingRight: '0.25rem',
   color: vars.foregroundMuted,
   lineHeight: 1.375,
+  outline: 'none',
+  selectors: {
+    '&:hover': { backgroundColor: vars.surfaceHover },
+    '&:focus-visible': { boxShadow: `0 0 0 1px ${vars.border1}` },
+  },
 });
 
 export const headerIcon = style({
@@ -56,10 +67,18 @@ export const headerStrong = style({
   color: vars.foreground,
 });
 
+// A long queue scrolls inside the band instead of pushing the conversation off screen:
+// four and a half rows show, so the cut row says there is more.
 export const list = style({
   display: 'flex',
   flexDirection: 'column',
   gap: '0.25rem',
+  maxHeight: '9.5rem',
+  overflowY: 'auto',
+  overscrollBehavior: 'contain',
+  selectors: {
+    '&[hidden]': { display: 'none' },
+  },
 });
 
 export const row = style({

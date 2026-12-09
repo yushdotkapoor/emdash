@@ -1,6 +1,6 @@
 import { Button } from '@react/primitives/button';
 import { cx } from '@styles/utilities/cx';
-import { ArrowUp, GripVertical, Pencil, Trash2 } from 'lucide-react';
+import { ArrowUp, ChevronDown, ChevronRight, GripVertical, Pencil, Trash2 } from 'lucide-react';
 import * as React from 'react';
 import * as styles from './queued-prompts-band.css';
 
@@ -41,6 +41,7 @@ export function QueuedPromptsBand({
 }: QueuedPromptsBandProps) {
   const [draggingId, setDraggingId] = React.useState<string | null>(null);
   const [dragOverId, setDragOverId] = React.useState<string | null>(null);
+  const [collapsed, setCollapsed] = React.useState(false);
   const ids = prompts.map((prompt) => prompt.id);
   const editLeftQueue = editingPrompt && !ids.includes(editingPrompt.id);
   const rows = editLeftQueue ? [...prompts, editingPrompt] : prompts;
@@ -84,18 +85,31 @@ export function QueuedPromptsBand({
   };
 
   if (rows.length === 0) return null;
+  // A prompt being edited stays in sight: its row carries the status and the discard button.
+  const listShown = !collapsed || !!editingPrompt;
 
   return (
     <div className={cx(styles.band, connectToBandBelow && styles.bandConnectedBelow, className)}>
       {prompts.length > 0 && (
-        <div className={styles.header}>
+        <button
+          type="button"
+          className={styles.header}
+          aria-expanded={listShown}
+          title={listShown ? 'Hide queued prompts' : 'Show queued prompts'}
+          onClick={() => setCollapsed((current) => !current)}
+        >
+          {listShown ? (
+            <ChevronDown className={styles.headerIcon} aria-hidden />
+          ) : (
+            <ChevronRight className={styles.headerIcon} aria-hidden />
+          )}
           <span>
             <span className={styles.headerStrong}>Queued prompts</span> ({prompts.length})
           </span>
-        </div>
+        </button>
       )}
 
-      <div className={styles.list}>
+      <div className={styles.list} hidden={!listShown}>
         {rows.map((prompt, index) => {
           const isEditing = editingPrompt?.id === prompt.id;
           return (
