@@ -213,15 +213,16 @@ Paths under "Desktop" are relative to `apps/emdash-desktop/src/`.
 | **Desktop** `main/gateway/desktop-workers.ts`, `runtime-broker.ts`, `core/manifests/node/workers.ts` | run the `agent-channel` worker locally |
 | `main/bootstrap/boot/phases/services.ts`, `gateway.ts`, `infrastructure.ts`, `boot/wiring.ts` | boot the service and orchestrator, follow host attach and detach, run the install URL upgrade |
 | `core/manifests/` (`controllers`, `domain-contracts`, `settings-contributions`, `browser-contributions`, `scope-catalog`, `command-catalog`, `command-palette-catalog`, `memento-catalog`) | register the slice's contributions |
-| `core/features/conversations/node/wire-controller.ts` | consults `sessionMcpServerProviders`; exports `resolveHeadlessAcpStartInput`; the `switchDeps` block, `switchProvider`, `conversationProviderSwitch.set(...)`, the `acp.switchProvider` handler and `describeError` (provider switch) |
-| `core/features/conversations/api/contract.ts` | `acp.switchProvider` |
+| `core/features/conversations/node/wire-controller.ts` | consults `sessionMcpServerProviders`; exports `resolveHeadlessAcpStartInput`; the `switchDeps` block, `switchProvider`, `conversationProviderSwitch.set(...)`, the `acp.switchProvider` and `acp.earlierTurns` handlers and `describeError` (provider switch) |
+| `core/features/conversations/api/contract.ts` | `acp.switchProvider` and `acp.earlierTurns` |
 | `core/features/conversations/contributions/browser.ts` | registers the usage-limit banner (`usageLimitChatBanner`) |
-| `core/features/conversations/contributions/browser/sidebar-conversations-list.tsx` | "Continue on Codex/Claude" in a chat's menu: the `provider-switch` import, `useTabLayout`, `switchTo`, `handleSwitchProvider` and the menu item |
 | `core/features/conversations/contributions/settings.ts` | chat (`acp`) is the default transport |
-| `core/features/conversations/browser/acp/acp-chat-tab-provider.tsx` | hosts chat banners; "Continue on Codex/Claude" in the chat tab's menu (the `provider-switch` import, `switchTo` and the `conversation:switch-provider` command) |
+| `core/features/conversations/browser/acp/acp-chat-tab-provider.tsx` | hosts chat banners |
 | `core/features/conversations/browser/acp/acp-chat-panel.tsx` | emdash slash commands in the composer: the `useLocalSlashCommands(store, promptLibrary)` call and its import, `localSlash.interceptSubmit(value)` in `handleSubmit` (and its dependency), `localSlash.withLocalItems(...)` in `querySlashItems` (and its dependency), `onCommand={localSlash.onCommand}` on the composer, and `<UnknownSlashCommandHint />` above it |
-| `core/features/conversations/browser/acp/acp-chat-store.ts` | chat items pass through the registered mappers: the `createChatItemMapping` import, the `_itemMapping` field, `this._itemMapping = createChatItemMapping(this);` in the constructor, `this._itemMapping.dispose();` in `dispose`, `this._itemMapping.page(history.data)` around both `applyPage` arguments, and `this._itemMapping.source(...)` around the session state handed to `connectSession` |
-| `core/features/conversations/browser/acp/acp-chat-store.ts` (provider switch) | `lastAssistantText` (field, `observable` entry, set at the end of `_syncMessageCount`) for the usage-limit banner |
+| `core/features/conversations/browser/acp/acp-chat-store.ts` | chat items pass through the registered mappers: the `createChatItemMapping` import, the `_itemMapping` field, `this._itemMapping = createChatItemMapping(this);` in the constructor, `this._itemMapping.dispose();` in `dispose`, `this._itemMapping.page(this._withEarlierTurns(history.data))` around both `applyPage` arguments, and `this._itemMapping.source(...)` around the session state handed to `connectSession` |
+| `core/features/conversations/browser/acp/acp-chat-store.ts` (provider switch) | `lastAssistantText` (field, `observable` entry, set at the end of `_syncMessageCount`) for the usage-limit banner; `modelPickerOpen` and `setModelPickerOpen`; `_earlierTurns`, `_loadEarlierTurns()` (called in the constructor) and `_withEarlierTurns(...)` around `history.data` at both `applyPage` sites |
+| `core/features/conversations/browser/acp/acp-model-picker.tsx` | other providers' models: `OtherProviderModels`, the `providerName`/`otherProviders`/`onSwitchProvider` props of `ModelChoices` and the `switches` map in it, and the `otherProviders`/`onSwitchProvider`/`open`/`onOpenChange` props of `AcpModelPicker` |
+| `core/features/conversations/browser/acp/acp-chat-panel.tsx` (provider switch) | `otherProviders` in `AcpChatPanel` (from `useAgents`) passed through `ComposerForStore`, `confirmProviderSwitch(...)` in the picker's `onSwitchProvider`, and the picker props that use them |
 | `core/features/conversations/browser/acp/acp-chat-store.ts` (again) | prompts the app sent stay out of the queue list: the `chatItemMappers` import, `_isHostPrompt`, its filter in `queuedPrompts`, and the order built in `reorderQueuedPrompts` so hidden prompts keep their places |
 | **Chat UI** `packages/chat-ui/src/model.ts`, `src/state/transcript.ts` | `ephemeral` on `ChatEventCard`; `withoutEphemeral` drops such cards when the active turn is committed or replaced |
 | `core/features/conversations/browser/acp/acp-chat-panel.tsx` (again) | event card buttons: `onEventAction: (arg) => runChatEventAction(store, arg),` in the transcript commands, and its import |
@@ -240,12 +241,14 @@ Paths under "Desktop" are relative to `apps/emdash-desktop/src/`.
 
 The conversations slice holds the switch in files of its own: `api/node/provider-switch.ts`
 (the `providerSwitchHooks` registry and the `conversationProviderSwitch` seam),
-`node/switch-provider.ts` (the Markdown handoff and the switch itself), `api/browser/provider-switch.ts`
-(the renderer call, usage-limit detection and the `registerUsageLimitAction` registry) and
+`node/switch-provider.ts` (the copied turns, the Markdown handoff and the switch itself),
+`api/browser/provider-switch.ts` (the renderer call, usage-limit detection and the
+`registerTeamSwitch` registry), `browser/acp/switch-provider-flow.ts` (the confirmation),
+`browser/acp/earlier-turns.ts` (the copied turns placed in front of the history) and
 `browser/acp/usage-limit-banner.tsx`. The Project Agent slice registers its hook in
 `orchestrator.start()` (`node/orchestrator/provider-switch-hook.ts`) so a moved worker or
-Project Agent points at its new chat, and its "Move the team" action from
-`contributions/browser.ts` (`browser/team-usage-limit-action.ts`).
+Project Agent points at its new chat, and its team switch from `contributions/browser.ts`
+(`browser/team-switch.ts`).
 
 ### Chat cards
 

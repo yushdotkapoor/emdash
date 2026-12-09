@@ -19,17 +19,19 @@ export function providerDisplayName(providerId: string | null | undefined): stri
 }
 
 /**
- * Continues a chat on another provider. Resolves with the new chat's id once the app lists
- * it, or null when the move failed; the failure is shown as a toast.
+ * Continues a chat on another provider, on `model` when given. Resolves with the new chat's
+ * id once the app lists it, or null when the move failed; the failure is shown as a toast.
  */
 export async function switchChatProvider(
   target: { taskId: string; conversationId: string },
-  provider: string
+  provider: string,
+  model?: string
 ): Promise<string | null> {
   const client = await getConversationsClient();
   const result = await client.acp.switchProvider({
     conversationId: target.conversationId,
     provider,
+    ...(model ? { model } : {}),
   });
   if (!result.success) {
     toast.error('The chat could not be moved', { description: result.error.message });
@@ -51,35 +53,37 @@ export async function waitForConversation(taskId: string, conversationId: string
   }
 }
 
-/** An extra way out a slice offers on the usage-limit banner of its own chats. */
-export type UsageLimitAction = {
-  label: string;
-  /** Moves what it moves; resolves with the chat to open, or null to stay. */
-  run(): Promise<string | null>;
+/** How a slice moves the rest of a team along with one of its chats. */
+export type TeamSwitch = {
+  /** The other chats that would move too. */
+  count: number;
+  /** Moves the chat, on `model`, and the others; resolves with the chat to open, or null. */
+  run(model: string | undefined): Promise<string | null>;
 };
-export type UsageLimitActionProvider = (target: {
+export type TeamSwitchProvider = (target: {
   projectId: string;
   taskId: string;
   conversationId: string;
   toProvider: string;
-}) => UsageLimitAction | null;
+}) => TeamSwitch | null;
 
-const actionProviders = new Set<UsageLimitActionProvider>();
+const teamSwitchProviders = new Set<TeamSwitchProvider>();
 
-/** Registers an extra action for the usage-limit banner. Returns the undo. */
-export function registerUsageLimitAction(provider: UsageLimitActionProvider): () => void {
-  actionProviders.add(provider);
+/** Registers a slice's team switch. Returns the undo. */
+export function registerTeamSwitch(provider: TeamSwitchProvider): () => void {
+  teamSwitchProviders.add(provider);
   return () => {
-    actionProviders.delete(provider);
+    teamSwitchProviders.delete(provider);
   };
 }
 
-export function usageLimitActions(
-  target: Parameters<UsageLimitActionProvider>[0]
-): UsageLimitAction[] {
-  return [...actionProviders]
-    .map((provider) => provider(target))
-    .filter((action): action is UsageLimitAction => action !== null);
+/** The team switch of the slice that owns the chat; null when no team would move with it. */
+export function teamSwitchFor(target: Parameters<TeamSwitchProvider>[0]): TeamSwitch | null {
+  for (const provider of teamSwitchProviders) {
+    const team = provider(target);
+    if (team) return team;
+  }
+  return null;
 }
 
 const LIMIT_PATTERN = /you(?:'|’)ve hit your\b[^.·\n]*\blimit\b/i;

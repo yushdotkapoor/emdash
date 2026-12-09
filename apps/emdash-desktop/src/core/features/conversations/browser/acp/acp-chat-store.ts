@@ -2,10 +2,12 @@ import type { ChatContext, ChatImageAttachment, ChatState, ChatView } from '@emd
 import {
   sessionNotFoundErrorSchema,
   type AcpSessionStartMode,
+  type HistoryPage,
   type PromptAttachment,
   type ProviderConfigOption,
   type QueuedPrompt,
   type SessionMcpServer,
+  type TranscriptTurn,
 } from '@emdash/core/runtimes/acp/api/client';
 import type { AttachmentMimeType, AttachmentRef } from '@emdash/core/services/attachments/api';
 import { createScope, type Scope } from '@emdash/shared/concurrency';
@@ -55,6 +57,7 @@ import {
 } from './acp-live-session';
 import { bindSessionTerminalOutputs } from './acp-terminal-output-binding';
 import { createChatItemMapping, type ChatItemMapping } from './chat-item-mapping';
+import { numberEarlierTurns, withEarlierTurns } from './earlier-turns';
 import { watchReturnedPrompts } from './returned-prompts-handback';
 
 export interface AgentAffordances {
@@ -111,6 +114,8 @@ export class AcpChatStore {
   messageCount = 0;
   /** The agent's last message when it ends the latest turn; null when the turn has none. */
   lastAssistantText: string | null = null;
+  /** Open state of the composer's model picker, so a banner can open it. */
+  modelPickerOpen = false;
   private readonly _draftText = observable.box('');
   get draftText(): string {
     return this._draftText.get();
@@ -145,6 +150,8 @@ export class AcpChatStore {
   private _attachedHostGeneration: number | undefined;
   private _bootstrapFailed = false;
   private readonly _itemMapping: ChatItemMapping;
+  /** Turns of the chats this one continues on another provider; shown above its own. */
+  private _earlierTurns: TranscriptTurn[] = [];
 
   constructor(
     readonly conversationId: string,
@@ -171,6 +178,8 @@ export class AcpChatStore {
       loadError: observable,
       messageCount: observable,
       lastAssistantText: observable,
+      modelPickerOpen: observable,
+      setModelPickerOpen: action,
       draftText: computed,
       draftAttachments: observable.shallow,
       unconfirmedPromptIds: observable.shallow,
@@ -252,6 +261,7 @@ export class AcpChatStore {
       })),
     });
     this._draftHandle.autoPersist(draftValue, this._scope);
+    void this._loadEarlierTurns();
     void this._draftSpace.ready.then(
       () => {
         runInAction(() => {
@@ -744,7 +754,9 @@ export class AcpChatStore {
       if (this._disposed || this._historyEpoch !== epoch || this.session !== attachedSession)
         return;
       runInAction(() => {
-        const applied = this.chatState.transcript.applyPage(this._itemMapping.page(history.data));
+        const applied = this.chatState.transcript.applyPage(
+          this._itemMapping.page(this._withEarlierTurns(history.data))
+        );
         if (applied) this.historyKnown = true;
         this.historyLoading = false;
         this.loadError = null;
@@ -1053,6 +1065,29 @@ export class AcpChatStore {
     );
   }
 
+  setModelPickerOpen(open: boolean): void {
+    this.modelPickerOpen = open;
+  }
+
+  private async _loadEarlierTurns(): Promise<void> {
+    try {
+      const client = await getConversationsClient();
+      const result = await client.acp.earlierTurns({ conversationId: this.conversationId });
+      if (this._disposed || !result.success || result.data.turns.length === 0) return;
+      this._earlierTurns = numberEarlierTurns(result.data.turns);
+      this._requestHistoryRefresh();
+    } catch (error) {
+      log.warn('Failed to load the earlier turns of a chat', {
+        conversationId: this.conversationId,
+        error,
+      });
+    }
+  }
+
+  private _withEarlierTurns(page: HistoryPage): HistoryPage {
+    return withEarlierTurns(page, this._earlierTurns);
+  }
+
   private _requestHistoryRefresh(): void {
     this._historyRefreshRequested = true;
     if (this._historyRefreshTask || this.historyLoading) return;
@@ -1122,7 +1157,9 @@ export class AcpChatStore {
         generation = position.generation;
         let applied = false;
         runInAction(() => {
-          applied = transcript.applyPage(this._itemMapping.page(history.data));
+          applied = transcript.applyPage(
+            this._itemMapping.page(this._withEarlierTurns(history.data))
+          );
           if (!applied) return;
           this.historyKnown = true;
           this.loadError = null;

@@ -72,7 +72,11 @@ export type ProviderSwitchResult = Result<
   ProviderSwitchFailure
 >;
 
-type Switcher = (conversationId: string, provider: string) => Promise<ProviderSwitchResult>;
+type Switcher = (
+  conversationId: string,
+  provider: string,
+  model?: string
+) => Promise<ProviderSwitchResult>;
 
 let switcher: Switcher | null = null;
 
@@ -89,13 +93,14 @@ export const conversationProviderSwitch = {
     };
   },
 
-  run(conversationId: string, provider: string): Promise<ProviderSwitchResult> {
+  /** `model` is the model the new chat starts on; without it a slice's hook or the CLI picks. */
+  run(conversationId: string, provider: string, model?: string): Promise<ProviderSwitchResult> {
     if (!switcher) {
       return Promise.resolve({
         success: false,
         error: { message: 'Chats cannot be switched yet: the app is still starting.' },
       });
     }
-    return switcher(conversationId, provider);
+    return switcher(conversationId, provider, model);
   },
 };

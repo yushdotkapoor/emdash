@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { providerSwitchHooks } from '@core/features/conversations/api/node/provider-switch';
 import type { ConversationsHostRuntimesClient } from '../api/runtime-adapter';
 import {
+  CONTINUE_TEXT,
+  exportedTurns,
   HANDOFF_OUTPUT_LIMIT,
   handoffMarkdown,
   switchConversationProvider,
@@ -27,11 +29,17 @@ const message = (seq: number, role: 'user' | 'assistant', text: string) => ({
 });
 const exported = (committed: unknown[], active: unknown = null) =>
   JSON.stringify({ meta: { exportedAt: '2026-12-08T10:00:00.000Z' }, committed, active });
+const copiedAt = new Date('2026-12-08T10:00:00.000Z');
+const markdownOf = (json: string, info: { fromProvider: string; title: string }) => {
+  const turns = exportedTurns(json, 'old-chat');
+  if (!turns.success) throw new Error(turns.error.message);
+  return handoffMarkdown(turns.data, { ...info, copiedAt });
+};
 
 describe('handoffMarkdown', () => {
   it('keeps messages whole, leaves out reasoning and cuts long tool output', () => {
     const longOutput = 'x'.repeat(HANDOFF_OUTPUT_LIMIT + 50);
-    const result = handoffMarkdown(
+    const markdown = markdownOf(
       exported([
         turn(0, [
           message(0, 'user', 'Fix the build'),
@@ -59,9 +67,6 @@ describe('handoffMarkdown', () => {
       ]),
       { fromProvider: 'claude', title: 'Build fix' }
     );
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    const markdown = result.data;
     expect(markdown).toContain('# Chat handoff: Build fix');
     expect(markdown).toContain('a Claude chat');
     expect(markdown).toContain('**User:**\n\nFix the build');
@@ -74,7 +79,7 @@ describe('handoffMarkdown', () => {
   });
 
   it('lists the calls inside a tool group and fences output that holds backticks', () => {
-    const result = handoffMarkdown(
+    const markdown = markdownOf(
       exported([
         turn(0, [
           {
@@ -101,35 +106,68 @@ describe('handoffMarkdown', () => {
       ]),
       { fromProvider: 'codex', title: 'Notes' }
     );
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.data).toContain('- Read 2 files');
-    expect(result.data).toContain('  - Tool: Write notes');
-    expect(result.data).toContain('    File: /w/notes.md');
-    expect(result.data).toContain('    ````');
+    expect(markdown).toContain('- Read 2 files');
+    expect(markdown).toContain('  - Tool: Write notes');
+    expect(markdown).toContain('    File: /w/notes.md');
+    expect(markdown).toContain('    ````');
   });
 
   it('marks a turn that was still running', () => {
-    const result = handoffMarkdown(
+    const markdown = markdownOf(
       exported([], turn(0, [message(0, 'user', 'Keep going')], { outcome: undefined })),
       { fromProvider: 'claude', title: 'T' }
     );
-    expect(result.success && result.data).toContain(
-      '_This turn was still running when the chat was moved._'
-    );
+    expect(markdown).toContain('_This turn was still running when the chat was moved._');
+  });
+});
+
+describe('exportedTurns', () => {
+  it('refuses history it cannot read', () => {
+    expect(exportedTurns('not json', 'c').success).toBe(false);
+    expect(exportedTurns('{"committed": 3}', 'c').success).toBe(false);
   });
 
-  it('refuses history it cannot read', () => {
-    expect(handoffMarkdown('not json', { fromProvider: 'claude', title: 'T' }).success).toBe(false);
-    expect(
-      handoffMarkdown('{"committed": 3}', { fromProvider: 'claude', title: 'T' }).success
-    ).toBe(false);
+  it('puts the chat id in front of every id, however deep', () => {
+    const result = exportedTurns(
+      exported([
+        turn(0, [
+          {
+            kind: 'tool-group',
+            id: 'g',
+            seq: 0,
+            label: 'Read',
+            groupKind: 'read-batch',
+            status: 'done',
+            children: [
+              {
+                kind: 'read-tool-call',
+                id: 'r',
+                seq: 0,
+                toolCallId: 'r',
+                title: 'Read',
+                status: 'done',
+              },
+            ],
+          },
+        ]),
+      ]),
+      'old-chat'
+    );
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    const [first] = result.data;
+    expect(first?.id).toBe('old-chat:t0');
+    const group = first?.items[0];
+    expect(group).toMatchObject({
+      id: 'old-chat:g',
+      children: [{ id: 'old-chat:r', toolCallId: 'r' }],
+    });
   });
 });
 
 const home = { root: { kind: 'posix' as const }, segments: ['home', 'me'] };
 
-function fakeRuntime(options: { existingDirectory?: boolean } = {}) {
+function fakeRuntime(options: { existingDirectory?: boolean; earlier?: string } = {}) {
   const written: { path: unknown; content: string }[] = [];
   const directories: unknown[] = [];
   const runtime = {
@@ -150,6 +188,11 @@ function fakeRuntime(options: { existingDirectory?: boolean } = {}) {
             : ok(undefined);
         }),
         createFile: vi.fn(async () => ok(undefined)),
+        readText: vi.fn(async ({ path }: { path: { segments: string[] } }) =>
+          options.earlier !== undefined && path.segments.at(-1) === 'old-chat.turns.json'
+            ? ok({ content: options.earlier, truncated: false })
+            : err({ type: 'not-found' as const, path: '' })
+        ),
         writeFile: vi.fn(async ({ path, content }: { path: unknown; content: string }) => {
           written.push({ path, content });
           return ok(undefined);
@@ -175,10 +218,12 @@ const logger = {
 function deps(
   client: ConversationsHostRuntimesClient,
   overrides: Partial<SwitchProviderDeps> = {}
-): SwitchProviderDeps & { created: unknown[] } {
+): SwitchProviderDeps & { created: unknown[]; removed: string[] } {
   const created: unknown[] = [];
+  const removed: string[] = [];
   return {
     created,
+    removed,
     conversation: async (conversationId) => ({
       conversationId,
       projectId: 'p1',
@@ -199,6 +244,9 @@ function deps(
       created.push(params);
       return ok({ id: params.id } as never);
     },
+    removeConversation: async (conversation) => {
+      removed.push(conversation.conversationId);
+    },
     newId: () => 'new-chat',
     now: () => new Date('2026-12-08T10:00:00.000Z'),
     logger,
@@ -212,7 +260,7 @@ describe('switchConversationProvider', () => {
     for (const fn of undo.splice(0)) fn();
   });
 
-  it('writes the history to ~/.emdash/handoffs and starts a new chat that reads it first', async () => {
+  it('copies the turns, starts a new chat that reads them unseen, and deletes the old chat', async () => {
     const fake = fakeRuntime();
     const d = deps(fake.client);
     const result = await switchConversationProvider(d, 'old-chat', 'codex');
@@ -223,8 +271,19 @@ describe('switchConversationProvider', () => {
       { root: { kind: 'posix' }, segments: ['home', 'me', '.emdash', 'handoffs'] },
     ]);
     const path = '/home/me/.emdash/handoffs/old-chat-2026-12-08T10-00-00-000Z.md';
-    expect(fake.written).toHaveLength(1);
+    expect(fake.written).toHaveLength(2);
     expect(fake.written[0]?.content).toContain('**User:**\n\nHello');
+    expect(fake.written[1]?.path).toMatchObject({
+      segments: ['home', 'me', '.emdash', 'handoffs', 'new-chat.turns.json'],
+    });
+    const shown = JSON.parse(fake.written[1]?.content ?? '{}') as {
+      turns: { id: string; items: { kind: string; title?: string }[] }[];
+    };
+    expect(shown.turns.map((t) => t.id)).toEqual(['old-chat:t0', 'new-chat:switch']);
+    expect(shown.turns[1]?.items[0]).toMatchObject({
+      kind: 'notification',
+      title: 'Continued on Codex',
+    });
     expect(d.created).toEqual([
       {
         id: 'new-chat',
@@ -233,10 +292,33 @@ describe('switchConversationProvider', () => {
         provider: 'codex',
         title: 'Build fix',
         type: 'acp',
-        initialQueue: [{ text: expect.stringContaining(path) }],
+        initialQueue: [{ text: CONTINUE_TEXT, hiddenContext: expect.stringContaining(path) }],
       },
     ]);
     expect(fake.runtime.acp.terminate).toHaveBeenCalledWith({ conversationId: 'old-chat' });
+    expect(d.removed).toEqual(['old-chat']);
+  });
+
+  it('brings along the turns of the chats the old chat continued', async () => {
+    const earlier = JSON.stringify({
+      turns: [turn(0, [message(0, 'user', 'From the first chat')], { id: 'first:t0' })],
+    });
+    const fake = fakeRuntime({ earlier });
+    const result = await switchConversationProvider(deps(fake.client), 'old-chat', 'codex');
+    expect(result.success).toBe(true);
+    expect(fake.written[0]?.content).toContain('From the first chat');
+    const shown = JSON.parse(fake.written[1]?.content ?? '{}') as { turns: { id: string }[] };
+    expect(shown.turns.map((t) => t.id)).toEqual(['first:t0', 'old-chat:t0', 'new-chat:switch']);
+  });
+
+  it('stops when the earlier turns cannot be read, before it makes anything', async () => {
+    const fake = fakeRuntime({ earlier: 'not json' });
+    const d = deps(fake.client);
+    const result = await switchConversationProvider(d, 'old-chat', 'codex');
+    expect(result.success).toBe(false);
+    expect(fake.written).toEqual([]);
+    expect(d.created).toEqual([]);
+    expect(d.removed).toEqual([]);
   });
 
   it('takes the options from the slice that owns the chat and reports a started session', async () => {
@@ -252,12 +334,13 @@ describe('switchConversationProvider', () => {
     );
     const fake = fakeRuntime({ existingDirectory: true });
     const d = deps(fake.client);
-    const result = await switchConversationProvider(d, 'old-chat', 'codex');
+    const result = await switchConversationProvider(d, 'old-chat', 'codex', 'gpt-6-sol');
 
     expect(result).toEqual({ success: true, data: { conversationId: 'new-chat', started: true } });
     expect(d.created[0]).toMatchObject({
-      options: { mode: 'full-access', model: 'gpt' },
-      initialQueue: [{ hiddenContext: 'BRIEF' }],
+      // The model the user picked wins over the slice's.
+      options: { mode: 'full-access', model: 'gpt-6-sol' },
+      initialQueue: [{ text: CONTINUE_TEXT, hiddenContext: expect.stringContaining('BRIEF') }],
     });
     expect(switched).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -337,17 +420,17 @@ describe('switchConversationProvider', () => {
     expect(fake.written[0]?.content).toContain('Hello');
   });
 
-  it('keeps the old session when the new chat cannot be made', async () => {
+  it('keeps the old chat and its session when the new chat cannot be made', async () => {
     const fake = fakeRuntime();
-    const result = await switchConversationProvider(
-      deps(fake.client, { createConversation: async () => err({ message: 'host offline' }) }),
-      'old-chat',
-      'codex'
-    );
+    const d = deps(fake.client, {
+      createConversation: async () => err({ message: 'host offline' }),
+    });
+    const result = await switchConversationProvider(d, 'old-chat', 'codex');
     expect(result).toEqual({
       success: false,
       error: { message: 'The new chat could not be made: host offline' },
     });
     expect(fake.runtime.acp.terminate).not.toHaveBeenCalled();
+    expect(d.removed).toEqual([]);
   });
 });

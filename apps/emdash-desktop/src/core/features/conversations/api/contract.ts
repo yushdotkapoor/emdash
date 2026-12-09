@@ -9,6 +9,7 @@ import {
   acpSetOptionErrorSchema,
   sessionSummarySchema,
   setOptionResultSchema,
+  transcriptTurnSchema,
 } from '@emdash/core/runtimes/acp/api/client';
 import { tuiAgentsContract, tuiSessionListSchema } from '@emdash/core/runtimes/tui-agents/api';
 import { attachmentErrorSchema } from '@emdash/core/services/attachments/api';
@@ -153,10 +154,16 @@ const conversationsAcpContract = defineContract({
     acpApiContract.loadHistory.input,
     acpApiContract.loadHistory.output
   ),
-  /** Continues a chat on another provider; the old chat stays, its session ended. */
+  /** Continues a chat on another provider, optionally on a given model; the new chat replaces it. */
   switchProvider: fallible({
-    input: conversationKey.extend({ provider: z.string() }),
+    input: conversationKey.extend({ provider: z.string(), model: z.string().optional() }),
     data: z.object({ conversationId: z.string(), started: z.boolean() }),
+    error: z.object({ message: z.string() }),
+  }),
+  /** The turns a chat shows above its own, from the chats it continues; none for most chats. */
+  earlierTurns: fallible({
+    input: conversationKey,
+    data: z.object({ turns: z.array(transcriptTurnSchema) }),
     error: z.object({ message: z.string() }),
   }),
   sessions: desktopAcpSessions,

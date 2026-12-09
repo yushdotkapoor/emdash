@@ -44,7 +44,11 @@ import {
 } from '../api/runtime-adapter';
 import { conversationWireEvents } from './event-host';
 import { getProviderSettingsService } from './provider-settings-service';
-import { switchConversationProvider, type SwitchProviderDeps } from './switch-provider';
+import {
+  readEarlierTurns,
+  switchConversationProvider,
+  type SwitchProviderDeps,
+} from './switch-provider';
 
 type ConversationRuntimeTarget = Readonly<{
   conversationId: string;
@@ -183,13 +187,15 @@ export function createConversationsWireController(
       );
       return created.success ? created : err({ message: describeError(created.error) });
     },
+    removeConversation: ({ projectId, taskId, conversationId }) =>
+      conversationOperations.deleteConversation(projectId, taskId, conversationId),
     newId: () => randomUUID(),
     now: () => new Date(),
     logger: options.logger,
   };
-  const switchProvider = async (conversationId: string, provider: string) => {
+  const switchProvider = async (conversationId: string, provider: string, model?: string) => {
     try {
-      return await switchConversationProvider(switchDeps, conversationId, provider);
+      return await switchConversationProvider(switchDeps, conversationId, provider, model);
     } catch (error) {
       return err({ message: describeError(error) });
     }
@@ -407,7 +413,18 @@ export function createConversationsWireController(
         run(input.conversationId, (client) =>
           client.acp.exportAcpTranscript(input, callOptions(meta))
         ),
-      switchProvider: ({ conversationId, provider }) => switchProvider(conversationId, provider),
+      switchProvider: ({ conversationId, provider, model }) =>
+        switchProvider(conversationId, provider, model),
+      earlierTurns: async ({ conversationId }) => {
+        try {
+          const client = await switchDeps.client(conversationId);
+          if (!client.success) return client;
+          const turns = await readEarlierTurns(client.data, conversationId);
+          return turns.success ? ok({ turns: turns.data }) : turns;
+        } catch (error) {
+          return err({ message: describeError(error) });
+        }
+      },
       exportRawAcpLog: (input, meta) =>
         run(input.conversationId, (client) => client.acp.exportRawAcpLog(input, callOptions(meta))),
       sessions: acpSessions,

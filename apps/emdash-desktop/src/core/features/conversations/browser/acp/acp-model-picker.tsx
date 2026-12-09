@@ -34,6 +34,14 @@ type Choice = ReturnType<typeof providerChoices>[number];
 
 type ChangeOption = (id: string, value: string | boolean) => void;
 
+/** Another provider's models; picking one asks to continue the chat on that provider. */
+export type OtherProviderModels = {
+  provider: string;
+  name: string;
+  models: { value: string; name: string; description?: string }[];
+};
+type SwitchProvider = (provider: string, model: string, modelName: string) => void;
+
 function isFastOption(option: ProviderConfigOption) {
   return option.id === 'fast' || option.id === 'fast-mode';
 }
@@ -108,17 +116,37 @@ function ModelChoices({
   selected,
   onChange,
   inputRef,
+  providerName,
+  otherProviders,
+  onSwitchProvider,
 }: {
   option: SelectOption;
   selected: Choice | undefined;
   onChange?: ChangeOption;
   inputRef: RefObject<HTMLInputElement | null>;
+  providerName?: string;
+  otherProviders?: OtherProviderModels[];
+  onSwitchProvider?: SwitchProvider;
 }) {
   const listId = useId();
   const [query, setQuery] = useState('');
+  // The other providers' models, by the value each gets in this list.
+  const switches = useMemo(
+    () =>
+      new Map(
+        (otherProviders ?? []).flatMap((other) =>
+          other.models.map((model) => [
+            `${other.provider}\u0000${model.value}`,
+            { provider: other.provider, model: model.value, name: model.name },
+          ])
+        )
+      ),
+    [otherProviders]
+  );
   const choices = useMemo(() => providerChoices(option), [option]);
   const groups = useMemo(() => {
-    if (!option.options.some((item) => 'group' in item)) return null;
+    const others = otherProviders ?? [];
+    if (!option.options.some((item) => 'group' in item) && others.length === 0) return null;
     // Base UI expects either a flat list or a list of groups. Keep each run
     // of top-level choices in place without inventing a visible heading.
     const result: { key: string; name?: string; items: Choice[] }[] = [];
@@ -131,13 +159,26 @@ function ModelChoices({
         else result.push({ key: `choice:${item.value}`, items: [item] });
       }
     }
+    if (others.length === 0) return result;
+    // Next to another provider's models, this one's need a heading too.
+    if (result[0] && result[0].name === undefined) result[0].name = providerName;
+    for (const other of others) {
+      result.push({
+        key: `provider:${other.provider}`,
+        name: other.name,
+        items: other.models.map((model) => ({
+          ...model,
+          value: `${other.provider}\u0000${model.value}`,
+        })),
+      });
+    }
     return result;
-  }, [option.options]);
+  }, [option.options, otherProviders, providerName]);
   const renderItem = (choice: Choice) => (
     <Combobox.Item
       key={choice.value}
       value={choice}
-      disabled={!onChange}
+      disabled={switches.has(choice.value) ? !onSwitchProvider : !onChange}
       showCheck={false}
       aria-label={choice.name}
       aria-description={choice.description ?? undefined}
@@ -162,7 +203,12 @@ function ModelChoices({
         if (reason === 'input-change' || reason === 'input-clear') setQuery(value);
       }}
       onValueChange={(choice) => {
-        if (choice && onChange) {
+        if (!choice) return;
+        const other = switches.get(choice.value);
+        if (other) {
+          setQuery('');
+          onSwitchProvider?.(other.provider, other.model, other.name);
+        } else if (onChange) {
           setQuery('');
           onChange(option.id, choice.value);
         }
@@ -486,6 +532,10 @@ export function AcpModelPicker({
   providerIcon,
   providerName,
   loading,
+  otherProviders,
+  onSwitchProvider,
+  open,
+  onOpenChange,
 }: {
   options: ProviderConfigOption[];
   /** Present only until a confirmed session catalog is available. */
@@ -494,6 +544,11 @@ export function AcpModelPicker({
   providerIcon?: ReactNode;
   providerName?: string;
   loading?: boolean;
+  /** Models of the providers the chat can move to, listed under the chat's own. */
+  otherProviders?: OtherProviderModels[];
+  onSwitchProvider?: SwitchProvider;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const searchRef = useRef<HTMLInputElement>(null);
   const icon = providerIcon && (
@@ -567,7 +622,7 @@ export function AcpModelPicker({
   const columns = model && hasSettings;
 
   return (
-    <Popover.Root>
+    <Popover.Root open={open} onOpenChange={onOpenChange && ((next) => onOpenChange(next))}>
       <Popover.Trigger
         render={<Button variant="ghost" size="xs" className="max-w-56" />}
         aria-description={activeTraits || undefined}
@@ -615,6 +670,15 @@ export function AcpModelPicker({
                   selected={selectedModel}
                   onChange={onChange}
                   inputRef={searchRef}
+                  providerName={providerName}
+                  otherProviders={otherProviders}
+                  onSwitchProvider={
+                    onSwitchProvider &&
+                    ((provider, value, name) => {
+                      onOpenChange?.(false);
+                      onSwitchProvider(provider, value, name);
+                    })
+                  }
                 />
               </div>
             )}

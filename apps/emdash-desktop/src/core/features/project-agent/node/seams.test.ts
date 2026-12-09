@@ -164,7 +164,8 @@ const hooks: Array<[what: string, file: string, needle: string | RegExp]> = [
   [
     'both history loads pass their page through the item mappers',
     `${desktop}/core/features/conversations/browser/acp/acp-chat-store.ts`,
-    /this\._itemMapping\.page\(history\.data\)[\s\S]+this\._itemMapping\.page\(history\.data\)/,
+    // Each page also gets the turns of the chats it continues (provider switch).
+    /this\._itemMapping\.page\(\s*this\._withEarlierTurns\(history\.data\)\s*\)[\s\S]+this\._itemMapping\.page\(\s*this\._withEarlierTurns\(history\.data\)\s*\)/,
   ],
   [
     'the live session passes its active turn through the item mappers',

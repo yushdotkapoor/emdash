@@ -1,7 +1,7 @@
 import { toast } from '@emdash/ui/react/primitives';
 import {
   waitForConversation,
-  type UsageLimitActionProvider,
+  type TeamSwitchProvider,
 } from '@core/features/conversations/api/browser/provider-switch';
 import { getProjectAgentClient } from '../api/browser/client';
 import { teamDirectory } from '../api/browser/team-directory';
@@ -9,24 +9,25 @@ import { teamDirectory } from '../api/browser/team-directory';
 const AT_WORK = new Set(['running', 'awaiting-input']);
 
 /**
- * On a Project Agent chat that hit its usage limit, offers moving the Project Agent and its
- * workers still at work to the other provider in one go.
+ * When a Project Agent's chat moves to another provider, offers taking its workers still at
+ * work along. Each worker keeps its tier's model on the new provider.
  */
-export const teamUsageLimitAction: UsageLimitActionProvider = (target) => {
+export const projectAgentTeamSwitch: TeamSwitchProvider = (target) => {
   const membership = teamDirectory.membership(target);
   if (!membership || membership.worker) return null;
   const { agent } = membership;
-  const workers = agent.workers.filter(
+  const count = agent.workers.filter(
     (worker) => AT_WORK.has(worker.status) && worker.provider !== target.toProvider
-  );
-  if (workers.length === 0) return null;
+  ).length;
+  if (count === 0) return null;
   return {
-    label: `Move the team (${workers.length + 1} chats)`,
-    async run() {
+    count,
+    async run(model) {
       const client = await getProjectAgentClient();
       const result = await client.switchTeamProvider({
         projectAgentId: agent.id,
         provider: target.toProvider,
+        ...(model ? { model } : {}),
       });
       if (!result.success) {
         toast.error('The team could not be moved', { description: result.error.message });

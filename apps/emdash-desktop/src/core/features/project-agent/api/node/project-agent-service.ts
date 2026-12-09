@@ -74,6 +74,7 @@ export type ProjectAgentOrchestratorDelegate = {
   switchTeamProvider?(input: {
     projectAgentId: string;
     provider: string;
+    model?: string;
   }): Promise<ServiceResult<TeamProviderSwitch>>;
 };
 
@@ -397,6 +398,7 @@ export class ProjectAgentService {
   async switchTeamProvider(input: {
     projectAgentId: string;
     provider: string;
+    model?: string;
   }): Promise<ServiceResult<TeamProviderSwitch>> {
     const switchTeam = this.orchestrator?.switchTeamProvider;
     if (!switchTeam) return err(notRunning());

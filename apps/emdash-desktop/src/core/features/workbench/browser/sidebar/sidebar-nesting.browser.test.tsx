@@ -220,7 +220,7 @@ beforeEach(() => {
   }
   seedProjectAgentsSetting(true);
   wire = seedProjectAgentWire(
-    { restartWorker, restartProjectAgent, removeWorker, switchTeamProvider },
+    { restartWorker, restartProjectAgent, removeWorker },
     makeTeam({ agents: [makeAgent({ taskId: AGENT_TASK, rollup: 'working', workers })] })
   );
 });
@@ -241,10 +241,6 @@ const removeWorker = vi.fn(async (_input: { workerId: string }) => ({
 const restartProjectAgent = vi.fn(async (_input: { projectAgentId: string }) => ({
   success: true,
   data: undefined,
-}));
-const switchTeamProvider = vi.fn(async (_input: { projectAgentId: string; provider: string }) => ({
-  success: true,
-  data: { conversationId: null, moved: 1, failures: [] as string[] },
 }));
 
 const workerRow = (title: string) => page.getByRole('button', { name: `Open worker ${title}` });
@@ -636,32 +632,6 @@ it('restarts the Project Agent from its three-dot menu', async () => {
   await vi.waitFor(() => expect(restartProjectAgent).toHaveBeenCalledTimes(1));
   expect(restartProjectAgent.mock.calls[0]?.[0]).toEqual({ projectAgentId: 'agent-1' });
   expect(restartWorker).not.toHaveBeenCalled();
-});
-
-it('moves the Project Agent to the other provider from its menu, only after the confirmation', async () => {
-  mount();
-  const confirm = (h.openModals.confirmActionModal ??= vi.fn(async () => ({ success: false })));
-  await openMenu('Release manager');
-  await chooseItem('Continue on Codex');
-  await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
-  expect(switchTeamProvider).not.toHaveBeenCalled();
-
-  confirm.mockImplementationOnce(async () => ({ success: true }));
-  await openMenu('Release manager');
-  await chooseItem('Continue on Codex');
-  await vi.waitFor(() => expect(switchTeamProvider).toHaveBeenCalledTimes(1));
-  expect(switchTeamProvider.mock.calls[0]?.[0]).toEqual({
-    projectAgentId: 'agent-1',
-    provider: 'codex',
-  });
-});
-
-it('offers a worker the other provider in its menu', async () => {
-  mount();
-  await openMenu('Fix retry logic');
-  await expect
-    .element(page.getByRole('menuitem', { name: 'Continue on Codex' }))
-    .toBeInTheDocument();
 });
 
 it('deletes a worker from its three-dot menu: off the team first, then its task', async () => {

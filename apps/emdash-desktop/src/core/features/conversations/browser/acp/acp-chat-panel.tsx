@@ -28,6 +28,7 @@ import {
   hasDiffCommentsMention,
 } from '@core/features/conversations/api/browser/chat/diff-comments-mention';
 import { useProviderSettings } from '@core/features/conversations/api/browser/provider-preferences';
+import { switchTarget } from '@core/features/conversations/api/browser/provider-switch';
 import { conversationRegistry } from '@core/features/conversations/api/browser/stores/conversation-registry';
 import { selectCachedProviderOptions } from '@core/features/conversations/contributions/browser/provider-composer-options';
 import { useConnectedIssueProviders } from '@core/features/integrations/api/browser/use-connected-issue-providers';
@@ -65,7 +66,7 @@ import {
   toAcpImageAttachmentMimeType,
   uploadDroppedFile,
 } from './acp-dropped-file';
-import { AcpModelPicker } from './acp-model-picker';
+import { AcpModelPicker, type OtherProviderModels } from './acp-model-picker';
 import { openSubagentTab } from './acp-subagent-tabs';
 import { useAgentIconSrc } from './agent-icon-src';
 import { chatAnnotationsFor, formatAnnotatedPrompt } from './chat-annotations';
@@ -73,6 +74,7 @@ import { ChatAnnotationTray, ChatSelectionAnnotator } from './chat-annotations-u
 import { runChatEventAction } from './chat-event-action';
 import { appendDraftCommentsContext } from './draft-comments-context';
 import { buildIssueMentionHiddenContext } from './issue-mention-context';
+import { confirmProviderSwitch } from './switch-provider-flow';
 import { createTranscriptFileCommands } from './transcript-file-commands';
 import { UnknownSlashCommandHint, useLocalSlashCommands } from './use-local-slash-commands';
 
@@ -214,11 +216,13 @@ const ComposerForStore = observer(function ComposerForStore({
   store,
   composerSlot,
   providerName,
+  otherProviders,
   onViewerOpen,
 }: {
   store: AcpChatStore;
   composerSlot: HTMLElement;
   providerName?: string;
+  otherProviders?: OtherProviderModels[];
   onViewerOpen: (src?: string, alt?: string) => void;
 }) {
   const editorApiRef = useRef<PromptEditorRef | null>(null);
@@ -636,6 +640,25 @@ const ComposerForStore = observer(function ComposerForStore({
                   providerId && <AgentIcon id={providerId} size={14} className="rounded-sm" />
                 }
                 loading={providerOptions === undefined}
+                otherProviders={otherProviders}
+                onSwitchProvider={
+                  store.canSetOptions
+                    ? (provider, model, name) =>
+                        void confirmProviderSwitch(
+                          {
+                            projectId: store.projectId,
+                            taskId: store.taskId,
+                            conversationId: store.conversationId,
+                            fromProvider: providerId ?? '',
+                          },
+                          provider,
+                          model,
+                          name
+                        )
+                    : undefined
+                }
+                open={store.modelPickerOpen}
+                onOpenChange={(open) => store.setModelPickerOpen(open)}
               />
             )
           }
@@ -739,6 +762,23 @@ export const AcpChatPanel = observer(function AcpChatPanel() {
   const { data: metadata } = useAgentMetadata();
   const providerId = conversationStore?.data.providerId ?? null;
   const agent = agents?.find((candidate) => candidate.id === providerId) ?? null;
+  const otherProviders = useMemo((): OtherProviderModels[] => {
+    const target = switchTarget(providerId);
+    const other = target && agents?.find((candidate) => candidate.id === target.provider);
+    const models = other?.capabilities.models;
+    if (!other || models?.kind !== 'selectable') return [];
+    return [
+      {
+        provider: other.id,
+        name: other.name,
+        models: Object.entries(models.modelOptions).map(([value, model]) => ({
+          value,
+          name: model.name,
+          ...(model.description ? { description: model.description } : {}),
+        })),
+      },
+    ];
+  }, [agents, providerId]);
   const cliAuthMethod =
     agent?.capabilities.auth.kind === 'supported'
       ? agent.capabilities.auth.methods.find((method) => method.kind === 'cli-login')
@@ -980,6 +1020,7 @@ export const AcpChatPanel = observer(function AcpChatPanel() {
             providerId ??
             undefined
           }
+          otherProviders={otherProviders}
           onViewerOpen={handleViewerOpen}
         />
       )}

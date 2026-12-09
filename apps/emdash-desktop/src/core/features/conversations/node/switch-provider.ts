@@ -46,14 +46,17 @@ const exportedTranscriptSchema = z.object({
   active: transcriptTurnSchema.nullable().optional(),
 });
 
+/** A turn the switch cut off is kept as interrupted, so it reads as unfinished. */
+const MOVED_WHILE_RUNNING = { kind: 'interrupted', reason: 'replaced' } as const;
+
 /**
- * A readable Markdown copy of an exported ACP transcript, for the agent that takes the chat
- * over: messages whole, tool calls with their output cut, reasoning left out.
+ * The turns of an exported ACP transcript, the running one last. Each id gets the chat's id
+ * in front, so turns copied from several chats never share an id.
  */
-export function handoffMarkdown(
+export function exportedTurns(
   exportedTranscript: string,
-  info: { fromProvider: string; title: string }
-): Result<string, { message: string }> {
+  conversationId: string
+): Result<TranscriptTurn[], { message: string }> {
   let parsed: z.infer<typeof exportedTranscriptSchema>;
   try {
     const result = exportedTranscriptSchema.safeParse(JSON.parse(exportedTranscript));
@@ -62,31 +65,80 @@ export function handoffMarkdown(
   } catch {
     return err({ message: 'The chat history could not be read.' });
   }
+  const turns = [
+    ...parsed.committed,
+    ...(parsed.active ? [{ ...parsed.active, outcome: MOVED_WHILE_RUNNING }] : []),
+  ];
+  return ok(turns.map((turn) => prefixIds(turn, `${conversationId}:`)));
+}
 
+function prefixIds<T>(value: T, prefix: string): T {
+  if (Array.isArray(value)) return value.map((entry: unknown) => prefixIds(entry, prefix)) as T;
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, entry]) => [
+      key,
+      key === 'id' && typeof entry === 'string' ? `${prefix}${entry}` : prefixIds(entry, prefix),
+    ])
+  ) as T;
+}
+
+/** The marker between the turns of one provider and the next. */
+export function switchNotice(
+  newConversationId: string,
+  fromProvider: string,
+  toProvider: string
+): TranscriptTurn {
+  return {
+    id: `${newConversationId}:switch`,
+    seq: 0,
+    initiator: 'agent',
+    outcome: { kind: 'done' },
+    items: [
+      {
+        kind: 'notification',
+        id: `${newConversationId}:switch:notice`,
+        seq: 0,
+        title: `Continued on ${providerName(toProvider)}`,
+        text: `The turns above ran on ${providerName(fromProvider)}.`,
+      },
+    ],
+  };
+}
+
+/**
+ * A readable Markdown copy of a chat's turns, for the agent that takes the chat over:
+ * messages whole, tool calls with their output cut, reasoning left out.
+ */
+export function handoffMarkdown(
+  turns: readonly TranscriptTurn[],
+  info: { fromProvider: string; title: string; copiedAt: Date }
+): string {
   const lines = [
     `# Chat handoff: ${info.title}`,
     '',
     `This is the history of a ${providerName(info.fromProvider)} chat, copied when the user ` +
-      `moved the chat to another provider${parsed.meta?.exportedAt ? ` (${parsed.meta.exportedAt})` : ''}.`,
+      `moved the chat to another provider (${info.copiedAt.toISOString()}).`,
     `Tool output is cut at ${HANDOFF_OUTPUT_LIMIT.toLocaleString('en-US')} characters per block. ` +
       'Reasoning is left out.',
   ];
-  const turns = [...parsed.committed, ...(parsed.active ? [parsed.active] : [])];
   if (turns.length === 0) lines.push('', 'The chat had no messages yet.');
   turns.forEach((turn, index) => {
-    const inProgress = turn === parsed.active;
     lines.push(
       '',
       `## Turn ${index + 1}${turn.initiator === 'agent' ? ' (started by the agent)' : ''}`
     );
     for (const item of sortBySeq(turn.items)) lines.push(...itemLines(item));
-    const ending = turnEnding(turn, inProgress);
+    const ending = turnEnding(turn);
     if (ending) lines.push('', `_${ending}_`);
   });
-  return ok(`${lines.join('\n')}\n`);
+  return `${lines.join('\n')}\n`;
 }
 
-/** The first prompt of the chat that takes over. */
+/** What the user is shown as the first prompt of the chat that takes over. */
+export const CONTINUE_TEXT = 'Continue where we left off.';
+
+/** The hidden instruction that goes with it. */
 export function handoffPrompt(path: string, fromProvider: string): string {
   return (
     `This chat continues a ${providerName(fromProvider)} chat that the user moved to you. ` +
@@ -99,10 +151,12 @@ function sortBySeq<T extends { seq: number }>(items: readonly T[]): T[] {
   return [...items].sort((a, b) => a.seq - b.seq);
 }
 
-function turnEnding(turn: TranscriptTurn, inProgress: boolean): string | null {
-  if (inProgress) return 'This turn was still running when the chat was moved.';
+function turnEnding(turn: TranscriptTurn): string | null {
   const outcome = turn.outcome;
   if (!outcome || outcome.kind === 'done') return null;
+  if (outcome.kind === 'interrupted' && outcome.reason === 'replaced') {
+    return 'This turn was still running when the chat was moved.';
+  }
   const reason = outcome.reason ? ` (${outcome.reason})` : '';
   if (outcome.kind === 'cancelled') return 'The user stopped this turn.';
   if (outcome.kind === 'error') return `This turn failed${reason}.`;
@@ -234,20 +288,24 @@ export type SwitchProviderDeps = {
   createConversation(
     params: CreateConversationParams
   ): Promise<Result<Conversation, { message: string }>>;
+  /** Deletes the old chat once its turns live on in the new one. */
+  removeConversation(conversation: SwitchableConversation): Promise<void>;
   newId(): string;
   now(): Date;
   logger: Logger;
 };
 
 /**
- * Continues a chat on another provider: its history goes to a Markdown file on the host, a
- * new chat in the same task is told to read it first, and the old chat's session ends. The
- * old chat stays, so the user can still read it.
+ * Continues a chat on another provider. Its turns are copied to the host: as JSON, which the
+ * new chat shows above its own turns, and as Markdown, which the new agent is told (out of
+ * the user's sight) to read first. The new chat takes the old one's place: the old session
+ * ends and the old chat is deleted.
  */
 export async function switchConversationProvider(
   deps: SwitchProviderDeps,
   conversationId: string,
-  toProvider: string
+  toProvider: string,
+  model?: string
 ): Promise<ProviderSwitchResult> {
   const fail = (message: string) => err({ message });
   const conversation = await deps.conversation(conversationId);
@@ -284,14 +342,34 @@ export async function switchConversationProvider(
     exported = await runtime.acp.exportAcpTranscript({ conversationId });
   }
   if (!exported.success) return fail('The chat history could not be copied.');
-  const markdown = handoffMarkdown(exported.data.transcript, {
-    fromProvider,
-    title: conversation.title,
-  });
-  if (!markdown.success) return markdown;
+  const own = exportedTurns(exported.data.transcript, conversationId);
+  if (!own.success) return own;
 
-  const written = await writeHandoff(runtime, conversationId, markdown.data, deps.now());
-  if (!written.success) return written;
+  const directory = await handoffsDirectory(runtime);
+  if (!directory.success) return directory;
+  // A chat that itself continued another one brings that one's turns along.
+  const earlier = await readEarlierTurns(runtime, conversationId, directory.data);
+  if (!earlier.success) return earlier;
+  const newConversationId = deps.newId();
+  const turns = [...earlier.data, ...own.data];
+  const now = deps.now();
+  const stamp = now.toISOString().replace(/[:.]/g, '-');
+  const markdown = await writeText(
+    runtime,
+    directory.data,
+    `${conversationId}-${stamp}.md`,
+    handoffMarkdown(turns, { fromProvider, title: conversation.title, copiedAt: now })
+  );
+  if (!markdown.success) return markdown;
+  const shown = await writeText(
+    runtime,
+    directory.data,
+    earlierTurnsFile(newConversationId),
+    JSON.stringify({
+      turns: [...turns, switchNotice(newConversationId, fromProvider, toProvider)],
+    })
+  );
+  if (!shown.success) return shown;
 
   const ctx: ProviderSwitchContext = {
     conversationId,
@@ -302,7 +380,13 @@ export async function switchConversationProvider(
     fromOptions: conversation.options,
   };
   const setup = await providerSwitchHooks.prepare(ctx);
-  const newConversationId = deps.newId();
+  const options = { ...setup?.options, ...(model ? { model } : {}) };
+  const hiddenContext = [
+    handoffPrompt(nativePathFromHost(markdown.data), fromProvider),
+    setup?.hiddenContext,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
   const created = await deps.createConversation({
     id: newConversationId,
     projectId: conversation.projectId,
@@ -310,13 +394,8 @@ export async function switchConversationProvider(
     provider: toProvider,
     title: conversation.title,
     type: 'acp',
-    ...(setup ? { options: setup.options } : {}),
-    initialQueue: [
-      {
-        text: handoffPrompt(written.data, fromProvider),
-        ...(setup?.hiddenContext ? { hiddenContext: setup.hiddenContext } : {}),
-      },
-    ],
+    ...(Object.keys(options).length > 0 ? { options } : {}),
+    initialQueue: [{ text: CONTINUE_TEXT, hiddenContext }],
   });
   if (!created.success) return fail(`The new chat could not be made: ${created.error.message}`);
 
@@ -324,43 +403,105 @@ export async function switchConversationProvider(
   await runtime.acp.terminate({ conversationId }).catch((error: unknown) => {
     deps.logger.warn('Provider switch: the old session did not end', {
       conversationId,
-      error: error instanceof Error ? error.message : String(error),
+      error: describe(error),
     });
   });
   const started = await providerSwitchHooks.switched({ ...ctx, newConversationId });
+  await deps.removeConversation(conversation).catch((error: unknown) => {
+    deps.logger.warn('Provider switch: the old chat was not deleted', {
+      conversationId,
+      error: describe(error),
+    });
+  });
   return ok({ conversationId: newConversationId, started });
 }
 
-/** Writes the handoff to `~/.emdash/handoffs/` on the chat's host. Returns its native path. */
-async function writeHandoff(
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+const earlierTurnsFileSchema = z.object({ turns: z.array(transcriptTurnSchema) });
+
+/** Holds the turns a chat shows above its own, from the chats it continues. */
+function earlierTurnsFile(conversationId: string): string {
+  return `${conversationId}.turns.json`;
+}
+
+/** Far above any real chat; a cut-off file would lose turns, so it is refused instead. */
+const EARLIER_TURNS_MAX_BYTES = 256 * 1024 * 1024;
+
+/**
+ * The turns a chat shows above its own: none unless it continues another chat. `directory`
+ * is the handoffs directory, when the caller has it already.
+ */
+export async function readEarlierTurns(
   runtime: ConversationsHostRuntimesClient,
   conversationId: string,
-  content: string,
-  now: Date
-): Promise<Result<string, { message: string }>> {
+  directory?: HostAbsolutePath
+): Promise<Result<TranscriptTurn[], { message: string }>> {
   const failed = (message: string) =>
-    err({ message: `The chat history could not be saved: ${message}` });
+    err({ message: `The earlier turns of the chat could not be read: ${message}` });
+  let base = directory;
+  if (!base) {
+    const home = await runtime.files.getHomeDir();
+    const joined = joinAbsolute(home.path, '.emdash', 'handoffs');
+    if (!joined.success) return failed(joined.error.message);
+    base = joined.data;
+  }
+  const file = joinAbsolute(base, earlierTurnsFile(conversationId));
+  if (!file.success) return failed(file.error.message);
+  const read = await runtime.files.fs.readText({
+    path: file.data,
+    options: { maxBytes: EARLIER_TURNS_MAX_BYTES },
+  });
+  if (!read.success) return read.error.type === 'not-found' ? ok([]) : failed(read.error.type);
+  if (read.data.truncated) return failed('the file is too large');
+  try {
+    const parsed = earlierTurnsFileSchema.safeParse(JSON.parse(read.data.content));
+    return parsed.success ? ok(parsed.data.turns) : failed('the file has an unexpected shape');
+  } catch {
+    return failed('the file is not JSON');
+  }
+}
+
+/** `~/.emdash/handoffs/` on the chat's host, made when missing. */
+async function handoffsDirectory(
+  runtime: ConversationsHostRuntimesClient
+): Promise<Result<HostAbsolutePath, { message: string }>> {
   const home = await runtime.files.getHomeDir();
   let directory: HostAbsolutePath = home.path;
   for (const segment of ['.emdash', 'handoffs']) {
     const joined = joinAbsolute(directory, segment);
-    if (!joined.success) return failed(joined.error.message);
+    if (!joined.success) return saveFailed(joined.error.message);
     directory = joined.data;
     const made = await runtime.files.fs.createDirectory({ path: directory });
-    if (!made.success && made.error.type !== 'already-exists') return failed(made.error.type);
+    if (!made.success && made.error.type !== 'already-exists') return saveFailed(made.error.type);
   }
-  const stamp = now.toISOString().replace(/[:.]/g, '-');
-  const file = joinAbsolute(directory, `${conversationId}-${stamp}.md`);
-  if (!file.success) return failed(file.error.message);
+  return ok(directory);
+}
+
+function saveFailed(message: string) {
+  return err({ message: `The chat history could not be saved: ${message}` });
+}
+
+/** Writes a file in the handoffs directory. Returns its host path. */
+async function writeText(
+  runtime: ConversationsHostRuntimesClient,
+  directory: HostAbsolutePath,
+  name: string,
+  content: string
+): Promise<Result<HostAbsolutePath, { message: string }>> {
+  const file = joinAbsolute(directory, name);
+  if (!file.success) return saveFailed(file.error.message);
   const created = await runtime.files.fs.createFile({ path: file.data });
   if (!created.success && created.error.type !== 'already-exists') {
-    return failed(created.error.type);
+    return saveFailed(created.error.type);
   }
   const wrote = await runtime.files.fs.writeFile({
     path: file.data,
     content,
     precondition: { kind: 'overwrite' },
   });
-  if (!wrote.success) return failed(wrote.error.type);
-  return ok(nativePathFromHost(file.data));
+  if (!wrote.success) return saveFailed(wrote.error.type);
+  return ok(file.data);
 }

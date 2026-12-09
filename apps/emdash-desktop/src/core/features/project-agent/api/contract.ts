@@ -171,9 +171,16 @@ export const projectAgentContract = defineContract({
     data: z.void(),
     error: projectAgentErrorSchema,
   }),
-  /** Moves a Project Agent and its workers still at work to another provider. */
+  /**
+   * Moves a Project Agent and its workers still at work to another provider; `model` is the
+   * Project Agent's, the workers keep their tier's.
+   */
   switchTeamProvider: fallible({
-    input: z.object({ projectAgentId: z.string(), provider: z.string() }),
+    input: z.object({
+      projectAgentId: z.string(),
+      provider: z.string(),
+      model: z.string().optional(),
+    }),
     data: teamProviderSwitchSchema,
     error: projectAgentErrorSchema,
   }),

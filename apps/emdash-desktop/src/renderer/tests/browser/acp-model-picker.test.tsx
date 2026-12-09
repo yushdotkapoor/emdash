@@ -590,3 +590,40 @@ it.each(['top', 'bottom'] as const)(
     await expect.element(page.getByRole('dialog')).toBeVisible();
   }
 );
+
+it('lists the other provider under its name and hands its pick to the switch, not the session', async () => {
+  const change = vi.fn();
+  const switchProvider = vi.fn();
+  await act(async () =>
+    root.render(
+      <AcpModelPicker
+        options={[model]}
+        onChange={change}
+        providerName="Claude"
+        otherProviders={[
+          {
+            provider: 'codex',
+            name: 'Codex',
+            models: [{ value: 'gpt-6-sol', name: '6 Sol', description: 'Workhorse model' }],
+          },
+        ]}
+        onSwitchProvider={switchProvider}
+      />
+    )
+  );
+  await act(async () =>
+    (page.getByRole('button', { name: 'Default (recommended)' }).element() as HTMLElement).click()
+  );
+  await expect.element(page.getByText('Claude', { exact: true })).toBeInTheDocument();
+  await expect.element(page.getByText('Codex', { exact: true })).toBeInTheDocument();
+  await act(async () =>
+    (page.getByRole('option', { name: '6 Sol' }).element() as HTMLElement).click()
+  );
+  expect(switchProvider).toHaveBeenCalledWith('codex', 'gpt-6-sol', '6 Sol');
+  expect(change).not.toHaveBeenCalled();
+
+  await act(async () =>
+    (page.getByRole('option', { name: 'Fable 5.2' }).element() as HTMLElement).click()
+  );
+  expect(change).toHaveBeenLastCalledWith('model', 'fable');
+});

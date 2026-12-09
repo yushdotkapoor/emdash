@@ -652,32 +652,36 @@ different provider's model. Decided by the user: the history moves as a transcri
 file, the app asks before it switches (never automatic), and reviews go to the other
 provider by default.
 
-- **Any chat-mode chat** can be continued on the other provider (Claude and Codex). The
-  app attaches the old session, exports its transcript, writes it as readable Markdown to
-  `~/.emdash/handoffs/<conversation id>-<time>.md` on the chat's host (outside every
-  repository, so it is never committed; written through the host's file API, so remote
-  hosts need no new workspace server), and creates a new chat in the same task on the
-  other provider. Its first prompt names the file and asks the agent to read what it needs
-  and continue. The old chat stays as a tab; its session is ended. Switching back works
-  the same way. Tool output is cut at 4,000 characters per call in the file (builder's
-  call): messages are kept whole, and the agent can rerun a tool.
+- **Choosing the provider (revised 2026-12-09).** The chat's model picker lists the
+  other provider's models (Claude and Codex) under the chat's own. Picking one asks
+  "Continue on Codex?" and nothing moves before the user confirms. The user rejected
+  one-way "Continue on X" buttons in menus, so there are none.
+- **Same place, same turns.** The app attaches the old session, exports its transcript and
+  writes it to `~/.emdash/handoffs/` on the chat's host (outside every repository, so it is
+  never committed; written through the host's file API, so remote hosts need no new
+  workspace server): as `<new conversation id>.turns.json`, which the new chat shows above
+  its own turns in the normal chat view followed by a "Continued on Codex" notice, and as
+  readable Markdown, `<old conversation id>-<time>.md`, for the new agent. A chat that
+  itself continued another one carries those earlier turns along. The new chat (same task,
+  same title, the picked model) opens in the old one's place, and the old chat is deleted.
+  Its first prompt shows only "Continue where we left off."; the instruction to read the
+  Markdown first goes as hidden context. Tool output is cut at 4,000 characters per call in
+  the Markdown (builder's call); messages are kept whole, and the agent can rerun a tool.
 - **Team chats move their record.** A worker or Project Agent keeps its id; its
   conversation and provider change, and messages, inbox and reports follow. A worker gets
   its autonomy's mode and its tier's model on the new provider; a Project Agent gets the
-  mode of the same autonomy level and the Standard tier's model, and its hidden brief is
-  sent again with the first prompt. The app starts the new session itself for a Project
-  Agent and for a worker still at work, since nobody may have the chat open; a worker that
-  already reported or stopped stays so until its Project Agent messages it.
-- **Where to switch.** The right-click menu of a chat's tab, and of the chat in the task
-  sidebar's conversation list, has "Continue on Codex" (or Claude) for every chat-mode
-  chat; the new chat opens in a tab when it is ready. In the left sidebar, the menu of a
-  Project Agent's row has it too (after a confirmation it moves the Project Agent with its
-  workers at work, then opens the new chat), and so has a worker's row.
+  mode of the same autonomy level and the picked model, and its hidden brief is sent again
+  with the first prompt. The app starts the new session itself for a Project Agent and for
+  a worker still at work, since nobody may have the chat open; a worker that already
+  reported or stopped stays so until its Project Agent messages it. Moving a Project
+  Agent's chat offers a checked "Also move its N workers at work" box (workers first).
 - **Asked, not automatic.** When a chat's last turn ends with the provider's limit message
-  ("You've hit your … limit · resets …"), a banner above the chat offers to continue on the
-  other provider. In a Project Agent's chat it also offers to move the Project Agent and its
-  workers still at work on that provider together (workers first). Codex's "try again in …"
-  wording is read the same way.
+  ("You've hit your … limit · resets …"), a banner above the chat says so and its "Choose a
+  model" button opens the model picker. Codex's "try again in …" wording is read the same
+  way.
+- **Codex models come from the host's Codex CLI.** codex-acp runs the `codex` found on the
+  host. An old CLI offers old models and may not answer at all (seen with 0.142.5 on
+  2026-12-09); upgrading the CLI is the fix.
 - **Cross-provider reviews** (project setting, on by default): a reviewer starts on a
   provider other than its implementer's. If that provider cannot start on the host, the
   reviewer runs on the implementer's provider and the Project Agent is told.

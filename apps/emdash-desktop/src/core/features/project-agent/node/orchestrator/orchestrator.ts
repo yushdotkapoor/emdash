@@ -166,7 +166,8 @@ export class ProjectAgentOrchestrator {
       restartWorker: (input) => this.restartWorker(input.workerId),
       removeWorker: (input) => this.removeWorker(input.workerId),
       restartProjectAgent: (input) => this.restartProjectAgent(input.projectAgentId),
-      switchTeamProvider: (input) => this.switchTeamProvider(input.projectAgentId, input.provider),
+      switchTeamProvider: (input) =>
+        this.switchTeamProvider(input.projectAgentId, input.provider, input.model),
     });
     this.disposers.push(
       providerSwitchHooks.register(
@@ -544,7 +545,8 @@ export class ProjectAgentOrchestrator {
    */
   async switchTeamProvider(
     projectAgentId: string,
-    provider: string
+    provider: string,
+    model?: string
   ): Promise<ServiceResult<TeamProviderSwitch>> {
     const { db } = this.deps.service;
     const agent = getAgent(db, projectAgentId);
@@ -566,7 +568,7 @@ export class ProjectAgentOrchestrator {
     }
     let conversationId: string | null = null;
     if (agent.provider !== provider) {
-      const result = await conversationProviderSwitch.run(agent.conversationId, provider);
+      const result = await conversationProviderSwitch.run(agent.conversationId, provider, model);
       if (result.success) {
         moved += 1;
         conversationId = result.data.conversationId;
