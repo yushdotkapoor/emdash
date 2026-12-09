@@ -8,7 +8,6 @@ import {
 } from '@core/features/project-agent/api/browser/open-worker-chat';
 import { workerArchiveStore } from '@core/features/project-agent/api/browser/worker-archive-store';
 import {
-  TIER_LABELS,
   WORKER_STATUS_LABELS,
   workerIndicatorStatus,
 } from '@core/features/project-agent/api/browser/worker-display';
@@ -86,7 +85,6 @@ export const SidebarWorkerItem = observer(function SidebarWorkerItem({
         <span className="min-w-0 truncate text-left">{worker.title}</span>
       </SidebarMenuAction>
       <div className="ml-2 flex shrink-0 items-center justify-end gap-1.5">
-        <span className="text-xs text-foreground-passive">{TIER_LABELS[worker.tier]}</span>
         <span className="flex w-[3ch] shrink-0 items-center justify-end">
           {indicator ? (
             <AgentStatus

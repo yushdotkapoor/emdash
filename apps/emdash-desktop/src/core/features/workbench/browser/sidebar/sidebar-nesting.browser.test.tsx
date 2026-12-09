@@ -264,8 +264,8 @@ it('renders the workers indented under their Project Agent, in creation order', 
   const firstWorker = container.querySelector<HTMLElement>('[data-sidebar-row="worker"]')!;
   expect(agentRow.className).toContain('pl-8');
   expect(firstWorker.className).toContain('pl-12');
-  // The tier of each worker is on its row.
-  expect(firstWorker.textContent).toContain('Light');
+  // The row names the worker only; its model tier is not shown.
+  expect(firstWorker.textContent).not.toContain('Light');
 });
 
 it('hides the workers when collapsed and stays collapsed across a remount', async () => {
