@@ -56,6 +56,15 @@ export function listAgents(db: ProjectAgentDb, projectId?: string): ProjectAgent
   return rows.map(toAgent);
 }
 
+/** Points the Project Agent at the chat that took over from its old one, on another provider. */
+export function moveAgentConversation(
+  db: ProjectAgentDb,
+  id: string,
+  to: { conversationId: string; provider: string }
+): void {
+  db.update(projectAgents).set(to).where(eq(projectAgents.id, id)).run();
+}
+
 /** Removes the Project Agent row only; its workers and their rows are the caller's to remove. */
 export function deleteAgent(db: ProjectAgentDb, id: string): void {
   db.delete(projectAgents).where(eq(projectAgents.id, id)).run();

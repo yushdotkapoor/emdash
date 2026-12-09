@@ -131,6 +131,18 @@ export function updateWorker(db: ProjectAgentDb, id: string, patch: WorkerPatch)
   db.update(projectAgentWorkers).set(set).where(eq(projectAgentWorkers.id, id)).run();
 }
 
+/** Points the worker at the chat that took over from its old one, on another provider. */
+export function moveWorkerConversation(
+  db: ProjectAgentDb,
+  id: string,
+  to: { conversationId: string; provider: string; requestedModel: string | null }
+): void {
+  db.update(projectAgentWorkers)
+    .set({ ...to, effectiveModel: null })
+    .where(eq(projectAgentWorkers.id, id))
+    .run();
+}
+
 /** Removes a worker and what it reported. Its task and conversation are not touched. */
 export function deleteWorker(db: ProjectAgentDb, id: string): void {
   db.transaction((tx) => {

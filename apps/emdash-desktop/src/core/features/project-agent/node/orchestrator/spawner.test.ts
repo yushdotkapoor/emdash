@@ -238,6 +238,62 @@ describe('spawn_worker', () => {
     expect(prompt).toContain(BASE.brief);
   });
 
+  it('runs a reviewer on the other provider unless the project turned that off', async () => {
+    const implementer = await spawn({ role: 'implementer' });
+    const review = {
+      role: 'reviewer',
+      title: 'Review',
+      targetWorkerId: implementer.workerId,
+    };
+
+    const crossed = await callToolOk<SpawnResult & { note?: string }>(
+      host,
+      agent.conversationId,
+      'spawn_worker',
+      { ...BASE, ...review }
+    );
+    expect(getWorker(host.store.db, crossed.workerId)?.provider).toBe('codex');
+    expect(crossed.note).toContain('runs on codex');
+
+    const named = await spawn({ ...review, provider: 'claude' });
+    expect(getWorker(host.store.db, named.workerId)?.provider).toBe('claude');
+
+    const settings = host.service.getSettings('p1');
+    host.service.updateSettings({
+      projectId: 'p1',
+      settings: { ...settings, crossProviderReviews: false },
+    });
+    const same = await spawn(review);
+    expect(getWorker(host.store.db, same.workerId)?.provider).toBe('claude');
+  });
+
+  it('falls back to the implementer provider when the other one cannot start, and says so', async () => {
+    const implementer = await spawn({ role: 'implementer' });
+    host.acp.onStart = (conversationId) => {
+      if (host.conversations.get(conversationId)?.provider === 'codex') {
+        throw new Error('codex is not installed');
+      }
+    };
+    const result = await callToolOk<SpawnResult & { note?: string }>(
+      host,
+      agent.conversationId,
+      'spawn_worker',
+      {
+        ...BASE,
+        role: 'reviewer',
+        title: 'Review',
+        targetWorkerId: implementer.workerId,
+      }
+    );
+    expect(getWorker(host.store.db, result.workerId)?.provider).toBe('claude');
+    expect(result.note).toContain('codex could not start it');
+    expect(result.note).toContain('codex is not installed');
+    // The failed codex reviewer left nothing behind.
+    expect(listWorkers(host.store.db, agent.id).filter((w) => w.role === 'reviewer')).toHaveLength(
+      1
+    );
+  });
+
   it('refuses a read-only worker while the project has no root workspace', async () => {
     const project = host.projects.get('p1');
     if (!project) throw new Error('project setup failed');

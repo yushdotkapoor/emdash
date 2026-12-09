@@ -3,7 +3,11 @@ import { err, ok } from '@emdash/shared';
 import type { GitBranchRef } from '@core/primitives/git/api';
 import { composeWorkerPrompt } from '@core/primitives/project-agent/api/prompts';
 import { selectRules } from '@core/primitives/project-agent/api/rules';
-import { permissionModeFor, resolveModel } from '@core/primitives/project-agent/api/tiers';
+import {
+  otherProvider,
+  permissionModeFor,
+  resolveModel,
+} from '@core/primitives/project-agent/api/tiers';
 import type { ProjectAgent, Worker } from '@core/primitives/project-agent/api/types';
 import { resolveTaskBranchName } from '@core/primitives/tasks/api';
 import {
@@ -31,6 +35,8 @@ export type SpawnResult = {
   taskId: string;
   /** The branch an implementer works on; null for a worker that got no worktree of its own. */
   branch: string | null;
+  /** Said to the Project Agent when the worker runs on another provider than it might expect. */
+  note?: string;
 };
 
 export type SpawnHooks = {
@@ -83,7 +89,40 @@ export function createSpawner(runtime: TeamRuntime, hooks: SpawnHooks) {
   /** Workers whose spawn is running in this process right now. */
   const inFlight = new Set<string>();
 
+  /**
+   * Spawns a worker. A reviewer with no provider named runs on the provider other than its
+   * implementer's, for an independent view, unless the project turned that off; when that
+   * provider cannot start it, it runs on the implementer's provider and the result says so.
+   */
   async function spawn(
+    agent: ProjectAgent,
+    input: SpawnWorkerInput
+  ): Promise<ToolResult<SpawnResult>> {
+    const target =
+      input.role === 'reviewer' && input.provider === undefined && input.targetWorkerId
+        ? getWorker(deps.service.db, input.targetWorkerId)
+        : null;
+    const crossReview = deps.service.getSettings(agent.projectId).crossProviderReviews !== false;
+    const other = target && crossReview ? otherProvider(target.provider) : null;
+    if (!target || other === null) return spawnOnce(agent, input);
+
+    const crossed = await spawnOnce(agent, { ...input, provider: other });
+    if (crossed.success) {
+      return ok({
+        ...crossed.data,
+        note: `The reviewer runs on ${other}, not on ${target.provider} like the work it checks, for an independent view.`,
+      });
+    }
+    if (crossed.error.code !== 'spawn-failed') return crossed;
+    const same = await spawnOnce(agent, { ...input, provider: target.provider });
+    if (!same.success) return same;
+    return ok({
+      ...same.data,
+      note: `The reviewer runs on ${target.provider}, the provider of the work it checks: ${other} could not start it. ${crossed.error.message}`,
+    });
+  }
+
+  async function spawnOnce(
     agent: ProjectAgent,
     input: SpawnWorkerInput
   ): Promise<ToolResult<SpawnResult>> {

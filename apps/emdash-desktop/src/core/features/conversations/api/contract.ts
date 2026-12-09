@@ -132,7 +132,9 @@ const conversationsAcpContract = defineContract({
   ),
   setOption: fallible({
     input: acpApiContract.setOption.input,
-    data: setOptionResultSchema.extend({ preferenceSaveError: z.string().optional() }),
+    data: setOptionResultSchema.extend({
+      preferenceSaveError: z.string().optional(),
+    }),
     error: projectAttachmentErrorUnion(acpSetOptionErrorSchema),
   }),
   resolvePermission: runtimeFallibleProcedure(
@@ -151,6 +153,12 @@ const conversationsAcpContract = defineContract({
     acpApiContract.loadHistory.input,
     acpApiContract.loadHistory.output
   ),
+  /** Continues a chat on another provider; the old chat stays, its session ended. */
+  switchProvider: fallible({
+    input: conversationKey.extend({ provider: z.string() }),
+    data: z.object({ conversationId: z.string(), started: z.boolean() }),
+    error: z.object({ message: z.string() }),
+  }),
   sessions: desktopAcpSessions,
   session: acpApiContract.session,
   subagent: acpApiContract.subagent,
@@ -183,7 +191,10 @@ export const conversationsContract = defineContract({
   providerSettings: providerSettingsContract,
   attachments: defineContract({
     prepareLocalFiles: fallible({
-      input: z.object({ conversationId: z.string(), sources: localTerminalFilesSchema }),
+      input: z.object({
+        conversationId: z.string(),
+        sources: localTerminalFilesSchema,
+      }),
       data: z.array(preparedTerminalFileSchema),
       error: projectAttachmentErrorUnion(attachmentErrorSchema),
     }),
@@ -255,7 +266,11 @@ export const conversationsContract = defineContract({
     output: z.custom<HostConversationRow[]>(),
   }),
   linkConversationToTask: procedure({
-    input: z.object({ conversationId: z.string(), projectId: z.string(), taskId: z.string() }),
+    input: z.object({
+      conversationId: z.string(),
+      projectId: z.string(),
+      taskId: z.string(),
+    }),
     output: z.void(),
   }),
   deleteHostConversation: procedure({

@@ -645,6 +645,42 @@ those merges stay cheap.
   working against either daemon, and the fork-only pieces can be retired one
   seam at a time.
 
+### 5.18 Switching a chat to another provider (added 2026-12-08)
+
+Why: to carry on when Claude hits its usage limit, and to have work checked by a
+different provider's model. Decided by the user: the history moves as a transcript
+file, the app asks before it switches (never automatic), and reviews go to the other
+provider by default.
+
+- **Any chat-mode chat** can be continued on the other provider (Claude and Codex). The
+  app attaches the old session, exports its transcript, writes it as readable Markdown to
+  `~/.emdash/handoffs/<conversation id>-<time>.md` on the chat's host (outside every
+  repository, so it is never committed; written through the host's file API, so remote
+  hosts need no new workspace server), and creates a new chat in the same task on the
+  other provider. Its first prompt names the file and asks the agent to read what it needs
+  and continue. The old chat stays as a tab; its session is ended. Switching back works
+  the same way. Tool output is cut at 4,000 characters per call in the file (builder's
+  call): messages are kept whole, and the agent can rerun a tool.
+- **Team chats move their record.** A worker or Project Agent keeps its id; its
+  conversation and provider change, and messages, inbox and reports follow. A worker gets
+  its autonomy's mode and its tier's model on the new provider; a Project Agent gets the
+  mode of the same autonomy level and the Standard tier's model, and its hidden brief is
+  sent again with the first prompt. The app starts the new session itself for a Project
+  Agent and for a worker still at work, since nobody may have the chat open; a worker that
+  already reported or stopped stays so until its Project Agent messages it.
+- **Where to switch.** The chat's menu in the task sidebar has "Continue on Codex" (or
+  Claude) for every chat-mode chat; the new chat opens in a tab when it is ready.
+- **Asked, not automatic.** When a chat's last turn ends with the provider's limit message
+  ("You've hit your … limit · resets …"), a banner above the chat offers to continue on the
+  other provider. In a Project Agent's chat it also offers to move the Project Agent and its
+  workers still at work on that provider together (workers first). Codex's "try again in …"
+  wording is read the same way.
+- **Cross-provider reviews** (project setting, on by default): a reviewer starts on a
+  provider other than its implementer's. If that provider cannot start on the host, the
+  reviewer runs on the implementer's provider and the Project Agent is told.
+- Not covered: automatic switching, terminal (PTY) chats, providers other than Claude and
+  Codex.
+
 ## 6. Security
 
 - The agent channel binds to `127.0.0.1` on the host with per-conversation

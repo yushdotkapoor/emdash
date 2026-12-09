@@ -51,6 +51,7 @@ export function createProjectAgentWireController(options: {
       restartWorker: (input) => service.restartWorker(input),
       removeWorker: (input) => service.removeWorker(input),
       restartProjectAgent: (input) => service.restartProjectAgent(input),
+      switchTeamProvider: (input) => service.switchTeamProvider(input),
       listFindings: ({ workerId }) => service.listFindings(workerId),
       readReport: ({ projectAgentId, name }) => service.readReport(projectAgentId, name),
       listMessages: ({ projectAgentId, limit }) => service.listMessages(projectAgentId, limit),

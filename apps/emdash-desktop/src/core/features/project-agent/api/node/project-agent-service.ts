@@ -49,7 +49,12 @@ import { listWorkers } from '../../node/repo/workers-repo';
 import { writeReports, reportsDirectory } from '../../node/reports/report-files';
 import { buildReports, type ReportDoc } from '../../node/reports/report-markdown';
 import type { ProjectAgentDb } from '../../node/store/open-store';
-import type { CreateProjectAgentInput, HostSupport, TeamView } from '../contract';
+import type {
+  CreateProjectAgentInput,
+  HostSupport,
+  TeamProviderSwitch,
+  TeamView,
+} from '../contract';
 import { rollupStatus } from './rollup-status';
 
 type ServiceResult<T> = Result<T, ProjectAgentError>;
@@ -66,6 +71,10 @@ export type ProjectAgentOrchestratorDelegate = {
   restartWorker?(input: { workerId: string }): Promise<ServiceResult<void>>;
   removeWorker?(input: { workerId: string }): Promise<ServiceResult<void>>;
   restartProjectAgent?(input: { projectAgentId: string }): Promise<ServiceResult<void>>;
+  switchTeamProvider?(input: {
+    projectAgentId: string;
+    provider: string;
+  }): Promise<ServiceResult<TeamProviderSwitch>>;
 };
 
 export type ProposeRuleChangeInput = {
@@ -383,6 +392,15 @@ export class ProjectAgentService {
     const restart = this.orchestrator?.restartProjectAgent;
     if (!restart) return err(notRunning());
     return restart(input);
+  }
+
+  async switchTeamProvider(input: {
+    projectAgentId: string;
+    provider: string;
+  }): Promise<ServiceResult<TeamProviderSwitch>> {
+    const switchTeam = this.orchestrator?.switchTeamProvider;
+    if (!switchTeam) return err(notRunning());
+    return switchTeam(input);
   }
 
   async stopWorker(input: { workerId: string }): Promise<ServiceResult<void>> {

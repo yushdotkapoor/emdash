@@ -13,6 +13,7 @@ export const DEFAULT_SETTINGS: ProjectAgentSettings = {
   autonomy: 'balanced',
   maxConcurrentWorkers: 4,
   defaultProvider: 'claude',
+  crossProviderReviews: true,
 };
 
 /** The provider's model option value for a tier; `null` means the provider's own default. */
@@ -38,4 +39,19 @@ const PERMISSION_MODES: Record<string, Record<Autonomy, string>> = {
 /** The provider's `mode` option for a worker autonomy level; `null` for an unknown provider. */
 export function permissionModeFor(autonomy: Autonomy, provider: string): string | null {
   return PERMISSION_MODES[provider]?.[autonomy] ?? null;
+}
+
+/** The autonomy level a provider's `mode` option stands for; `null` when it is none of them. */
+export function autonomyForMode(provider: string, mode: unknown): Autonomy | null {
+  const modes = PERMISSION_MODES[provider];
+  if (!modes || typeof mode !== 'string') return null;
+  const found = Object.entries(modes).find(([, value]) => value === mode);
+  return found ? (found[0] as Autonomy) : null;
+}
+
+/** The provider a reviewer runs on to check a worker of `provider`; null when there is none. */
+export function otherProvider(provider: string): string | null {
+  if (provider === 'claude') return 'codex';
+  if (provider === 'codex') return 'claude';
+  return null;
 }

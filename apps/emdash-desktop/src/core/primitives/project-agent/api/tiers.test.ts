@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, permissionModeFor, resolveModel } from './tiers';
+import {
+  autonomyForMode,
+  DEFAULT_SETTINGS,
+  otherProvider,
+  permissionModeFor,
+  resolveModel,
+} from './tiers';
 import { projectAgentSettingsSchema } from './types';
 
 describe('tiers', () => {
@@ -16,8 +22,20 @@ describe('tiers', () => {
       autonomy: 'balanced',
       maxConcurrentWorkers: 4,
       defaultProvider: 'claude',
+      crossProviderReviews: true,
     });
     expect(projectAgentSettingsSchema.safeParse(DEFAULT_SETTINGS).success).toBe(true);
+  });
+
+  it('reads the autonomy back from a mode and pairs the two providers', () => {
+    expect(autonomyForMode('claude', 'bypassPermissions')).toBe('autonomous');
+    expect(autonomyForMode('codex', 'read-only')).toBe('supervised');
+    expect(autonomyForMode('claude', 'agent')).toBeNull();
+    expect(autonomyForMode('pi', 'auto')).toBeNull();
+    expect(autonomyForMode('claude', undefined)).toBeNull();
+    expect(otherProvider('claude')).toBe('codex');
+    expect(otherProvider('codex')).toBe('claude');
+    expect(otherProvider('pi')).toBeNull();
   });
 
   it('balanced claude is auto, codex is agent', () => {

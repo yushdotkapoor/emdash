@@ -352,6 +352,18 @@ it('saves autonomy and a clamped worker limit', async () => {
   ).toBe(12);
 });
 
+it('has reviews on the other provider on by default and saves turning them off', async () => {
+  mount();
+  const toggle = page.getByRole('checkbox', { name: 'Review on the other provider' });
+  await expect.element(toggle).toBeChecked();
+  await toggle.click();
+  await vi.waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1));
+  expect((firstArg(updateSettings) as { settings: ProjectAgentSettings }).settings).toEqual({
+    ...DEFAULT_SETTINGS,
+    crossProviderReviews: false,
+  });
+});
+
 it('is absent while the Project Agents setting is off', async () => {
   seedProjectAgentsSetting(false);
   mount();

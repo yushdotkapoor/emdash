@@ -144,6 +144,8 @@ export const projectAgentSettingsSchema = z.object({
   autonomy: autonomySchema,
   maxConcurrentWorkers: z.number().int().min(MIN_CONCURRENT_WORKERS).max(MAX_CONCURRENT_WORKERS),
   defaultProvider: z.string().min(1),
+  /** Reviewers run on the provider other than their implementer's. Absent (older rows) = on. */
+  crossProviderReviews: z.boolean().optional(),
 });
 export type ProjectAgentSettings = {
   version: '1';
@@ -151,6 +153,7 @@ export type ProjectAgentSettings = {
   autonomy: Autonomy;
   maxConcurrentWorkers: number;
   defaultProvider: string;
+  crossProviderReviews?: boolean;
 };
 
 // ---------------------------------------------------------------------------

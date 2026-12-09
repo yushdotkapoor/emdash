@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { formatHostRef } from '@emdash/core/primitives/host/api';
 import {
   LOCAL_HOST_REF,
@@ -32,6 +33,7 @@ import {
 } from '@core/services/attachments/node/prepare-terminal-files';
 import { forwardLiveModel } from '@core/services/runtime-clients/node/forward-live-model';
 import { conversationsContract } from '../api';
+import { conversationProviderSwitch } from '../api/node/provider-switch';
 import { sessionMcpServerProviders } from '../api/node/session-mcp-servers';
 import {
   throwConversationsRuntimeResolveError,
@@ -42,6 +44,7 @@ import {
 } from '../api/runtime-adapter';
 import { conversationWireEvents } from './event-host';
 import { getProviderSettingsService } from './provider-settings-service';
+import { switchConversationProvider, type SwitchProviderDeps } from './switch-provider';
 
 type ConversationRuntimeTarget = Readonly<{
   conversationId: string;
@@ -139,6 +142,60 @@ export function createConversationsWireController(
       (client) => client.tuiAgents.sessions.state(undefined, name).asLiveSource()
     )
   );
+
+  const switchDeps: SwitchProviderDeps = {
+    async conversation(conversationId) {
+      const [row] = await options.db
+        .select({
+          projectId: conversations.projectId,
+          taskId: conversations.taskId,
+          provider: conversations.provider,
+          type: conversations.type,
+          title: conversations.title,
+          config: conversations.config,
+        })
+        .from(conversations)
+        .where(eq(conversations.id, conversationId))
+        .limit(1);
+      if (!row || row.projectId === null || row.taskId === null) return null;
+      const config = row.config?.type === 'acp' ? row.config : undefined;
+      return {
+        conversationId,
+        projectId: row.projectId,
+        taskId: row.taskId,
+        provider: row.provider,
+        type: row.type === 'acp' ? 'acp' : 'pty',
+        title: row.title,
+        options: providerOptionValuesSchema.parse(config?.options ?? {}),
+      };
+    },
+    async client(conversationId) {
+      const runtimeTarget = await target(conversationId);
+      requireAttachedProjectOrThrow(options.projects, runtimeTarget.projectId);
+      const result = await options.runtimes.client(runtimeTarget.host);
+      return result.success ? ok(result.data) : err({ message: result.error.message });
+    },
+    startInput: async (conversationId) =>
+      acpStartInput(await target(conversationId), options.logger),
+    async createConversation(params) {
+      const created = await withAttachedProject(options.projects, params.projectId, async () =>
+        ok(await conversationOperations.createConversation(params))
+      );
+      return created.success ? created : err({ message: describeError(created.error) });
+    },
+    newId: () => randomUUID(),
+    now: () => new Date(),
+    logger: options.logger,
+  };
+  const switchProvider = async (conversationId: string, provider: string) => {
+    try {
+      return await switchConversationProvider(switchDeps, conversationId, provider);
+    } catch (error) {
+      return err({ message: describeError(error) });
+    }
+  };
+  // Seeded here, where the operation is built, so other slices can move their own chats.
+  conversationProviderSwitch.set(switchProvider);
 
   const settings = getProviderSettingsService(options.db);
   return createController(conversationsContract, {
@@ -350,6 +407,7 @@ export function createConversationsWireController(
         run(input.conversationId, (client) =>
           client.acp.exportAcpTranscript(input, callOptions(meta))
         ),
+      switchProvider: ({ conversationId, provider }) => switchProvider(conversationId, provider),
       exportRawAcpLog: (input, meta) =>
         run(input.conversationId, (client) => client.acp.exportRawAcpLog(input, callOptions(meta))),
       sessions: acpSessions,
@@ -562,6 +620,15 @@ async function withConversationRuntime<T, E>(
     if (!result.success) return err(result.error);
     return await work(result.data, target);
   });
+}
+
+function describeError(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'object' && error !== null && 'message' in error) {
+    return String(error.message);
+  }
+  if (typeof error === 'object' && error !== null && 'type' in error) return String(error.type);
+  return String(error);
 }
 
 function callOptions(meta: CallMeta): { signal?: AbortSignal } {

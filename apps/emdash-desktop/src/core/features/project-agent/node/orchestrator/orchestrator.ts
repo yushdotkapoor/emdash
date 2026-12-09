@@ -2,6 +2,10 @@ import { formatHostRef, isLocalHostRef, type HostRef } from '@emdash/core/primit
 import type { ChannelCall } from '@emdash/core/runtimes/agent-channel/api';
 import { err, ok, type Result } from '@emdash/shared';
 import { createScope, KeyedMutex, type Scope } from '@emdash/shared/concurrency';
+import {
+  conversationProviderSwitch,
+  providerSwitchHooks,
+} from '@core/features/conversations/api/node/provider-switch';
 import { sessionMcpServerProviders } from '@core/features/conversations/api/node/session-mcp-servers';
 import type { TaskLifecycleInterceptor } from '@core/features/tasks/api/node/task-lifecycle-interceptor';
 import {
@@ -12,7 +16,7 @@ import { MANAGER_BRIEF } from '@core/primitives/project-agent/api/prompts';
 import { permissionModeFor, resolveModel } from '@core/primitives/project-agent/api/tiers';
 import type { ProjectAgent, Worker } from '@core/primitives/project-agent/api/types';
 import { buildWorkspaceConfigFromPreset } from '@core/primitives/workspaces/api';
-import type { CreateProjectAgentInput, HostSupport } from '../../api/contract';
+import type { CreateProjectAgentInput, HostSupport, TeamProviderSwitch } from '../../api/contract';
 import {
   deleteAgent,
   getAgent,
@@ -20,7 +24,12 @@ import {
   insertAgent,
   listAgents,
 } from '../repo/agents-repo';
-import { deleteWorker, getWorker, getWorkerByConversation } from '../repo/workers-repo';
+import {
+  deleteWorker,
+  getWorker,
+  getWorkerByConversation,
+  listWorkers,
+} from '../repo/workers-repo';
 import { createCascade, type Cascade } from './cascade';
 import { ChannelLink } from './channel-link';
 import { probeChannelSupport } from './channel-support';
@@ -39,6 +48,7 @@ import {
   type ToolHandlers,
 } from './ports';
 import { createProcessedCallStore } from './processed-call-store';
+import { createProviderSwitchHook } from './provider-switch-hook';
 import {
   registerIdentities,
   resumeTeams,
@@ -156,7 +166,17 @@ export class ProjectAgentOrchestrator {
       restartWorker: (input) => this.restartWorker(input.workerId),
       removeWorker: (input) => this.removeWorker(input.workerId),
       restartProjectAgent: (input) => this.restartProjectAgent(input.projectAgentId),
+      switchTeamProvider: (input) => this.switchTeamProvider(input.projectAgentId, input.provider),
     });
+    this.disposers.push(
+      providerSwitchHooks.register(
+        createProviderSwitchHook({
+          runtime: this.runtime,
+          observer: this.observer,
+          identify: (conversationId) => this.identify(conversationId),
+        })
+      )
+    );
     this.unregisterProvider = sessionMcpServerProviders.register(async (context) => {
       const identity = this.identify(context.conversationId);
       if (!identity) return [];
@@ -516,6 +536,45 @@ export class ProjectAgentOrchestrator {
     );
     if (!sent.success) return err(projectAgentError('host-offline', sent.error.message));
     return ok<void>(undefined);
+  }
+
+  /**
+   * Moves a Project Agent's chat, and those of its workers that are still at work, to another
+   * provider. The workers go first, so the Project Agent's new session finds them moved.
+   */
+  async switchTeamProvider(
+    projectAgentId: string,
+    provider: string
+  ): Promise<ServiceResult<TeamProviderSwitch>> {
+    const { db } = this.deps.service;
+    const agent = getAgent(db, projectAgentId);
+    if (!agent) return err(projectAgentError('not-found', 'That Project Agent no longer exists.'));
+    if (!isSupportedProvider(provider)) {
+      return err(projectAgentError('invalid', 'Project Agents run on Claude or Codex.'));
+    }
+    const failures: string[] = [];
+    let moved = 0;
+    const workers = listWorkers(db, agent.id).filter(
+      (worker) =>
+        worker.provider !== provider &&
+        (worker.status === 'running' || worker.status === 'awaiting-input')
+    );
+    for (const worker of workers) {
+      const result = await conversationProviderSwitch.run(worker.conversationId, provider);
+      if (result.success) moved += 1;
+      else failures.push(`${worker.title}: ${result.error.message}`);
+    }
+    let conversationId: string | null = null;
+    if (agent.provider !== provider) {
+      const result = await conversationProviderSwitch.run(agent.conversationId, provider);
+      if (result.success) {
+        moved += 1;
+        conversationId = result.data.conversationId;
+      } else {
+        failures.push(`${agent.name}: ${result.error.message}`);
+      }
+    }
+    return ok({ conversationId, moved, failures });
   }
 
   private async projectsOn(host: HostRef): Promise<string[]> {

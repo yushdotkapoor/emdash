@@ -109,6 +109,8 @@ export class AcpChatStore {
   historyKnown: boolean;
   loadError: AcpLoadError | null = null;
   messageCount = 0;
+  /** The agent's last message when it ends the latest turn; null when the turn has none. */
+  lastAssistantText: string | null = null;
   private readonly _draftText = observable.box('');
   get draftText(): string {
     return this._draftText.get();
@@ -168,6 +170,7 @@ export class AcpChatStore {
       historyKnown: observable,
       loadError: observable,
       messageCount: observable,
+      lastAssistantText: observable,
       draftText: computed,
       draftAttachments: observable.shallow,
       unconfirmedPromptIds: observable.shallow,
@@ -1168,6 +1171,12 @@ export class AcpChatStore {
     const activeCount = state.activeTurnSnapshot?.items.length ?? 0;
     const pendingPromptCount = this.chatState.session.state.pendingPrompt ? 1 : 0;
     this.messageCount = committedCount + activeCount + pendingPromptCount;
+    const latest = state.activeTurnSnapshot ?? state.displayTurns.at(-1);
+    let lastAssistantText: string | null = null;
+    for (const item of latest?.items ?? []) {
+      if (item.kind === 'message' && item.role === 'assistant') lastAssistantText = item.text;
+    }
+    this.lastAssistantText = lastAssistantText;
   }
 
   /**

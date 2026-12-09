@@ -9,7 +9,7 @@ import {
   Spinner,
   toast,
 } from '@emdash/ui/react/primitives';
-import { Download, Pencil, Plus, Square, Trash2, X } from 'lucide-react';
+import { ArrowRightLeft, Download, Pencil, Plus, Square, Trash2, X } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
 import {
   useCallback,
@@ -25,6 +25,10 @@ import type {
 } from '@core/features/conversations/api/browser/conversation-manager';
 import { conversationTabKind } from '@core/features/conversations/api/browser/conversation-tab-kind';
 import { formatConversationTitleForDisplay } from '@core/features/conversations/api/browser/conversation-title-utils';
+import {
+  switchChatProvider,
+  switchTarget,
+} from '@core/features/conversations/api/browser/provider-switch';
 import { getAcpChatResourceManager } from '@core/features/conversations/browser/acp/acp-chat-resource-manager';
 import { closeSubagentTabsIn } from '@core/features/conversations/browser/acp/acp-subagent-tabs';
 import { ConversationAgentIcon } from '@core/features/conversations/browser/conversation-agent-icon';
@@ -37,7 +41,10 @@ import {
   useTaskComposition,
 } from '@core/features/workbench/api/browser/task-composition-context';
 // TODO(conversations-extraction): Expose tab selection through a conversation scope instead of the task tab view.
-import { useTabSelection } from '@core/features/workbench/api/browser/task-tab-registry';
+import {
+  useTabLayout,
+  useTabSelection,
+} from '@core/features/workbench/api/browser/task-tab-registry';
 import { useOpenModal } from '@core/manifests/browser/modal-api';
 import { projectAvailabilityUi } from '@core/manifests/browser/project-availability-ui';
 import { MAX_CONVERSATION_TITLE_LENGTH } from '@core/primitives/conversations/api';
@@ -111,6 +118,7 @@ const ConversationRow = observer(function ConversationRow({
 
   const tabKind = conversationTabKind(conversation?.data.type);
   const { isActive, open: openConversation } = useTabSelection(tabKind, conversationId);
+  const tabLayout = useTabLayout();
 
   if (!conversation) return null;
   const displayTitle = formatConversationTitleForDisplay(
@@ -170,6 +178,16 @@ const ConversationRow = observer(function ConversationRow({
         })();
       }
     });
+  };
+
+  const switchTo =
+    conversation.data.type === 'acp' ? switchTarget(conversation.data.providerId) : null;
+  const handleSwitchProvider = () => {
+    if (!switchTo) return;
+    void (async () => {
+      const next = await switchChatProvider({ taskId, conversationId }, switchTo.provider);
+      if (next) tabLayout.open('acp-chat', { conversationId: next }, { preview: false });
+    })();
   };
 
   const handleExport = (kind: 'parsed' | 'raw') => {
@@ -262,6 +280,16 @@ const ConversationRow = observer(function ConversationRow({
         {conversation.data.type === 'acp' && (
           <>
             <ContextMenu.Separator />
+            {switchTo && (
+              <ContextMenu.Item
+                disabled={Boolean(liveActionDisabledReason)}
+                title={liveActionDisabledReason ?? undefined}
+                onClick={handleSwitchProvider}
+              >
+                <ArrowRightLeft className="size-4" />
+                Continue on {switchTo.name}
+              </ContextMenu.Item>
+            )}
             <ContextMenu.Item onClick={() => handleExport('parsed')}>
               <Download className="size-4" />
               Export transcript

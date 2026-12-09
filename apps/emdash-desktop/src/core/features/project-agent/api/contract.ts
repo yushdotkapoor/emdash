@@ -97,6 +97,16 @@ export const createProjectAgentInputSchema = z.object({
 });
 export type CreateProjectAgentInput = z.infer<typeof createProjectAgentInputSchema>;
 
+export const teamProviderSwitchSchema = z.object({
+  /** The Project Agent's new chat; null when it already ran on the provider or did not move. */
+  conversationId: z.string().nullable(),
+  /** How many chats moved, the Project Agent's included. */
+  moved: z.number(),
+  /** One line per chat that did not move: its name and why. */
+  failures: z.array(z.string()),
+});
+export type TeamProviderSwitch = z.infer<typeof teamProviderSwitchSchema>;
+
 export const projectAgentContract = defineContract({
   /** A project's rules in list order. The first call for a project seeds its three rules. */
   listRules: procedure({ input: projectIdInput, output: z.array(ruleSchema) }),
@@ -159,6 +169,12 @@ export const projectAgentContract = defineContract({
   restartProjectAgent: fallible({
     input: z.object({ projectAgentId: z.string() }),
     data: z.void(),
+    error: projectAgentErrorSchema,
+  }),
+  /** Moves a Project Agent and its workers still at work to another provider. */
+  switchTeamProvider: fallible({
+    input: z.object({ projectAgentId: z.string(), provider: z.string() }),
+    data: teamProviderSwitchSchema,
     error: projectAgentErrorSchema,
   }),
   listFindings: procedure({

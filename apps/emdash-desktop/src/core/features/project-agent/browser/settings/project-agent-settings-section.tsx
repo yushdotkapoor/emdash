@@ -1,5 +1,5 @@
 import type { HostRef } from '@emdash/core/primitives/host/api';
-import { Alert, Input, Select } from '@emdash/ui/react/primitives';
+import { Alert, Checkbox, Input, Select } from '@emdash/ui/react/primitives';
 import { useEffect, useState } from 'react';
 import {
   MAX_CONCURRENT_WORKERS,
@@ -35,7 +35,7 @@ const AUTONOMY: Array<{ value: Autonomy; label: string; description: string }> =
 
 /**
  * The per-project Project Agent settings: rules, proposed rule changes, the model behind
- * each tier, worker autonomy and the worker limit. Absent while the "Project Agents" app
+ * each tier, worker autonomy, the worker limit and cross-provider reviews. Absent while the "Project Agents" app
  * setting is off (spec 5.15).
  */
 export function ProjectAgentSettingsSection({
@@ -117,6 +117,22 @@ export function ProjectAgentSettingsSection({
                   void save((current) => ({ ...current, maxConcurrentWorkers }))
                 }
               />
+            </label>
+            <label className="flex cursor-pointer items-start gap-2 text-xs">
+              <Checkbox
+                checked={settings.crossProviderReviews !== false}
+                onCheckedChange={(checked) =>
+                  void save((current) => ({ ...current, crossProviderReviews: Boolean(checked) }))
+                }
+                aria-label="Review on the other provider"
+              />
+              <span className="flex flex-col gap-0.5">
+                <span>Review on the other provider</span>
+                <span className="text-foreground-muted">
+                  A reviewer runs on Codex when the work was done on Claude, and the other way
+                  round, unless the Project Agent names a provider.
+                </span>
+              </span>
             </label>
           </section>
         </>
