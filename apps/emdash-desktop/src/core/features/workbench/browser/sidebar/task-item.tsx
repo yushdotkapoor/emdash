@@ -27,7 +27,7 @@ import {
 import { cn } from '@core/primitives/styling/browser/cn';
 import { selectCurrentPr } from '@root/src/core/services/pull-requests/api';
 import { PrBadge } from '@root/src/core/services/pull-requests/browser/components/pr-badge';
-import { useRestartProjectAgentItem } from './agent-row-menu';
+import { useRestartProjectAgentItem, useSwitchProjectAgentItem } from './agent-row-menu';
 import {
   ProjectAgentChevron,
   ProjectAgentTrailing,
@@ -127,6 +127,7 @@ export const SidebarTaskItem = observer(function SidebarTaskItem({
 
   // The three-dot menu lists what the right-click menu lists, in the same order.
   const restartItem = useRestartProjectAgentItem(projectAgent);
+  const switchItem = useSwitchProjectAgentItem(projectAgent);
   const copyBranchName = () => {
     if (!branchName) return;
     navigator.clipboard.writeText(branchName).then(
@@ -160,6 +161,7 @@ export const SidebarTaskItem = observer(function SidebarTaskItem({
       ? [{ key: 'reconnect', label: 'Reconnect', icon: RotateCcw, onSelect: handleReconnect }]
       : []),
     ...(restartItem ? [restartItem] : []),
+    ...(switchItem ? [switchItem] : []),
     { key: 'archive', label: 'Archive', icon: Archive, onSelect: handleArchive },
     ...(branchName
       ? [{ key: 'copy-branch', label: 'Copy branch name', icon: Copy, onSelect: copyBranchName }]

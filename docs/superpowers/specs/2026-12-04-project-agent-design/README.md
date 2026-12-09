@@ -670,7 +670,9 @@ provider by default.
   already reported or stopped stays so until its Project Agent messages it.
 - **Where to switch.** The right-click menu of a chat's tab, and of the chat in the task
   sidebar's conversation list, has "Continue on Codex" (or Claude) for every chat-mode
-  chat; the new chat opens in a tab when it is ready.
+  chat; the new chat opens in a tab when it is ready. In the left sidebar, the menu of a
+  Project Agent's row has it too (after a confirmation it moves the Project Agent with its
+  workers at work, then opens the new chat), and so has a worker's row.
 - **Asked, not automatic.** When a chat's last turn ends with the provider's limit message
   ("You've hit your … limit · resets …"), a banner above the chat offers to continue on the
   other provider. In a Project Agent's chat it also offers to move the Project Agent and its
