@@ -28,9 +28,7 @@ export async function resolveCredentialDraft(
   // 2FA mode: the password is a server-account credential, so it is bound to the
   // destination and account, not the key — swapping keys must not invalidate it.
   const passwordIdentity =
-    draft.authType === 'key+password'
-      ? sshCredentialIdentity(draft, undefined, false)
-      : identity;
+    draft.authType === 'key+password' ? sshCredentialIdentity(draft, undefined, false) : identity;
   let password: Secret<string> | null = null;
   let passphrase: Secret<string> | null = null;
   if (draft.authType === 'password') {

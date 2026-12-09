@@ -1,8 +1,8 @@
 import { secret } from '@emdash/shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { SshConfig } from '@core/primitives/ssh/api/ssh';
-import { buildAuthConfig } from './ssh-connect-auth';
 import type { SshConnectDeps } from './resolve-ssh-connect-config';
+import { buildAuthConfig } from './ssh-connect-auth';
 
 const twoFactor: SshConfig = {
   id: 'saved',
@@ -31,7 +31,7 @@ function deps() {
 }
 
 describe('buildAuthConfig key+password (server 2FA)', () => {
-    it('assembles key and password with the ordered publickey-then-password authHandler', async () => {
+  it('assembles key and password with the ordered publickey-then-password authHandler', async () => {
     const d = deps();
     const { config } = await buildAuthConfig(
       { kind: 'transient', config: twoFactor, previous: twoFactor },
