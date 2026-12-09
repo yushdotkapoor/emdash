@@ -207,6 +207,20 @@ describe('session observer', () => {
     await waitFor(() => promptsTo(agent.conversationId).length === 1);
   });
 
+  it('keeps a worker that already reported as reported when its session closes', async () => {
+    const worker = await spawn();
+    host.acp.beginTurn(worker.conversationId, 'initial');
+    await callTool(host, worker.conversationId, 'report_findings', REPORT);
+    host.acp.endTurn(worker.conversationId);
+    await waitFor(() => status(worker) === 'reported');
+    const told = promptsTo(agent.conversationId).length;
+    host.acp.close(worker.conversationId);
+    await settle();
+    expect(status(worker)).toBe('reported');
+    // No "worker failed" notice for the Project Agent.
+    expect(promptsTo(agent.conversationId)).toHaveLength(told);
+  });
+
   it('leaves a worker alone while its idle session is only suspended', async () => {
     const worker = await spawn();
     host.acp

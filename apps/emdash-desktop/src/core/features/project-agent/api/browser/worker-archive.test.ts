@@ -3,8 +3,9 @@ import { nestAgentRows } from './sidebar-rows';
 import { isWorkerArchived } from './worker-archive';
 
 const plan = [
-  { id: 'open', status: 'in-progress' as const },
-  { id: 'closed', status: 'done' as const },
+  { id: 'open', status: 'in-progress' as const, workerIds: ['w'] },
+  { id: 'closed', status: 'done' as const, workerIds: ['w'] },
+  { id: 'retried', status: 'in-review' as const, workerIds: ['first', 'second'] },
 ];
 const none = { archivedIds: new Set<string>(), keptIds: new Set<string>() };
 
@@ -28,6 +29,17 @@ describe('isWorkerArchived', () => {
     );
     expect(isWorkerArchived({ id: 'w', status: 'stopped' }, plan)).toBe(true);
     expect(isWorkerArchived({ id: 'w', status: 'failed', planItemId: 'gone' }, plan)).toBe(true);
+  });
+
+  it('puts a failed or stopped worker away once a newer worker took its open item over', () => {
+    for (const status of ['failed', 'stopped'] as const) {
+      expect(isWorkerArchived({ id: 'first', status, planItemId: 'retried' }, plan)).toBe(true);
+      expect(isWorkerArchived({ id: 'second', status, planItemId: 'retried' }, plan)).toBe(false);
+    }
+    // A worker that reported may still get follow-ups while the item is open.
+    expect(isWorkerArchived({ id: 'first', status: 'reported', planItemId: 'retried' }, plan)).toBe(
+      false
+    );
   });
 
   it('lets the user overrule it either way', () => {

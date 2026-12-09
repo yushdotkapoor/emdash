@@ -341,7 +341,12 @@ The orchestrator subscribes to each live worker's `session` state
   reported", with the summary, outcome and evidence. That is what wakes it to
   decide the next step.
 - `lastTurnErrored` or a closed session marks the worker `failed` and the Project
-  Agent is told, with whatever output exists.
+  Agent is told, with whatever output exists. A worker that already `reported` is
+  left as it is (revised 2026-12-09): its work is done, and an idle session ending
+  on an app quit is no failure. A message from its Project Agent starts it again.
+- The lists put a finished worker away once its task item is closed, or when it has
+  none. A failed or stopped worker is also put away once a newer worker took its
+  open item over (added 2026-12-09).
 
 Findings are captured at turn end because idle sessions become unreadable.
 

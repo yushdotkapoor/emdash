@@ -401,12 +401,15 @@ export function createSessionObserver(runtime: TeamRuntime) {
       watch.awaitingRestart = false;
     }
 
+    // A worker that already reported has done its work: its idle session ending (an app quit,
+    // a host restart) is no failure. A message from its Project Agent starts it again.
+    const done = worker.status === 'reported';
     if (state.lifecycle === 'closed' && state.suspended !== true) {
-      await failWorker(worker, 'The session ended.');
+      if (!done) await failWorker(worker, 'The session ended.');
       return;
     }
     if (state.lastTurnErrored && !isBusy(state)) {
-      await failWorker(worker, 'The last turn ended with an error.');
+      if (!done) await failWorker(worker, 'The last turn ended with an error.');
       return;
     }
 
