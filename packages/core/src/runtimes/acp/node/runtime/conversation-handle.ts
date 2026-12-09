@@ -8,6 +8,7 @@ import type { SessionConfigCatalog } from '#runtimes/acp/node/session/cell';
 import {
   closedSessionState,
   emptyRetainedPresentation,
+  persistedPresentation,
   retainedConfig,
   suspendedSessionState,
   type ActivationSnapshot,
@@ -590,7 +591,7 @@ export class ConversationHandle {
         unstarted,
         initialQueueConsumed,
         configured: retained.configured,
-        presentation: retained,
+        presentation: persistedPresentation(retained),
       } as unknown as Serializable,
       sessionId,
     };

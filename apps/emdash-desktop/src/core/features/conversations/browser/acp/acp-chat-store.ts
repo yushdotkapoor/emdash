@@ -17,7 +17,7 @@ import {
   type ComposerQueuedPromptEdit,
 } from '@emdash/ui/react/components';
 import { toast } from '@emdash/ui/react/primitives';
-import type { BlobSource } from '@emdash/wire/rpc';
+import { WireError, type BlobSource } from '@emdash/wire/rpc';
 import { action, computed, makeObservable, observable, reaction, runInAction } from 'mobx';
 import { getAgentsClient, hostRefFromConnectionId } from '@core/features/agents/api/browser/client';
 import { chatItemMappers } from '@core/features/conversations/api/browser/chat-item-mappers';
@@ -627,7 +627,8 @@ export class AcpChatStore {
       // on either side of the RPC reply; don't leave a stale global error behind.
       if (!edit) this._toastError('Failed to edit queued prompt', result.error);
     } catch (error) {
-      if (!edit) this._toastError('Failed to edit queued prompt', error);
+      if (isUnsupportedQueueAction(error)) toast.info(error.message);
+      else if (!edit) this._toastError('Failed to edit queued prompt', error);
     } finally {
       runInAction(() => {
         if (edit && this.queuedPromptEdit === edit) {
@@ -669,7 +670,10 @@ export class AcpChatStore {
     if (this._sendingQueuedPromptNow) return;
     this._sendingQueuedPromptNow = true;
     void this._sendQueuedPromptNow(id)
-      .catch((error: unknown) => this._toastError('Failed to send queued prompt', error))
+      .catch((error: unknown) => {
+        if (isUnsupportedQueueAction(error)) toast.info(error.message);
+        else this._toastError('Failed to send queued prompt', error);
+      })
       .finally(() => {
         this._sendingQueuedPromptNow = false;
       });
@@ -1190,6 +1194,14 @@ export class AcpChatStore {
       error && typeof error === 'object' && 'message' in error ? error.message : undefined;
     toast.error(title, { description: typeof message === 'string' ? message : undefined });
   }
+}
+
+function isUnsupportedQueueAction(error: unknown): error is WireError {
+  return (
+    error instanceof WireError &&
+    error.code === 'CONTRACT_MISMATCH' &&
+    error.delivery === 'not-sent'
+  );
 }
 
 function toPendingAttachment(attachment: AcpPromptAttachment): ChatImageAttachment {
