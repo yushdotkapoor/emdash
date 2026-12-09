@@ -77,6 +77,40 @@ describe('event cards', () => {
     }
   });
 
+  it('drops a card that is only a passing view when the turn is committed or replaced', () => {
+    const passing: ChatEventCard = { ...eventCard, id: 'passing', ephemeral: true };
+    const committed = createTranscript();
+    committed.activeTurn.set({
+      id: 't1',
+      seq: 0,
+      initiator: 'agent',
+      items: [msg('a', 0), eventCard, passing] as TranscriptTurn['items'],
+    });
+    expect(committed.findItemById('passing')).toBeDefined();
+    committed.activeTurn.commit('done');
+    expect(committed.state.committedTurns[0].items.map((item) => item.id)).toEqual(['a', 'card']);
+
+    const replaced = createTranscript();
+    const base = { generation: 'g', historyRevision: 1 };
+    replaced.observe({
+      ...base,
+      lastCommittedTurnSeq: null,
+      activeTurn: {
+        id: 'one',
+        seq: 0,
+        initiator: 'agent',
+        items: [msg('a', 0), passing] as TranscriptTurn['items'],
+      },
+    });
+    replaced.observe({
+      ...base,
+      historyRevision: 2,
+      lastCommittedTurnSeq: 0,
+      activeTurn: turn('two', 1, msg('next')),
+    });
+    expect(replaced.state.displayTurns[0].items.map((item) => item.id)).toEqual(['a']);
+  });
+
   it('still reports items whose seq values are out of order around a card', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {

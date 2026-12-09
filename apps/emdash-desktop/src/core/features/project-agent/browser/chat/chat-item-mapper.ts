@@ -1,6 +1,10 @@
-import type { ChatItemMapper } from '@core/features/conversations/api/browser/chat-item-mappers';
+import type {
+  ChatItemExpander,
+  ChatItemMapper,
+  ChatTailProvider,
+} from '@core/features/conversations/api/browser/chat-item-mappers';
 import { parseEnvelope } from '@core/primitives/project-agent/api/event-envelope';
-import { envelopeItem } from './event-cards';
+import { digestItems, envelopeItem, inboxItems } from './event-cards';
 import type { ChatMapperOptions, ChatTeamData } from './team-data';
 import { emdashToolItem, emdashToolOf } from './tool-cards';
 
@@ -61,5 +65,47 @@ export function createProjectAgentChatItemMapper(
     }
 
     return null;
+  };
+}
+
+/**
+ * What a Project Agent's own chat shows at the end of its running turn: the events waiting
+ * in its inbox, so a report or a message is on screen when it arrives and not only once the
+ * agent gets to it. A worker's chat and any chat outside a team get nothing.
+ */
+export function createProjectAgentChatTail(
+  data: ChatTeamData,
+  options: ChatMapperOptions = {}
+): ChatTailProvider {
+  const enabled = options.enabled ?? (() => true);
+  return (ctx) => {
+    if (!enabled()) return [];
+    const membership = data.membership(ctx);
+    if (!membership || membership.worker) return [];
+    const waiting = membership.agent.inbox;
+    return waiting.length > 0 ? inboxItems(waiting, membership, data) : [];
+  };
+}
+
+const DIGEST_START = '[emdash-event kind=digest ';
+
+/**
+ * Draws a digest (several events emdash handed a Project Agent in one prompt) as one card
+ * per event. Anything else, and a digest that carries nothing, is left to the mapper.
+ */
+export function createProjectAgentDigestExpander(
+  data: ChatTeamData,
+  options: ChatMapperOptions = {}
+): ChatItemExpander {
+  const enabled = options.enabled ?? (() => true);
+  return (item, ctx) => {
+    if (item.kind !== 'message' || item.role !== 'user') return null;
+    if (!item.text.startsWith(DIGEST_START) || !enabled()) return null;
+    const membership = data.membership(ctx);
+    if (!membership) return null;
+    const parsed = parseEnvelope(item.text);
+    if (!parsed || parsed.event.kind !== 'digest') return null;
+    const cards = digestItems(item, parsed.event.id, parsed.body, membership, data);
+    return cards.length > 0 ? cards : null;
   };
 }

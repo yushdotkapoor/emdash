@@ -113,6 +113,8 @@ export type OrchestratorDeps = {
   modelCheckTimeoutMs?: number;
   /** Overrides how long a held call of an unknown conversation is left for another emdash. */
   strangerGraceMs?: number;
+  /** How long a prompt sent from an inbox may take to show as a running turn; for tests. */
+  inboxSettleMs?: number;
 };
 
 export type ToolContext = {

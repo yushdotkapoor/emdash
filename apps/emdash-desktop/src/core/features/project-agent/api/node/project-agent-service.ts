@@ -10,6 +10,7 @@ import {
 import {
   projectAgentSettingsSchema,
   ruleDraftSchema,
+  INBOX_BODY_VIEW_MAX,
   rulePatchSchema,
   ruleProposalPayloadSchema,
   type AgentMessage,
@@ -25,6 +26,7 @@ import {
 } from '@core/primitives/project-agent/api/types';
 import { listAgents } from '../../node/repo/agents-repo';
 import { countFindings, listFindings } from '../../node/repo/findings-repo';
+import { listInbox } from '../../node/repo/inbox-repo';
 import { listForTeam } from '../../node/repo/messages-repo';
 import { listPlan } from '../../node/repo/plan-repo';
 import { deleteProjectData } from '../../node/repo/project-data';
@@ -423,6 +425,15 @@ export class ProjectAgentService {
           })),
           plan: listPlan(this.db, agent.id),
           toolCalls: listToolCalls(this.db, agent.id),
+          inbox: listInbox(this.db, agent.id).map((event) => ({
+            ...event.label,
+            id: event.id,
+            body:
+              event.body.length > INBOX_BODY_VIEW_MAX
+                ? `${event.body.slice(0, INBOX_BODY_VIEW_MAX)}…`
+                : event.body,
+            createdAt: event.createdAt,
+          })),
           workers: workers.map((worker) => ({
             ...worker,
             findingCount: counts.get(worker.id) ?? 0,

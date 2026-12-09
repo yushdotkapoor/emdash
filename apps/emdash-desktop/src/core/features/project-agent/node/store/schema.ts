@@ -222,3 +222,28 @@ export const toolCallRecords = sqliteTable(
     index('tool_call_records_agent_idx').on(table.projectAgentId, table.seq),
   ]
 );
+
+/**
+ * Events waiting for a Project Agent to read them: worker reports, messages and notices
+ * that arrived while it was busy. A row is removed once its event was handed to the agent's
+ * session, so the table is the unread inbox.
+ */
+export const projectAgentInbox = sqliteTable(
+  'project_agent_inbox',
+  {
+    /** Insertion order: events are handed over oldest first. */
+    seq: integer('seq').primaryKey({ autoIncrement: true }),
+    id: text('id').notNull(),
+    projectId: text('project_id').notNull(),
+    projectAgentId: text('project_agent_id').notNull(),
+    /** The event's label without its id, as JSON. */
+    label: text('label').notNull(),
+    body: text('body').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('project_agent_inbox_id_unique').on(table.id),
+    index('project_agent_inbox_agent_idx').on(table.projectAgentId, table.seq),
+    index('project_agent_inbox_project_idx').on(table.projectId),
+  ]
+);

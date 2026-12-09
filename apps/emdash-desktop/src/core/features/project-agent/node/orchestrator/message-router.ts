@@ -128,7 +128,9 @@ export function createMessageRouter(runtime: TeamRuntime, observer: SessionObser
     if (message.to.kind === 'project-agent') {
       const agent = getAgent(db, message.to.id);
       if (!agent) return 'drop';
-      return observer.deliver(agent.projectId, agent.conversationId, label, text);
+      // Into its inbox: it reads the message with whatever else arrived, between turns.
+      const stored = await observer.notifyProjectAgent(agent, label, text);
+      return stored ? ok<void>(undefined) : err({ message: 'The message could not be stored.' });
     }
     const worker = getWorker(db, message.to.id);
     if (!worker) return 'drop';

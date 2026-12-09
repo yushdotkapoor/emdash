@@ -5,6 +5,7 @@ import { projectAgentErrorSchema } from '@core/primitives/project-agent/api/erro
 import {
   agentMessageSchema,
   findingSchema,
+  inboxEventSchema,
   planItemSchema,
   projectAgentSchema,
   projectAgentSettingsSchema,
@@ -61,6 +62,11 @@ export const teamViewSchema = z.object({
        * oldest first, for the chat cards of those calls. Defaults to empty when read.
        */
       toolCalls: z.array(toolCallRecordSchema).default([]),
+      /**
+       * What is waiting for the agent to read: reports, messages and notices that arrived
+       * while it was busy, oldest first. Defaults to empty when read.
+       */
+      inbox: z.array(inboxEventSchema).default([]),
       /**
        * The agent's report files: one per task item and one per reporting worker outside
        * every item. `path` is where the file is on this computer, null when none is kept.

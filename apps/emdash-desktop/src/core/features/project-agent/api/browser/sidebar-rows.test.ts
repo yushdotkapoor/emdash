@@ -47,6 +47,7 @@ function team(workers: Worker[]): Pick<TeamView, 'agents'> {
         rollup: null,
         plan: [],
         toolCalls: [],
+        inbox: [],
         reports: [],
         workers,
       },

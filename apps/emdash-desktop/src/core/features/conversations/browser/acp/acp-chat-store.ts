@@ -20,6 +20,7 @@ import { toast } from '@emdash/ui/react/primitives';
 import type { BlobSource } from '@emdash/wire/rpc';
 import { action, computed, makeObservable, observable, reaction, runInAction } from 'mobx';
 import { getAgentsClient, hostRefFromConnectionId } from '@core/features/agents/api/browser/client';
+import { chatItemMappers } from '@core/features/conversations/api/browser/chat-item-mappers';
 import {
   registerConversationCommands,
   unregisterConversationCommands,
@@ -317,12 +318,26 @@ export class AcpChatStore {
     }));
   }
 
+  /**
+   * The queued prompts the user sent. A prompt the app itself queued (one the chat draws as
+   * a card) is not the user's to edit, reorder or delete, so it is not listed.
+   */
   get queuedPrompts(): ComposerQueuedPrompt[] {
-    return this._queuedPromptModels().map((prompt) => ({
-      id: prompt.id,
-      text: prompt.text,
-      hasAttachments: !!prompt.attachments?.length,
-    }));
+    return this._queuedPromptModels()
+      .filter((prompt) => !this._isHostPrompt(prompt))
+      .map((prompt) => ({
+        id: prompt.id,
+        text: prompt.text,
+        hasAttachments: !!prompt.attachments?.length,
+      }));
+  }
+
+  private _isHostPrompt(prompt: QueuedPrompt): boolean {
+    return chatItemMappers.isHostPrompt(prompt.text, {
+      conversationId: this.conversationId,
+      projectId: this.projectId,
+      taskId: this.taskId,
+    });
   }
 
   get usage(): {
@@ -634,8 +649,13 @@ export class AcpChatStore {
 
   reorderQueuedPrompts(ids: string[]): void {
     if (!this.liveActionsEnabled) return;
+    // The prompts not listed keep their places: only the listed ones trade theirs.
+    const next = [...ids];
+    const order = this._queuedPromptModels().map((prompt) =>
+      this._isHostPrompt(prompt) ? prompt.id : (next.shift() ?? prompt.id)
+    );
     void this.session
-      ?.changeQueuePromptOrder(ids)
+      ?.changeQueuePromptOrder(order)
       .then((result) => {
         if (!result.success) this._toastError('Failed to reorder queued prompts', result.error);
       })

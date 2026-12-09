@@ -32,10 +32,29 @@ export type ChatItemMapper = (
   ctx: ChatItemMapperContext
 ) => TranscriptItem | null;
 
+/**
+ * Turns one transcript item into several, for a prompt that carries several things, such as
+ * a digest of events drawn as one card each. Returns null to leave the item to the mappers.
+ * The same rules as for a mapper hold; each item's id must be made from the source item's.
+ */
+export type ChatItemExpander = (
+  item: TranscriptItem,
+  ctx: ChatItemMapperContext
+) => TranscriptItem[] | null;
+
+/**
+ * Items a slice shows at the end of a chat's running turn without their being part of the
+ * transcript, such as news the agent has not read yet. Each must be an event card marked
+ * `ephemeral`, with an id no transcript item has. Called on every live update: keep it cheap.
+ */
+export type ChatTailProvider = (ctx: ChatItemMapperContext) => TranscriptItem[];
+
 /** Which chats to map again; an empty scope means all of them. */
 export type ChatItemInvalidation = { projectId?: string; conversationId?: string };
 
 const mappers = new Set<ChatItemMapper>();
+const expanders = new Set<ChatItemExpander>();
+const tails = new Set<ChatTailProvider>();
 const prewarms = new Set<ChatItemPrewarm>();
 const invalidationListeners = new Set<(scope: ChatItemInvalidation) => void>();
 
@@ -75,6 +94,52 @@ export const chatItemMappers = {
       if (mapped !== null) return mapped;
     }
     return item;
+  },
+
+  /** Registers an expander behind the ones already registered. Returns the undo. */
+  registerExpander(expander: ChatItemExpander): () => void {
+    expanders.add(expander);
+    return () => {
+      expanders.delete(expander);
+    };
+  },
+
+  /** The items to draw in place of the item, from the first expander that answers; else null. */
+  expand(item: TranscriptItem, ctx: ChatItemMapperContext): TranscriptItem[] | null {
+    for (const expander of expanders) {
+      const expanded = expander(item, ctx);
+      if (expanded !== null) return expanded;
+    }
+    return null;
+  },
+
+  /**
+   * True when a prompt with this text is drawn as something other than a message of the
+   * user's, which makes it a prompt the app sent and not one the user typed.
+   */
+  isHostPrompt(
+    text: string,
+    ctx: Pick<ChatItemMapperContext, 'conversationId' | 'projectId' | 'taskId'>
+  ): boolean {
+    if (mappers.size === 0 && expanders.size === 0) return false;
+    const probe: TranscriptItem = { kind: 'message', id: 'probe', seq: 0, role: 'user', text };
+    return this.expand(probe, ctx) !== null || this.map(probe, ctx) !== probe;
+  },
+
+  /** Registers a provider of tail items. Returns the undo. */
+  registerTail(provider: ChatTailProvider): () => void {
+    tails.add(provider);
+    return () => {
+      tails.delete(provider);
+    };
+  },
+
+  /** The tail items of a chat, in registration order. */
+  tail(ctx: ChatItemMapperContext): TranscriptItem[] {
+    if (tails.size === 0) return [];
+    const items: TranscriptItem[] = [];
+    for (const provider of tails) items.push(...provider(ctx));
+    return items;
   },
 
   /**

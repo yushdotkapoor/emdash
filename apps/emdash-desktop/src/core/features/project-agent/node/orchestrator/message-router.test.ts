@@ -3,6 +3,7 @@ import { waitFor } from '@emdash/shared/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parseEnvelope } from '@core/primitives/project-agent/api/event-envelope';
 import type { ProjectAgent, Worker } from '@core/primitives/project-agent/api/types';
+import { listInbox } from '../repo/inbox-repo';
 import { listForTeam, listUndelivered } from '../repo/messages-repo';
 import { getWorker } from '../repo/workers-repo';
 import { agentFixture, workerFixture } from '../store/test-support';
@@ -236,7 +237,7 @@ describe('send_message', () => {
     expect(listForTeam(host.store.db, agent.id, 1000)).toHaveLength(TEAM_LIMIT_PER_HOUR);
   }, 60_000);
 
-  it('keeps a message undelivered while it cannot be sent, then delivers it in order', async () => {
+  it("keeps a message in its Project Agent's inbox while it cannot be sent, then hands them over in order", async () => {
     const worker = await spawn(agent, 'Find the cause');
     host.acp.failPrompts = true;
     expect(await send(worker.conversationId, 'project-agent', 'first')).toMatchObject({ ok: true });
@@ -244,19 +245,22 @@ describe('send_message', () => {
       ok: true,
     });
     await orchestrator.settled();
-    expect(listUndelivered(host.store.db).map((message) => message.body)).toEqual([
-      'first',
-      'second',
+    // Stored is delivered as far as the router goes: the inbox holds them for the agent.
+    expect(listUndelivered(host.store.db)).toEqual([]);
+    expect(listInbox(host.store.db, agent.id).map((event) => event.label.kind)).toEqual([
+      'agent-message',
+      'agent-message',
     ]);
     expect(promptsTo(agent.conversationId)).toEqual([]);
 
     host.acp.failPrompts = false;
     await orchestrator.attachHost(LOCAL_HOST_REF);
-    await waitFor(() => promptsTo(agent.conversationId).length === 2);
-    await waitFor(() => listUndelivered(host.store.db).length === 0);
+    await waitFor(() => listInbox(host.store.db, agent.id).length === 0);
+    // Both waited, so they arrive together: one prompt, in send order.
     const delivered = promptsTo(agent.conversationId).map((prompt) => prompt.text);
-    expect(delivered[0]).toContain('first');
-    expect(delivered[1]).toContain('second');
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]).toMatch(/kind=digest/);
+    expect(delivered[0]?.indexOf('first')).toBeLessThan(delivered[0]?.indexOf('second') ?? -1);
   });
 
   it('stores a message delivered twice by the channel once', async () => {

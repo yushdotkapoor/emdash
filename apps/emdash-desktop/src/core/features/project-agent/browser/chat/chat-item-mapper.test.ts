@@ -1,7 +1,11 @@
 import type { ChatEventCard, ToolNode, TranscriptItem } from '@emdash/chat-ui';
 import { CHANNEL_SERVER_NAME, TOOLSETS } from '@emdash/core/runtimes/agent-channel/api';
 import { describe, expect, it, vi } from 'vitest';
-import { withEnvelope, type EmdashEvent } from '@core/primitives/project-agent/api/event-envelope';
+import {
+  composeDigest,
+  withEnvelope,
+  type EmdashEvent,
+} from '@core/primitives/project-agent/api/event-envelope';
 import {
   composeFindingNotice,
   composeWorkerPrompt,
@@ -10,7 +14,12 @@ import {
 import type { Finding, PlanItem } from '@core/primitives/project-agent/api/types';
 import { makeAgent, makeFinding, makeWorker } from '../../api/browser/testing/fixtures';
 import { cardActionId } from './card-actions';
-import { createProjectAgentChatItemMapper } from './chat-item-mapper';
+import {
+  createProjectAgentChatItemMapper,
+  createProjectAgentChatTail,
+  createProjectAgentDigestExpander,
+} from './chat-item-mapper';
+import { NOT_READ } from './event-cards';
 import type { ChatTeamData, TeamAgent, TeamWorker } from './team-data';
 import {
   EMDASH_CARD_TOOLS,
@@ -815,5 +824,77 @@ describe('a team chat opened before its team has loaded', () => {
     expect(known(notice, agentChat)).toBeNull();
     const silent = createProjectAgentChatItemMapper(base, { isTeamTask: () => true });
     expect(silent(notice, agentChat)).toBeNull();
+  });
+});
+
+describe('digests and the inbox', () => {
+  const data = teamData({ findings: [finding] });
+  const expand = createProjectAgentDigestExpander(data);
+  const digest = (id = 'm9'): TranscriptItem => ({
+    kind: 'message',
+    id,
+    seq: 0,
+    role: 'user',
+    text: composeDigest('digest-1', 'Two updates.', [
+      {
+        event: { kind: 'worker-report', workerId: 'w-fix', findingId: 'finding-1' },
+        body: composeFindingNotice(fixer, finding, nonce, {}),
+      },
+      { event: { kind: 'team-change' }, body: 'emdash notice: a worker is no longer running.' },
+    ]),
+  });
+
+  it('draws a digest as one card per event, with ids made from the message', () => {
+    const cards = expand(digest(), agentChat);
+    expect(cards?.map((card) => card.id)).toEqual(['m9:1', 'm9:2']);
+    const [report, change] = (cards ?? []).map((card) => expectCard(card));
+    expect(report?.title).toBe('Worker reported: Fix retry logic');
+    expect(report?.body).toContain('Stored summary');
+    expect(change?.title).toBe('Workers stopped');
+  });
+
+  it('leaves alone what is not a digest, and a digest outside every team', () => {
+    expect(expand(prompt({ kind: 'notice' }, 'One notice.'), agentChat)).toBeNull();
+    expect(expand(digest(), ordinaryChat)).toBeNull();
+    const typed: TranscriptItem = { kind: 'message', id: 'u1', seq: 0, role: 'user', text: 'hi' };
+    expect(expand(typed, agentChat)).toBeNull();
+  });
+
+  it("shows what waits in the Project Agent's inbox as cards marked not read yet", () => {
+    const waitingAgent: TeamAgent = {
+      ...agent,
+      inbox: [
+        {
+          id: 'e1',
+          kind: 'worker-report',
+          workerId: 'w-fix',
+          findingId: 'finding-1',
+          body: 'raw notice text',
+          createdAt: 1,
+        },
+        { id: 'e2', kind: 'something-new', body: 'emdash notice: hello', createdAt: 2 },
+      ],
+    };
+    const waiting: ChatTeamData = {
+      ...data,
+      membership: (chat) =>
+        chat.conversationId === waitingAgent.conversationId
+          ? { agent: waitingAgent }
+          : data.membership(chat),
+    };
+    const tail = createProjectAgentChatTail(waiting);
+    const cards = tail(agentChat).map((card) => expectCard(card));
+    expect(cards.map((card) => card.id)).toEqual(['inbox:e1', 'inbox:e2']);
+    expect(cards.every((card) => card.ephemeral === true)).toBe(true);
+    expect(cards[0]?.title).toBe('Worker reported: Fix retry logic');
+    expect(cards[0]?.subtitle?.startsWith(NOT_READ)).toBe(true);
+    // A kind this build does not know is still shown, as a plain notice.
+    expect(cards[1]?.title).toBe('Notice from emdash');
+    expect(cards[1]?.subtitle).toBe(NOT_READ);
+
+    // Only the Project Agent's own chat shows its inbox.
+    expect(tail(workerChat)).toEqual([]);
+    expect(tail(ordinaryChat)).toEqual([]);
+    expect(createProjectAgentChatTail(waiting, { enabled: () => false })(agentChat)).toEqual([]);
   });
 });

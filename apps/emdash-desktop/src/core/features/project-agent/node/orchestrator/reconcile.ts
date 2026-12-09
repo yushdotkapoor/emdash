@@ -157,6 +157,7 @@ export async function resumeTeams(ctx: ReconcileContext, changed: ChangedWorker[
     if (worker) ctx.observer.watch(worker, ctx.client, { mode: 'reattached' });
   }
   await ctx.router.deliverPending();
+  await ctx.observer.retryInboxes(ctx.projectIds);
 
   const byAgent = new Map<string, ChangedWorker[]>();
   for (const entry of changed) {

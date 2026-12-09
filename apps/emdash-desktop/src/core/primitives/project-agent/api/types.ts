@@ -338,3 +338,23 @@ export const agentMessageSchema = z.object({
   deliveredAt: z.number().nullable(),
 });
 export type AgentMessage = z.infer<typeof agentMessageSchema>;
+
+/** Longest body of an inbox event sent to the window; a longer one is cut there. */
+export const INBOX_BODY_VIEW_MAX = 4_000;
+
+/**
+ * An event waiting for a Project Agent to read it: a worker's report, a message or a notice
+ * that arrived while the agent was busy. The label fields are those of its event envelope.
+ */
+export const inboxEventSchema = z.object({
+  id: z.string(),
+  kind: z.string(),
+  workerId: z.string().optional(),
+  findingId: z.string().optional(),
+  planItemId: z.string().optional(),
+  fromAgentId: z.string().optional(),
+  messageId: z.string().optional(),
+  body: z.string(),
+  createdAt: z.number(),
+});
+export type InboxEvent = z.infer<typeof inboxEventSchema>;

@@ -18,6 +18,7 @@ export const EMDASH_EVENT_KINDS = [
   'reminder',
   'brief',
   'notice',
+  'digest',
 ] as const satisfies readonly EmdashEventKind[];
 
 export type EmdashEventKind =
@@ -29,7 +30,8 @@ export type EmdashEventKind =
   | 'delivery-problem'
   | 'reminder'
   | 'brief'
-  | 'notice';
+  | 'notice'
+  | 'digest';
 
 export type EmdashEvent = {
   kind: EmdashEventKind;
@@ -109,4 +111,53 @@ export function parseEnvelope(text: string): { event: EmdashEvent; body: string 
     if (value !== undefined) event[key] = value;
   });
   return { event, body: end === -1 ? '' : text.slice(end + 1) };
+}
+
+/** One of the events a digest carries: its label and the text the agent reads for it. */
+export type DigestSection = { event: Omit<EmdashEvent, 'id'>; body: string };
+
+function sectionId(digestId: string, index: number): string {
+  return `${digestId}-${index + 1}`;
+}
+
+/**
+ * One prompt that hands an agent several events at once (kind `digest`): an intro, then each
+ * event behind its own envelope line. The section ids are made from the digest's id, which
+ * is how `parseDigest` tells a real section line from an envelope quoted inside a body.
+ */
+export function composeDigest(
+  digestId: string,
+  intro: string,
+  sections: readonly DigestSection[]
+): string {
+  const parts = sections.map((section, index) =>
+    withEnvelope({ ...section.event, id: sectionId(digestId, index) }, section.body)
+  );
+  return withEnvelope({ kind: 'digest', id: digestId }, [intro, ...parts].join('\n\n'));
+}
+
+/**
+ * The events of a digest's body, in order. A line starts a section only when it is the
+ * envelope the digest itself would have written at that position; anything else, including
+ * an envelope typed into a body, is text.
+ */
+export function parseDigest(
+  digestId: string,
+  body: string
+): Array<{ event: EmdashEvent; body: string }> {
+  const sections: Array<{ event: EmdashEvent; lines: string[] }> = [];
+  for (const line of body.split('\n')) {
+    if (line.startsWith('[emdash-event ')) {
+      const parsed = parseEnvelope(line);
+      if (parsed && parsed.event.id === sectionId(digestId, sections.length)) {
+        sections.push({ event: parsed.event, lines: [] });
+        continue;
+      }
+    }
+    sections[sections.length - 1]?.lines.push(line);
+  }
+  return sections.map(({ event, lines }) => ({
+    event,
+    body: lines.join('\n').replace(/\n+$/, ''),
+  }));
 }

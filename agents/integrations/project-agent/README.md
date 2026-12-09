@@ -218,6 +218,8 @@ Paths under "Desktop" are relative to `apps/emdash-desktop/src/`.
 | `core/features/conversations/browser/acp/acp-chat-tab-provider.tsx` | hosts chat banners |
 | `core/features/conversations/browser/acp/acp-chat-panel.tsx` | emdash slash commands in the composer: the `useLocalSlashCommands(store, promptLibrary)` call and its import, `localSlash.interceptSubmit(value)` in `handleSubmit` (and its dependency), `localSlash.withLocalItems(...)` in `querySlashItems` (and its dependency), `onCommand={localSlash.onCommand}` on the composer, and `<UnknownSlashCommandHint />` above it |
 | `core/features/conversations/browser/acp/acp-chat-store.ts` | chat items pass through the registered mappers: the `createChatItemMapping` import, the `_itemMapping` field, `this._itemMapping = createChatItemMapping(this);` in the constructor, `this._itemMapping.dispose();` in `dispose`, `this._itemMapping.page(history.data)` around both `applyPage` arguments, and `this._itemMapping.source(...)` around the session state handed to `connectSession` |
+| `core/features/conversations/browser/acp/acp-chat-store.ts` (again) | prompts the app sent stay out of the queue list: the `chatItemMappers` import, `_isHostPrompt`, its filter in `queuedPrompts`, and the order built in `reorderQueuedPrompts` so hidden prompts keep their places |
+| **Chat UI** `packages/chat-ui/src/model.ts`, `src/state/transcript.ts` | `ephemeral` on `ChatEventCard`; `withoutEphemeral` drops such cards when the active turn is committed or replaced |
 | `core/features/conversations/browser/acp/acp-chat-panel.tsx` (again) | event card buttons: `onEventAction: (arg) => runChatEventAction(store, arg),` in the transcript commands, and its import |
 | `renderer/index.css` | `--chat-fg-error: var(--foreground-destructive);` in the `.emlight` and the `.emdark` chat token blocks, so the danger card follows the app theme |
 | `core/features/usage/contributions/settings-page.ts` | `import './slash-commands';`, which registers `/usage` |
@@ -240,6 +242,14 @@ changes) and `browser/acp/chat-event-action.ts`. The Project Agent slice registe
 its button handler and `/tasks` from `contributions/browser.ts`; the mapper lives in
 `features/project-agent/browser/chat/` and reads the team through
 `api/browser/team-directory.ts`.
+
+What a Project Agent's team tells it (worker reports, messages, notices) does not go into its
+session's prompt queue. The orchestrator stores each event in the agent's inbox
+(`node/orchestrator/agent-inbox.ts`, table `project_agent_inbox`) and hands the inbox over
+between turns: at once when the agent is free, otherwise as one `digest` prompt when its turn
+ends. The team view carries what waits, and the chat shows it at the end of the running turn as
+cards marked "Not read yet" (`chatItemMappers.registerTail`); a digest in the transcript is
+drawn as one card per event (`chatItemMappers.registerExpander`).
 
 The registry also takes a prewarm (`chatItemMappers.registerPrewarm`), which the chat's mapping
 calls once when it is created, and hands each mapper the outcome of the turn an item is in

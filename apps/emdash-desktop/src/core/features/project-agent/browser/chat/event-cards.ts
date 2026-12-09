@@ -1,6 +1,10 @@
 import type { ChatEventCard, TranscriptItem } from '@emdash/chat-ui';
-import type { EmdashEvent } from '@core/primitives/project-agent/api/event-envelope';
-import type { Finding, FindingOutcome } from '@core/primitives/project-agent/api/types';
+import {
+  EMDASH_EVENT_KINDS,
+  parseDigest,
+  type EmdashEvent,
+} from '@core/primitives/project-agent/api/event-envelope';
+import type { Finding, FindingOutcome, InboxEvent } from '@core/primitives/project-agent/api/types';
 import {
   OUTCOME_LABELS,
   ROLE_LABELS,
@@ -311,8 +315,80 @@ export function envelopeItem(
         });
       case 'brief':
         return brief(item, body, membership);
+      case 'digest':
+        // A digest is drawn as its events (see `digestItems`); this is one that holds none.
+        return card({ tone: 'neutral', title: 'Updates from emdash', body: noticeText(body) });
     }
   })();
 
   return 'kind' in drawn ? drawn : { kind: 'event-card', id: item.id, ...drawn };
+}
+
+/**
+ * The cards of a digest: one per event it carries, in order, each with an id made from the
+ * message's so the rows stay the same when data arrives later. Empty when it carries none.
+ */
+export function digestItems(
+  item: TranscriptMessage,
+  digestId: string,
+  body: string,
+  membership: TeamMembership,
+  data: ChatTeamData
+): TranscriptItem[] {
+  return parseDigest(digestId, body).map((section, index) =>
+    envelopeItem(
+      { ...item, id: `${item.id}:${index + 1}` },
+      section.event,
+      section.body,
+      membership,
+      data
+    )
+  );
+}
+
+/** How a card says that the agent has not been handed its event yet. */
+export const NOT_READ = 'Not read yet';
+
+const EVENT_KINDS: ReadonlySet<string> = new Set(EMDASH_EVENT_KINDS);
+
+/**
+ * The cards of what is waiting in a Project Agent's inbox, for the end of its running turn:
+ * the same cards the events get once the agent has read them, marked as not read yet.
+ */
+export function inboxItems(
+  events: readonly InboxEvent[],
+  membership: TeamMembership,
+  data: ChatTeamData
+): TranscriptItem[] {
+  return events.map((entry) => {
+    const { body, createdAt: _createdAt, kind, ...references } = entry;
+    const event: EmdashEvent = {
+      ...references,
+      kind: EVENT_KINDS.has(kind) && kind !== 'digest' ? (kind as EmdashEvent['kind']) : 'notice',
+    };
+    const item: TranscriptMessage = {
+      kind: 'message',
+      id: `inbox:${entry.id}`,
+      seq: 0,
+      role: 'user',
+      text: body,
+    };
+    const drawn = envelopeItem(item, event, body, membership, data);
+    if (drawn.kind !== 'event-card') {
+      return {
+        kind: 'event-card',
+        id: item.id,
+        tone: 'neutral',
+        title: 'Update from emdash',
+        subtitle: NOT_READ,
+        body: noticeText(body),
+        ephemeral: true,
+      };
+    }
+    return {
+      ...drawn,
+      subtitle: drawn.subtitle ? `${NOT_READ} · ${drawn.subtitle}` : NOT_READ,
+      ephemeral: true,
+    };
+  });
 }

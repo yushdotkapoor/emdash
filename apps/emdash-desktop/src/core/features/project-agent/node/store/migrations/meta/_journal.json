@@ -22,6 +22,13 @@
       "when": 1796438901061,
       "tag": "0002_fresh_mauler",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796784395131,
+      "tag": "0003_tan_blindfold",
+      "breakpoints": true
     }
   ]
 }

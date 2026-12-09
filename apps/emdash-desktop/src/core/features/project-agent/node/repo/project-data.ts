@@ -3,6 +3,7 @@ import type { ProjectAgentDb } from '../store/open-store';
 import {
   planItems,
   projectAgentFindings,
+  projectAgentInbox,
   projectAgentMessages,
   projectAgentRuleProposals,
   projectAgentRules,
@@ -24,6 +25,7 @@ export function deleteProjectData(db: ProjectAgentDb, projectId: string): void {
       .where(eq(projectAgentWorkers.projectId, projectId));
     tx.delete(projectAgentFindings).where(inArray(projectAgentFindings.workerId, workerIds)).run();
     tx.delete(projectAgentMessages).where(eq(projectAgentMessages.projectId, projectId)).run();
+    tx.delete(projectAgentInbox).where(eq(projectAgentInbox.projectId, projectId)).run();
     tx.delete(projectAgentWorkers).where(eq(projectAgentWorkers.projectId, projectId)).run();
     // Plan rows carry no project id: they go by their agent, while its row is still there.
     const agentIds = tx
@@ -59,6 +61,7 @@ export function deleteAgentData(db: ProjectAgentDb, projectAgentId: string): voi
       .where(eq(projectAgentWorkers.projectAgentId, projectAgentId))
       .run();
     tx.delete(planItems).where(eq(planItems.projectAgentId, projectAgentId)).run();
+    tx.delete(projectAgentInbox).where(eq(projectAgentInbox.projectAgentId, projectAgentId)).run();
     tx.delete(toolCallRecords).where(eq(toolCallRecords.projectAgentId, projectAgentId)).run();
     tx.delete(projectAgents).where(eq(projectAgents.id, projectAgentId)).run();
   });

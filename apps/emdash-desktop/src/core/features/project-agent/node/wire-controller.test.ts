@@ -259,6 +259,7 @@ describe('createProjectAgentWireController', () => {
             rollup: 'working',
             plan: [],
             toolCalls: [],
+            inbox: [],
             reports: [],
             workers: [workerFixture()],
           },

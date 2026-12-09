@@ -365,16 +365,23 @@ export class ProjectAgentOrchestrator {
     if (!identity) return;
     const projectId = identity.worker?.projectId ?? identity.projectAgent.projectId;
     const what = call.tool === 'send_message' ? 'Your message' : `Your ${call.tool} call`;
+    const text = `emdash notice: ${what} was not delivered (${outcome.code}): ${outcome.message}`;
+    if (!identity.worker) {
+      // A Project Agent reads it from its inbox, with whatever else is waiting.
+      this.background(
+        this.observer
+          .notifyProjectAgent(identity.projectAgent, { kind: 'delivery-problem' }, text)
+          .then(() => undefined)
+      );
+      return;
+    }
     this.background(
       this.observer
         .deliver(
           projectId,
           call.conversationId,
-          {
-            kind: 'delivery-problem',
-            ...(identity.worker ? { workerId: identity.worker.id } : {}),
-          },
-          `emdash notice: ${what} was not delivered (${outcome.code}): ${outcome.message}`
+          { kind: 'delivery-problem', workerId: identity.worker.id },
+          text
         )
         .then(() => undefined)
     );

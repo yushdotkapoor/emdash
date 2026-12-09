@@ -87,3 +87,36 @@ describe('chatEventActions', () => {
     expect(chatEventActions.run(arg)).toBe(true);
   });
 });
+
+describe('expanders, tails and prompts the app sent', () => {
+  it('expands with the first expander that answers, and answers null with none', () => {
+    expect(chatItemMappers.expand(message, ctx)).toBeNull();
+    undo.push(chatItemMappers.registerExpander(() => null));
+    undo.push(chatItemMappers.registerExpander(() => [card('one'), card('two')]));
+    expect(chatItemMappers.expand(message, ctx)).toEqual([card('one'), card('two')]);
+  });
+
+  it('joins the tail items of every provider, in registration order', () => {
+    expect(chatItemMappers.tail(ctx)).toEqual([]);
+    undo.push(chatItemMappers.registerTail(() => [card('first')]));
+    undo.push(chatItemMappers.registerTail(() => [card('second')]));
+    expect(chatItemMappers.tail(ctx)).toEqual([card('first'), card('second')]);
+  });
+
+  it('takes a prompt drawn as something else to be one the app sent', () => {
+    expect(chatItemMappers.isHostPrompt('[event] hi', ctx)).toBe(false);
+    undo.push(
+      chatItemMappers.register((item) =>
+        item.kind === 'message' && item.text.startsWith('[event]') ? card('event') : null
+      )
+    );
+    undo.push(
+      chatItemMappers.registerExpander((item) =>
+        item.kind === 'message' && item.text.startsWith('[digest]') ? [card('a')] : null
+      )
+    );
+    expect(chatItemMappers.isHostPrompt('[event] hi', ctx)).toBe(true);
+    expect(chatItemMappers.isHostPrompt('[digest] hi', ctx)).toBe(true);
+    expect(chatItemMappers.isHostPrompt('typed by the user', ctx)).toBe(false);
+  });
+});

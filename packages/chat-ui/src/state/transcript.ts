@@ -116,6 +116,15 @@ function assertOrderedTurns(turns: readonly ChatTranscriptTurn[], source: string
   }
 }
 
+/** A turn without the cards that live only while it is the active one. */
+function withoutEphemeral<T extends ChatTranscriptTurn>(turn: T): T {
+  if (!turn.items.some((item) => item.kind === 'event-card' && item.ephemeral)) return turn;
+  return {
+    ...turn,
+    items: turn.items.filter((item) => !(item.kind === 'event-card' && item.ephemeral)),
+  };
+}
+
 function assertOrderedItems(turn: ChatTranscriptTurn): void {
   if (!import.meta.env.DEV) return;
   // Host event cards carry no seq: they sit wherever the host placed them.
@@ -281,7 +290,7 @@ export function createTranscript(): TranscriptApi {
         if (live.activeTurn && live.activeTurn.id !== turn?.id) {
           // Preserve exactly what was observed: settlement and running tool outcomes
           // are facts only the runtime can supply, not inferred from a handoff.
-          const outgoing = structuredClone(unwrap(live.activeTurn));
+          const outgoing = withoutEphemeral(structuredClone(unwrap(live.activeTurn)));
           setRetained((previous) => [
             ...previous.filter((entry) => entry.id !== outgoing.id),
             outgoing,
@@ -301,13 +310,13 @@ export function createTranscript(): TranscriptApi {
     commit(status = 'done') {
       const raw = live.activeTurn;
       if (!raw) return;
-      const turn = {
+      const turn = withoutEphemeral({
         ...(unwrap(raw) as ChatTranscriptTurn),
         items: (unwrap(raw).items as ChatItem[]).map((item) =>
           finalizeCompatItem(item)
         ) as ChatTranscriptTurn['items'],
         outcome: { kind: status },
-      } satisfies ChatTranscriptTurn;
+      } satisfies ChatTranscriptTurn);
       batch(() => {
         history.append([turn]);
         setLive({ activeTurn: null, turnStatus: status });

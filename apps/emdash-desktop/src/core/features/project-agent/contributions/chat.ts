@@ -9,7 +9,11 @@ import { openAgentChat, openTeamPanel } from '../api/browser/open-worker-chat';
 import { teamDirectory } from '../api/browser/team-directory';
 import { areProjectAgentsEnabled } from '../api/browser/use-project-agents-enabled';
 import { createCardActionHandler } from '../browser/chat/card-actions';
-import { createProjectAgentChatItemMapper } from '../browser/chat/chat-item-mapper';
+import {
+  createProjectAgentChatItemMapper,
+  createProjectAgentChatTail,
+  createProjectAgentDigestExpander,
+} from '../browser/chat/chat-item-mapper';
 
 function isTeamTask(chat: { projectId: string; taskId: string }): boolean {
   const type = getTaskStore(chat.projectId, chat.taskId)?.data.type;
@@ -42,6 +46,12 @@ export function registerProjectAgentChat(): () => void {
         enabled: areProjectAgentsEnabled,
         isTeamTask,
       })
+    ),
+    chatItemMappers.registerExpander(
+      createProjectAgentDigestExpander(teamDirectory, { enabled: areProjectAgentsEnabled })
+    ),
+    chatItemMappers.registerTail(
+      createProjectAgentChatTail(teamDirectory, { enabled: areProjectAgentsEnabled })
     ),
     // A chat about to open: start watching its project's team before its first page maps.
     chatItemMappers.registerPrewarm((chat) => {

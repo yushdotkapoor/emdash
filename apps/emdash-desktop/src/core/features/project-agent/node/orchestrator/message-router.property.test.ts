@@ -113,8 +113,8 @@ describe('message delivery under offline and online flips', () => {
             const expected = sent.filter((message) => message.to === to);
             const delivered = host.acp.prompts
               .filter((prompt) => prompt.conversationId === conversation[to])
-              .map((prompt) => /body-\d+/.exec(prompt.text)?.[0])
-              .filter((body): body is string => body !== undefined);
+              // Messages that waited together reach a Project Agent in one prompt.
+              .flatMap((prompt) => prompt.text.match(/body-\d+/g) ?? []);
             // Each stored message reached its recipient exactly once.
             expect([...delivered].sort()).toEqual(expected.map((message) => message.body).sort());
             for (const from of ['manager', 'first', 'second'] as const) {

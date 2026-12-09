@@ -628,6 +628,7 @@ export function createFakeHost(
     logger,
     modelCheckTimeoutMs: 0,
     strangerGraceMs: 20,
+    inboxSettleMs: 0,
   };
   return {
     store,

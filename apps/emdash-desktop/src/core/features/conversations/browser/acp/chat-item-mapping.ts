@@ -123,7 +123,9 @@ export function mapTurnItems(
   for (let i = 0; i < turn.items.length; i++) {
     const item = turn.items[i] as TranscriptItem;
     const mapped =
-      item.kind === 'tool-group' ? mapToolGroup(item, ctx) : chatItemMappers.map(item, ctx);
+      item.kind === 'tool-group'
+        ? mapToolGroup(item, ctx)
+        : (chatItemMappers.expand(item, ctx) ?? chatItemMappers.map(item, ctx));
     if (mapped === null || mapped === item) {
       items?.push(item);
       continue;
@@ -249,7 +251,13 @@ export function createChatItemMapping(
           if (snapshot === raw && mapped) return mapped;
           raw = snapshot;
           const active = snapshot?.transcript?.activeTurn;
-          const turn = active ? mapTurn(active) : active;
+          let turn = active ? mapTurn(active) : active;
+          if (turn) {
+            // What a slice shows at the end of the running turn; chat-ui drops these cards
+            // when the turn stops being the active one.
+            const tail = chatItemMappers.tail(ctx);
+            if (tail.length > 0) turn = { ...turn, items: [...turn.items, ...tail] };
+          }
           mapped =
             !snapshot?.transcript || turn === active
               ? snapshot

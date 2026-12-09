@@ -256,6 +256,45 @@ describe('createChatItemMapping', () => {
     expect(source.getSnapshot()).toBe(raw.getSnapshot());
   });
 
+  it('draws an expanded prompt as its items and ends the running turn with the tail', () => {
+    const fake = fakeChatState();
+    const mapping = createChatItemMapping({ ...ctx, chatState: fake.chatState });
+    undo.push(() => mapping.dispose());
+    undo.push(
+      chatItemMappers.registerExpander((item) =>
+        item.id === 'm1'
+          ? [cardFor({ ...item, id: 'm1:1' }, 'one'), cardFor({ ...item, id: 'm1:2' }, 'two')]
+          : null
+      )
+    );
+    const waiting: ChatEventCard = {
+      kind: 'event-card',
+      id: 'inbox:e1',
+      tone: 'neutral',
+      title: 'waiting',
+      ephemeral: true,
+    };
+    undo.push(chatItemMappers.registerTail(() => [waiting]));
+
+    const raw = sessionSource(sessionState(turn('t1', 0, [user('m1', 'digest'), user('m2', 'x')])));
+    const live = mapping.source(raw).getSnapshot();
+    expect(live.transcript?.activeTurn?.items.map((item) => item.id)).toEqual([
+      'm1:1',
+      'm1:2',
+      'm2',
+      'inbox:e1',
+    ]);
+
+    // History is expanded too, but what waits is shown only on the running turn.
+    const mapped = mapping.page(page([turn('t0', 0, [user('m1', 'digest')])]));
+    if (mapped.kind !== 'available') throw new Error('expected an available page');
+    expect(mapped.turns[0]?.items.map((item) => item.id)).toEqual(['m1:1', 'm1:2']);
+
+    // With no running turn there is nothing to end with the tail.
+    const idle = sessionSource(sessionState(null));
+    expect(mapping.source(idle).getSnapshot()).toBe(idle.getSnapshot());
+  });
+
   it('maps history and the active turn again when the mapper data changes', () => {
     const fake = fakeChatState();
     const mapping = createChatItemMapping({ ...ctx, chatState: fake.chatState });

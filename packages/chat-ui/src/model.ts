@@ -56,6 +56,11 @@ export type ChatEventCard = {
   details?: { label: string; text: string }[];
   /** Buttons shown in both states; a click calls `ChatCommands.onEventAction`. */
   actions?: { id: string; label: string }[];
+  /**
+   * True for a card the host shows only while the turn it sits in is live, such as news the
+   * agent has not read yet. It is dropped when the turn is kept or committed.
+   */
+  ephemeral?: boolean;
 };
 
 /** Everything a turn can show: the ACP transcript items plus host event cards. */

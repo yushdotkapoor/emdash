@@ -55,6 +55,7 @@ describe('openProjectAgentStore', () => {
       'plan_items',
       'processed_calls',
       'project_agent_findings',
+      'project_agent_inbox',
       'project_agent_messages',
       'project_agent_rule_proposals',
       'project_agent_rules',

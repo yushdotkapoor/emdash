@@ -23,4 +23,11 @@ export const migrations: readonly BundledMigration[] = [
     hash: 'efa55c5c951c98e2fab92da5058ecf64d3d00172c2f1918aacc98a0ac4c0586f',
     sql: 'CREATE TABLE `tool_call_records` (\n\t`seq` integer PRIMARY KEY AUTOINCREMENT NOT NULL,\n\t`tool_use_id` text NOT NULL,\n\t`conversation_id` text NOT NULL,\n\t`project_agent_id` text NOT NULL,\n\t`tool` text NOT NULL,\n\t`ok` integer NOT NULL,\n\t`worker_id` text,\n\t`plan_item_id` text,\n\t`label` text,\n\t`plan_status` text,\n\t`item_count` integer,\n\t`error_code` text,\n\t`error_message` text,\n\t`created_at` integer NOT NULL\n);\n--> statement-breakpoint\nCREATE UNIQUE INDEX `tool_call_records_tool_use_unique` ON `tool_call_records` (`conversation_id`,`tool_use_id`);--> statement-breakpoint\nCREATE INDEX `tool_call_records_agent_idx` ON `tool_call_records` (`project_agent_id`,`seq`);',
   },
+  {
+    idx: 3,
+    tag: '0003_tan_blindfold',
+    when: 1796784395131,
+    hash: '2c6a2a5db2464f0db765604eb643809275ab21a4b87c3d2aa80cb43e392a462d',
+    sql: 'CREATE TABLE `project_agent_inbox` (\n\t`seq` integer PRIMARY KEY AUTOINCREMENT NOT NULL,\n\t`id` text NOT NULL,\n\t`project_id` text NOT NULL,\n\t`project_agent_id` text NOT NULL,\n\t`label` text NOT NULL,\n\t`body` text NOT NULL,\n\t`created_at` integer NOT NULL\n);\n--> statement-breakpoint\nCREATE UNIQUE INDEX `project_agent_inbox_id_unique` ON `project_agent_inbox` (`id`);--> statement-breakpoint\nCREATE INDEX `project_agent_inbox_agent_idx` ON `project_agent_inbox` (`project_agent_id`,`seq`);--> statement-breakpoint\nCREATE INDEX `project_agent_inbox_project_idx` ON `project_agent_inbox` (`project_id`);',
+  },
 ];

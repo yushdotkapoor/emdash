@@ -16,6 +16,7 @@ import { getAgent } from '../repo/agents-repo';
 import { insertFinding } from '../repo/findings-repo';
 import { getWorkerPlanItem } from '../repo/plan-repo';
 import { getWorker, updateWorker } from '../repo/workers-repo';
+import { createAgentInbox } from './agent-inbox';
 import { withEventLabel, type EventLabel } from './event-labels';
 import {
   errorMessage,
@@ -131,6 +132,16 @@ export function createSessionObserver(runtime: TeamRuntime) {
     text: string,
     promptId: string = randomUUID()
   ): Promise<Result<void, Failure>> {
+    return deliverText(projectId, conversationId, withEventLabel(label, text), promptId);
+  }
+
+  /** `deliver` for a prompt that already carries its envelope. */
+  function deliverText(
+    projectId: string,
+    conversationId: string,
+    prompt: string,
+    promptId: string = randomUUID()
+  ): Promise<Result<void, Failure>> {
     return lanes.runExclusive(conversationId, async () => {
       try {
         const access = await runtime.access(projectId);
@@ -148,7 +159,7 @@ export function createSessionObserver(runtime: TeamRuntime) {
         const sent = await acp.sendPrompt({
           conversationId,
           promptId,
-          prompt: { text: withEventLabel(label, text) },
+          prompt: { text: prompt },
         });
         if (!sent.success) return err({ message: describeAcpError(sent.error) });
         return ok<void>(undefined);
@@ -176,24 +187,42 @@ export function createSessionObserver(runtime: TeamRuntime) {
     return sent;
   }
 
-  /** Wakes a Project Agent with a prompt. Returns false when it could not be delivered. */
+  const inbox = createAgentInbox({
+    db,
+    now: deps.now,
+    newId: randomUUID,
+    logger: deps.logger,
+    pokeTeam: (projectId) => deps.service.pokeTeam(projectId),
+    addWarning: (projectId, text) => deps.service.addWarning(projectId, text),
+    send: (agent, text) => deliverText(agent.projectId, agent.conversationId, text),
+    ...(deps.inboxSettleMs !== undefined ? { settleMs: deps.inboxSettleMs } : {}),
+    track,
+  });
+
+  /**
+   * Tells a Project Agent something: the event goes to its inbox, which hands it over at
+   * once when the agent is free and with whatever else arrived when its turn ends. Stored is
+   * told, so this is false only when the event could not be stored.
+   */
   async function notifyProjectAgent(
     agent: ProjectAgent,
     label: EventLabel,
     text: string
   ): Promise<boolean> {
-    const sent = await deliver(agent.projectId, agent.conversationId, label, text);
-    if (!sent.success) {
-      deps.logger.warn('Project Agent: could not deliver a notice', {
+    try {
+      await inbox.post(agent, label, text);
+      return true;
+    } catch (error) {
+      deps.logger.warn('Project Agent: could not store a notice', {
         projectAgentId: agent.id,
-        error: sent.error.message,
+        error: errorMessage(error),
       });
       deps.service.addWarning(
         agent.projectId,
-        `${agent.name} could not be told about a change to its workers: ${sent.error.message}`
+        `${agent.name} could not be told about a change to its workers: ${errorMessage(error)}`
       );
+      return false;
     }
-    return sent.success;
   }
 
   function recordAssignment(workerId: string, promptId: string): void {
@@ -534,7 +563,12 @@ export function createSessionObserver(runtime: TeamRuntime) {
       session.states.state,
       (snapshot) => {
         if (snapshot.status === 'loading' || !snapshot.value) return;
-        deps.service.setOwnStatus(agent.id, ownStatusOf(snapshot.value));
+        const state = snapshot.value;
+        deps.service.setOwnStatus(agent.id, ownStatusOf(state));
+        inbox.onSession(agent.id, {
+          busy: !isTurnFinished(state) || isBusy(state),
+          seq: state.transcript?.lastCommittedTurnSeq ?? null,
+        });
       },
       { scope }
     );
@@ -544,6 +578,7 @@ export function createSessionObserver(runtime: TeamRuntime) {
     const entry = agents.get(projectAgentId);
     if (!entry) return;
     agents.delete(projectAgentId);
+    inbox.forget(projectAgentId);
     void entry.scope.dispose();
   }
 
@@ -556,6 +591,8 @@ export function createSessionObserver(runtime: TeamRuntime) {
     recordAssignment,
     sendAssigned,
     notifyProjectAgent,
+    /** Hands over again the inboxes of these projects that are still waiting. */
+    retryInboxes: (projectIds: ReadonlySet<string>) => inbox.retry(projectIds),
     deliver,
     reportFindings,
     awaitModel,
@@ -573,6 +610,7 @@ export function createSessionObserver(runtime: TeamRuntime) {
     dispose(): void {
       for (const id of [...workers.keys()]) unwatch(id);
       for (const id of [...agents.keys()]) unwatchAgent(id);
+      inbox.dispose();
     },
   };
 }

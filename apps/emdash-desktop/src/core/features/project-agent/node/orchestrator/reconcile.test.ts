@@ -168,7 +168,13 @@ describe('reconcile on host attach', () => {
       const second = await boot(REMOTE);
       await Promise.all([second.attachHost(REMOTE), second.attachHost(REMOTE)]);
       await second.settled();
-      await waitFor(() => promptsTo(agent.conversationId).length === 3);
+      // Reports that wait together reach the agent in one prompt, so count them in the text.
+      const told = () =>
+        promptsTo(agent.conversationId)
+          .map((prompt) => prompt.text)
+          .join('\n');
+      const reports = () => told().match(/kind=worker-report /g)?.length ?? 0;
+      await waitFor(() => reports() === 3);
       await settle();
 
       expect(listFindings(host.store.db, worker.id).map((finding) => finding.summary)).toEqual([
@@ -176,7 +182,7 @@ describe('reconcile on host attach', () => {
         'two',
         'three',
       ]);
-      expect(promptsTo(agent.conversationId)).toHaveLength(3);
+      expect(reports()).toBe(3);
       expect(fresh(worker.id).status).toBe('reported');
       expect(host.channel.registered.get(worker.conversationId)).toBeDefined();
     });
