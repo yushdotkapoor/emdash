@@ -31,7 +31,7 @@ import { useProviderSettings } from '@core/features/conversations/api/browser/pr
 import { switchTarget } from '@core/features/conversations/api/browser/provider-switch';
 import { conversationRegistry } from '@core/features/conversations/api/browser/stores/conversation-registry';
 import { selectCachedProviderOptions } from '@core/features/conversations/contributions/browser/provider-composer-options';
-import { ChatDictation } from '@core/features/dictation/browser/chat-dictation';
+import { ChatDictation } from '@core/features/dictation/contributions/browser/chat-dictation';
 import { useConnectedIssueProviders } from '@core/features/integrations/api/browser/use-connected-issue-providers';
 import { IntegrationIcon } from '@core/features/integrations/contributions/browser/integration-icon';
 import { getIssuesClient } from '@core/features/issues/api/browser/client';

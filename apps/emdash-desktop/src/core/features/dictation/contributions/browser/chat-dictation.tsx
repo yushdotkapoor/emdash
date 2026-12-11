@@ -4,10 +4,10 @@ import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import { useProjectAgentTeam } from '@core/features/project-agent/api/browser/use-project-agent-team';
 import { getProjectStore } from '@core/features/projects/api/browser/stores/project-selectors';
 import { getTaskStore } from '@core/features/tasks/api/browser/task-state/task-selectors';
-import { buildDictationPrompt } from '../api/prompt';
-import { DictationButton } from './dictation-button';
-import { dictationStore, type DictationTarget } from './dictation-store';
-import { dictationPromptSources } from './prompt-sources';
+import { buildDictationPrompt } from '../../api/prompt';
+import { DictationButton } from '../../browser/dictation-button';
+import { dictationStore, type DictationTarget } from '../../browser/dictation-store';
+import { dictationPromptSources } from '../../browser/prompt-sources';
 
 type ChatLike = {
   projectId: string;

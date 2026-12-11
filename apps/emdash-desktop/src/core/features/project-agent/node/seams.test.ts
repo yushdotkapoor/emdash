@@ -207,6 +207,46 @@ const hooks: Array<[what: string, file: string, needle: string | RegExp]> = [
     `${desktop}/core/services/hosts/node/settings.ts`,
     '?? FORK_BASE_URL',
   ],
+  [
+    'the chat composer shows the mic',
+    `${desktop}/core/features/conversations/browser/acp/acp-chat-panel.tsx`,
+    '<ChatDictation chat={store} editorApiRef={editorApiRef} />',
+  ],
+  [
+    'the dictation contract is mounted',
+    `${desktop}/core/manifests/shared/domain-contracts.ts`,
+    '[dictationDomain]: dictationContract,',
+  ],
+  [
+    'the dictation controller is registered',
+    `${desktop}/core/manifests/node/controllers.ts`,
+    'createDictationWireController({ service: dictation }),',
+  ],
+  [
+    'the dictation service boots',
+    `${desktop}/main/bootstrap/boot/phases/services.ts`,
+    'const dictationService = createDictationService({',
+  ],
+  [
+    'the dictation service reaches the controllers',
+    `${desktop}/main/bootstrap/boot/wiring.ts`,
+    'dictation: services.dictation,',
+  ],
+  [
+    'the PATH lookup is exported for whisper-server',
+    `${desktop}/main/core/utils/exec.ts`,
+    'export function findExecutableOnPath(',
+  ],
+  [
+    'the dictation shortcut is in the command catalog',
+    `${desktop}/core/manifests/shared/command-catalog.ts`,
+    '...DICTATION_COMMAND_DEFS,',
+  ],
+  [
+    'the dictation scope is in the scope catalog',
+    `${desktop}/core/manifests/browser/scope-catalog.ts`,
+    '  dictationScope,',
+  ],
 ];
 
 describe('project agent seams', () => {

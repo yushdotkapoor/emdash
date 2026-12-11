@@ -236,6 +236,11 @@ Paths under "Desktop" are relative to `apps/emdash-desktop/src/`.
 | `core/features/settings/browser/pages/general-settings-page.tsx` | mounts the feature's on/off switch (`ProjectAgentsSettingsRow`) |
 | `core/services/hosts/node/settings.ts` | default download location is the fork |
 | `scripts/db-generate.ts`, `package.json` | migrations for the slice's own database |
+| `core/features/conversations/browser/acp/acp-chat-panel.tsx` (voice input) | `<ChatDictation chat={store} editorApiRef={editorApiRef} />` at the start of `configurationControls`, which now always renders (the model picker keeps its own condition) |
+| `core/manifests/` (`domain-contracts`, `controllers`, `command-catalog`, `scope-catalog`) (voice input) | the `dictation` contract and controller, `DICTATION_COMMAND_DEFS`, `dictationScope` |
+| `main/bootstrap/boot/phases/services.ts`, `boot/wiring.ts` (voice input) | create the dictation service (model folder `userData/models/whisper`) and pass it to the controllers |
+| `main/core/utils/exec.ts` | `findExecutableOnPath` is exported, to find `whisper-server` |
+| `renderer/tests/browser/acp-chat-startup-layout.test.tsx`, `core/features/conversations/browser/acp/local-slash-commands.browser.test.tsx` | mock `useDictationStatus` and `useProjectAgentTeam`, like every other hook the panel uses |
 
 ### Switching a chat's provider
 
@@ -322,6 +327,19 @@ failed call it says only that the call did not run.
 
 `settings-panel.tsx` is the one most likely to conflict: the form is wrapped in a fragment, so
 its body is re-indented.
+
+### Voice input
+
+The mic in every chat's composer lives in `core/features/dictation/`. It is not part of Project
+Agents and works whether that setting is on or off. The renderer records the microphone, turns
+the audio into 16 kHz mono WAV and sends it over Wire (`dictation.transcribe`). The main process
+runs whisper.cpp's `whisper-server` from the PATH on `127.0.0.1` with the
+`ggml-large-v3-turbo-q8_0.bin` model, and stops it after 15 idle minutes. The model (874 MB) is
+downloaded once into `userData/models/whisper`, after the user agrees, and its SHA-256 is
+checked. Each recording carries a hint of at most 600 characters: the user's own words (memento
+`dictation.words`), the project and task names, the team's open plan items and workers, and
+file names from the chat's recent tool calls. The text goes in at the composer's cursor;
+nothing is sent. `Mod+Shift+Space` toggles it while the composer has focus.
 
 ## After an upstream merge
 
