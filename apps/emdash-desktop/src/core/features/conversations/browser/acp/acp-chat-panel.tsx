@@ -31,6 +31,7 @@ import { useProviderSettings } from '@core/features/conversations/api/browser/pr
 import { switchTarget } from '@core/features/conversations/api/browser/provider-switch';
 import { conversationRegistry } from '@core/features/conversations/api/browser/stores/conversation-registry';
 import { selectCachedProviderOptions } from '@core/features/conversations/contributions/browser/provider-composer-options';
+import { ChatDictation } from '@core/features/dictation/browser/chat-dictation';
 import { useConnectedIssueProviders } from '@core/features/integrations/api/browser/use-connected-issue-providers';
 import { IntegrationIcon } from '@core/features/integrations/contributions/browser/integration-icon';
 import { getIssuesClient } from '@core/features/issues/api/browser/client';
@@ -628,39 +629,42 @@ const ComposerForStore = observer(function ComposerForStore({
           onSendQueuedPromptNow={(id) => store.sendQueuedPromptNow(id)}
           editorApiRef={editorApiRef}
           configurationControls={
-            (providerId || composerOptions.length > 0) && (
-              <AcpModelPicker
-                options={composerOptions}
-                cachedValues={providerOptions === undefined ? store.configuredOptions : undefined}
-                onChange={
-                  store.canSetOptions ? (id, value) => store.setOption(id, value) : undefined
-                }
-                providerName={providerName}
-                providerIcon={
-                  providerId && <AgentIcon id={providerId} size={14} className="rounded-sm" />
-                }
-                loading={providerOptions === undefined}
-                otherProviders={otherProviders}
-                onSwitchProvider={
-                  store.canSetOptions
-                    ? (provider, model, name) =>
-                        void confirmProviderSwitch(
-                          {
-                            projectId: store.projectId,
-                            taskId: store.taskId,
-                            conversationId: store.conversationId,
-                            fromProvider: providerId ?? '',
-                          },
-                          provider,
-                          model,
-                          name
-                        )
-                    : undefined
-                }
-                open={store.modelPickerOpen}
-                onOpenChange={(open) => store.setModelPickerOpen(open)}
-              />
-            )
+            <>
+              <ChatDictation chat={store} editorApiRef={editorApiRef} />
+              {(providerId || composerOptions.length > 0) && (
+                <AcpModelPicker
+                  options={composerOptions}
+                  cachedValues={providerOptions === undefined ? store.configuredOptions : undefined}
+                  onChange={
+                    store.canSetOptions ? (id, value) => store.setOption(id, value) : undefined
+                  }
+                  providerName={providerName}
+                  providerIcon={
+                    providerId && <AgentIcon id={providerId} size={14} className="rounded-sm" />
+                  }
+                  loading={providerOptions === undefined}
+                  otherProviders={otherProviders}
+                  onSwitchProvider={
+                    store.canSetOptions
+                      ? (provider, model, name) =>
+                          void confirmProviderSwitch(
+                            {
+                              projectId: store.projectId,
+                              taskId: store.taskId,
+                              conversationId: store.conversationId,
+                              fromProvider: providerId ?? '',
+                            },
+                            provider,
+                            model,
+                            name
+                          )
+                      : undefined
+                  }
+                  open={store.modelPickerOpen}
+                  onOpenChange={(open) => store.setModelPickerOpen(open)}
+                />
+              )}
+            </>
           }
           mcpServers={store.mcpServers}
           mentionProvider={mentionProvider}

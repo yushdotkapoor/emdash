@@ -102,6 +102,12 @@ vi.mock('@core/manifests/browser/project-availability-ui', () => ({
   projectAvailabilityUi: { getLiveActionDisabledReason: () => undefined },
 }));
 vi.mock('@core/manifests/browser/modal-api', () => ({ openModal: vi.fn() }));
+vi.mock('@core/features/dictation/browser/use-dictation-status', () => ({
+  useDictationStatus: () => undefined,
+}));
+vi.mock('@core/features/project-agent/api/browser/use-project-agent-team', () => ({
+  useProjectAgentTeam: () => undefined,
+}));
 vi.mock('./transcript-file-commands', () => ({
   createTranscriptFileCommands: () => ({}),
 }));
