@@ -5,6 +5,7 @@ import { browserContract, browserDomain } from '@core/features/browser/api';
 import { catalogDomain, catalogWireContract } from '@core/features/catalog/api';
 import { conversationsContract, conversationsDomain } from '@core/features/conversations/api';
 import { devPerfContract, devPerfDomain } from '@core/features/dev-perf/api';
+import { dictationContract, dictationDomain } from '@core/features/dictation/api/contract';
 import { editorContract, editorDomain } from '@core/features/editor/api';
 import { filesDomain, filesWireContract } from '@core/features/files/api';
 import { githubContract, githubDomain } from '@core/features/github/api';
@@ -93,5 +94,6 @@ export const desktopDomainContracts = {
   [updatesDomain]: updatesContract,
   [waitlistDomain]: waitlistContract,
   [projectAgentDomain]: projectAgentContract,
+  [dictationDomain]: dictationContract,
   [desktopHostDomain]: desktopHostContract,
 } as const;

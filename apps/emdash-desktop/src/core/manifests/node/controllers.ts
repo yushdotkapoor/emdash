@@ -26,6 +26,8 @@ import {
   createDevPerfWireController,
   type DevPerfOperations,
 } from '@core/features/dev-perf/node/wire-controller';
+import type { DictationService } from '@core/features/dictation/node/dictation-service';
+import { createDictationWireController } from '@core/features/dictation/node/wire-controller';
 import type { EditorBufferService } from '@core/features/editor/node/editor-buffer-service';
 import { createEditorWireController } from '@core/features/editor/node/wire-controller';
 import { createFilesWireController } from '@core/features/files/node/wire-controller';
@@ -152,6 +154,7 @@ export type DesktopControllerContext = {
   readonly previewServerAccess: PreviewServerAccessOperations;
   readonly projectDeletion: ProjectDeletionDependencies;
   readonly promptLibrary: PromptLibraryService;
+  readonly dictation: DictationService;
   readonly projectAgent: ProjectAgentService;
   readonly projects: ProjectAttachmentManager;
   readonly projectSettings: ProjectSettingsService;
@@ -411,6 +414,14 @@ export const desktopNodeControllers = {
   },
   browser: {
     create: ({ browserOperations }) => createBrowserWireController(browserOperations),
+  },
+  dictation: {
+    create: ({ dictation, scope }) =>
+      controllerFromImpl(
+        desktopDomainContracts.dictation,
+        createDictationWireController({ service: dictation }),
+        scope
+      ),
   },
   projectAgent: {
     create: ({ projectAgent, scope }) =>

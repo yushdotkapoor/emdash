@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import {
   hostRef,
   isLocalHostRef,
@@ -25,6 +26,10 @@ import { createConversationDeletionSweepKind } from '@core/features/conversation
 import { ConversationBackfillService } from '@core/features/conversations/node/sync/conversation-backfill';
 import { ConversationSyncService } from '@core/features/conversations/node/sync/conversation-sync-service';
 import { TuiConversationProvider } from '@core/features/conversations/node/tui-conversation-provider';
+import {
+  createDictationService,
+  type DictationService,
+} from '@core/features/dictation/node/dictation-service';
 import {
   createGitCredentialsService,
   type GitCredentialsService,
@@ -160,6 +165,7 @@ import { sweepSessionHygiene } from '@main/core/runtime/operations/session-hygie
 import { createDesktopSessionIntentStores } from '@main/core/runtime/session-intent-stores';
 import { executeOAuthFlow } from '@main/core/shared/oauth-flow';
 import { getTerminalColorEnv } from '@main/core/terminal-shell/color-env';
+import { findExecutableOnPath } from '@main/core/utils/exec';
 import { runLocalCommand } from '@main/core/utils/exec';
 import { cleanupLegacyOperationsDatabases } from '@main/db/legacy-operations-cleanup';
 import { resolveDatabasePath } from '@main/db/path';
@@ -200,6 +206,7 @@ export type ServicesBundle = {
   readonly notifications: ReturnType<typeof createNotificationService>;
   readonly previewServerAccess: PreviewServerAccessService;
   readonly promptLibrary: ReturnType<typeof createPromptLibraryService>;
+  readonly dictation: DictationService;
   readonly projectAgent: ProjectAgentService;
   readonly projectAgentOrchestrator: ProjectAgentOrchestrator;
   readonly projectDeletion: ProjectDeletionDependencies;
@@ -393,6 +400,12 @@ export async function bootServices(
   });
   appScope.add(() => projectAgentHandle.close());
   const projectAgentService = projectAgentHandle.service;
+  const dictationService = createDictationService({
+    modelDir: join(app.getPath('userData'), 'models', 'whisper'),
+    findBinary: () => findExecutableOnPath('whisper-server'),
+    fetch: globalThis.fetch,
+    logger: log,
+  });
   appScope.add(
     projectEvents.on('project:deleted', (projectId) => {
       projectAgentService.onProjectDeleted(projectId);
@@ -974,6 +987,7 @@ export async function bootServices(
     notifications: notificationService,
     previewServerAccess,
     promptLibrary: promptLibraryService,
+    dictation: dictationService,
     projectAgent: projectAgentService,
     projectAgentOrchestrator,
     projectDeletion,

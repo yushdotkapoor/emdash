@@ -31,7 +31,10 @@ function windowsExecutableExtensions(env: NodeJS.ProcessEnv): string[] {
     .map((extension) => (extension.startsWith('.') ? extension : `.${extension}`));
 }
 
-function findExecutableOnPath(name: string, env: NodeJS.ProcessEnv = process.env): string | null {
+export function findExecutableOnPath(
+  name: string,
+  env: NodeJS.ProcessEnv = process.env
+): string | null {
   const pathValue = env.PATH;
   if (!pathValue) return null;
 
