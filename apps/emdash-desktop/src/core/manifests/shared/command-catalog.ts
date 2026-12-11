@@ -1,4 +1,5 @@
 import { DEV_PERF_COMMAND_DEFS } from '@core/features/dev-perf/contributions/commands';
+import { DICTATION_COMMAND_DEFS } from '@core/features/dictation/contributions/commands';
 import { EDITOR_FILE_TREE_COMMAND_DEFS } from '@core/features/editor/contributions/commands';
 import { PROJECT_AGENT_COMMAND_DEFS } from '@core/features/project-agent/contributions/commands';
 import { SETTINGS_COMMAND_DEFS } from '@core/features/settings/contributions/commands';
@@ -17,6 +18,7 @@ export const COMMAND_CATALOG = defineCommandCatalog([
   ...TASK_COMMAND_DEFS,
   ...TASK_LIST_COMMAND_DEFS,
   ...PROJECT_AGENT_COMMAND_DEFS,
+  ...DICTATION_COMMAND_DEFS,
 ] as const);
 
 export type CommandId = (typeof COMMAND_CATALOG.defs)[number]['id'];

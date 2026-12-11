@@ -1,4 +1,5 @@
 import { DEV_PERF_COMMAND_DEFS } from '@core/features/dev-perf/contributions/commands';
+import { dictationScope } from '@core/features/dictation/contributions/scopes';
 import { fileTreeScope } from '@core/features/editor/contributions/scopes';
 import { PROJECT_AGENT_COMMAND_DEFS } from '@core/features/project-agent/contributions/commands';
 import { settingsScope } from '@core/features/settings/contributions/scopes';
@@ -29,6 +30,7 @@ export const SCOPE_CATALOG = [
   terminalInputScope,
   terminalSearchScope,
   taskListScope,
+  dictationScope,
 ] as const;
 
 const catalogCommands = new Set(COMMAND_CATALOG.defs);

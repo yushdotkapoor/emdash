@@ -5,7 +5,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { DictationStatus } from '@core/features/dictation/api/contract';
 import { DictationButton } from '@core/features/dictation/browser/dictation-button';
 import { dictationStore } from '@core/features/dictation/browser/dictation-store';
+import { COMMAND_CATALOG } from '@core/manifests/shared/command-catalog';
+import { detectPlatformContext } from '@core/primitives/keybindings/api';
+import { KeybindingService } from '@core/primitives/keybindings/browser/keybinding-service';
+import { scopes } from '@core/primitives/view-scopes/browser';
 import '@renderer/index.css';
+import { KeybindingDispatcher } from '@renderer/lib/keybindings/keybinding-dispatcher';
 
 const client = vi.hoisted(() => ({
   transcribe: vi.fn(),
@@ -226,4 +231,55 @@ it('points to System Settings when the microphone is denied', async () => {
   render(<DictationButton conversationId="c1" target={target} />);
   await click('Dictate (⌘⇧Space)');
   expect(document.body.textContent).toContain('microphone');
+});
+
+it('toggles with Cmd/Ctrl+Shift+Space while the composer has focus', async () => {
+  const platform = detectPlatformContext();
+  const detach = new KeybindingDispatcher(
+    new KeybindingService(COMMAND_CATALOG.defs, platform),
+    scopes,
+    platform
+  ).attach(window);
+  try {
+    render(
+      <div>
+        <div
+          data-testid="prompt-editor"
+          tabIndex={0}
+          contentEditable
+          suppressContentEditableWarning
+        />
+        <DictationButton conversationId="c1" target={target} />
+      </div>
+    );
+    const editor = container.querySelector<HTMLElement>('[data-testid="prompt-editor"]')!;
+    const press = async () => {
+      await act(async () => {
+        editor.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: ' ',
+            code: 'Space',
+            shiftKey: true,
+            metaKey: platform.os === 'mac',
+            ctrlKey: platform.os !== 'mac',
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    };
+    await act(async () => {
+      editor.focus();
+    });
+    await press();
+    expect(dictationStore.state.kind).toBe('recording');
+    await press();
+    expect(client.transcribe).toHaveBeenCalledOnce();
+    expect(inserted).toEqual(['hello there']);
+  } finally {
+    detach();
+  }
 });

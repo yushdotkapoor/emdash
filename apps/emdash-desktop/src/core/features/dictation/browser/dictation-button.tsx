@@ -1,7 +1,10 @@
 import { Button, Popover } from '@emdash/ui/react/primitives';
 import { ListPlus, Loader2, Mic, Square } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { enabled, type ViewScopeImpl } from '@core/primitives/view-scopes/api';
+import { useViewScope } from '@core/primitives/view-scopes/react/use-view-scope';
+import { dictationScope } from '../contributions/scopes';
 import { dictationStore, type DictationTarget } from './dictation-store';
 import { useDictationStatus } from './use-dictation-status';
 
@@ -31,6 +34,21 @@ export const DictationButton = observer(function DictationButton({
   const working = mine && (state.kind === 'preparing' || state.kind === 'transcribing');
   const error = mine && state.kind === 'error' ? state : undefined;
   const downloading = status?.model.kind === 'downloading' ? status.model : undefined;
+
+  const toggle = () => void dictationStore.toggle(conversationId, target, status);
+  const { attachRef } = useViewScope(dictationScope({ conversationId }), {
+    'dictation.toggle': () => ({ availability: () => enabled, execute: toggle }),
+  } satisfies ViewScopeImpl<typeof dictationScope>);
+  // The shortcut works while focus is in this chat's composer: the nearest ancestor of the
+  // mic that holds the prompt editor.
+  useLayoutEffect(() => {
+    let node = micRef.current?.parentElement ?? null;
+    while (node && !node.querySelector('[data-testid="prompt-editor"]')) node = node.parentElement;
+    attachRef(node);
+    return () => {
+      attachRef(null);
+    };
+  }, [attachRef]);
 
   useEffect(() => {
     if (!recording) return;
@@ -65,7 +83,7 @@ export const DictationButton = observer(function DictationButton({
         aria-label={label}
         title={label}
         disabled={dictationStore.busyElsewhere(conversationId) || working}
-        onClick={() => void dictationStore.toggle(conversationId, target, status)}
+        onClick={toggle}
         className={recording ? 'text-red-500' : undefined}
       >
         {recording ? (
