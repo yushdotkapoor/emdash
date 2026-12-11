@@ -717,7 +717,8 @@ service), and the user took the recommended approach below.
   chats the open plan items then the worker titles, and last the file names this chat's
   recent tool calls touched, newest first (my call: read from the chat already on screen,
   so SSH projects need no host call). Whisper reads only about 224 tokens of prompt, so the
-  list is cut from the end to fit.
+  list is cut from the end to fit. Whisper keeps the last tokens of a longer prompt, so the
+  prompt is written in reverse order and the user's own list ends it (found in review).
 - **The user's own list** is one list for the whole app (my call), edited from a "Words…"
   item next to the mic button and stored the way the fork keeps its other UI state (a
   memento), so no upstream settings schema changes.

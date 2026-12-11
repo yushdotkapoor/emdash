@@ -28,13 +28,14 @@ afterEach(async () => {
 });
 
 function setup(options: { binary?: string | null } = {}) {
+  const binary = { current: options.binary === undefined ? '/bin/whisper-server' : options.binary };
   let fetches = 0;
   const calls: Array<{ wav: Uint8Array; prompt: string; binary: string; modelPath: string }> = [];
   let disposed = 0;
   const service = createDictationService({
     modelDir: dir,
     model,
-    findBinary: () => (options.binary === undefined ? '/bin/whisper-server' : options.binary),
+    findBinary: async () => binary.current,
     fetch: (async () => {
       fetches++;
       return new Response(bytes);
@@ -50,7 +51,7 @@ function setup(options: { binary?: string | null } = {}) {
       },
     }),
   });
-  return { service, calls, fetches: () => fetches, disposed: () => disposed };
+  return { service, binary, calls, fetches: () => fetches, disposed: () => disposed };
 }
 
 const wavBase64 = Buffer.from([1, 2, 3]).toString('base64');
@@ -62,6 +63,13 @@ describe('createDictationService', () => {
     expect(result.success).toBe(false);
     if (!result.success) expect(result.error.kind).toBe('helper-missing');
     expect(peek(service.status).helper).toBe('missing');
+  });
+
+  it('finds a helper installed after the app started', async () => {
+    const { service, binary } = setup({ binary: null });
+    expect((await service.check()).helper).toBe('missing');
+    binary.current = '/opt/homebrew/bin/whisper-server';
+    expect((await service.check()).helper).toBe('found');
   });
 
   it('reports a missing model', async () => {

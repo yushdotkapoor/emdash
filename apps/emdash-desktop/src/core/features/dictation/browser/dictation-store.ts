@@ -54,7 +54,9 @@ class DictationStore {
   private lastWav: Uint8Array | undefined = undefined;
   private ticker: ReturnType<typeof setInterval> | undefined = undefined;
   private autoStop: ReturnType<typeof setTimeout> | undefined = undefined;
-  /** Bumped by cancel, so a transcription that finishes afterwards is dropped. */
+  /** Settles when the recorder has stopped and its audio has been handled. */
+  private done: Promise<void> | undefined = undefined;
+  /** Bumped by every start and by cancel, so work for an older press is dropped. */
   private generation = 0;
   private handle: MementoHandle<DictationWordsState> | undefined = undefined;
   private memory: DictationWordsState = dictationWordsMemento.default;
@@ -69,6 +71,7 @@ class DictationStore {
       | 'lastWav'
       | 'ticker'
       | 'autoStop'
+      | 'done'
       | 'generation'
       | 'handle'
       | 'memory'
@@ -80,6 +83,7 @@ class DictationStore {
       lastWav: false,
       ticker: false,
       autoStop: false,
+      done: false,
       generation: false,
       handle: observable.ref,
       memory: observable.ref,
@@ -121,47 +125,81 @@ class DictationStore {
       return;
     }
     if (state.kind === 'preparing' || state.kind === 'transcribing') return;
+    const generation = ++this.generation;
+    const live = () => generation === this.generation;
     this.target = target;
-    if (status?.helper === 'missing') {
-      this.fail(conversationId, helperMissingMessage(), false);
-      return;
-    }
-    if (status?.model.kind === 'downloading') return;
-    if (status?.model.kind === 'missing') {
-      this.state = { kind: 'preparing', conversationId };
-      const outcome = await openModal('confirmActionModal', {
-        title: 'Download the voice model?',
-        description: '874 MB, downloaded once from Hugging Face. Your voice stays on this Mac.',
-        confirmLabel: 'Download',
-        variant: 'default',
-      });
-      if (!outcome.success) {
+    this.state = { kind: 'preparing', conversationId };
+    try {
+      let current = status;
+      if (current?.helper !== 'found' || current.model.kind !== 'ready') {
+        // whisper-server may have been installed, or the model fetched, since the status came.
+        const checked = await (await getDictationClient()).check({});
+        if (!live()) return;
+        if (checked.success) current = checked.data;
+      }
+      if (current?.helper === 'missing') {
+        this.fail(conversationId, helperMissingMessage(), false);
+        return;
+      }
+      if (current?.model.kind === 'downloading') {
         runInAction(() => (this.state = { kind: 'idle' }));
         return;
       }
-      const downloaded = await (await getDictationClient()).downloadModel({});
-      if (!downloaded.success) {
-        this.fail(conversationId, downloaded.error.message, false);
+      if (current?.model.kind === 'missing') {
+        const outcome = await openModal('confirmActionModal', {
+          title: 'Download the voice model?',
+          description: '874 MB, downloaded once from Hugging Face. Your voice stays on this Mac.',
+          confirmLabel: 'Download',
+          variant: 'default',
+        });
+        if (!live()) return;
+        if (!outcome.success) {
+          runInAction(() => (this.state = { kind: 'idle' }));
+          return;
+        }
+        const downloaded = await (await getDictationClient()).downloadModel({});
+        if (!live()) return;
+        if (!downloaded.success) {
+          this.fail(conversationId, downloaded.error.message, false);
+          return;
+        }
+      }
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+        });
+      } catch (error) {
+        if (live()) this.fail(conversationId, microphoneMessage(error), false);
         return;
       }
+      if (!live()) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      this.record(conversationId, generation, stream);
+    } catch (error) {
+      if (live()) {
+        this.fail(conversationId, error instanceof Error ? error.message : String(error), false);
+      }
     }
-    await this.record(conversationId);
   }
 
   cancel(): void {
     this.generation++;
-    if (this.recorder) {
-      this.recorder.onstop = null;
-      if (this.recorder.state !== 'inactive') this.recorder.stop();
-    }
+    const recorder = this.recorder;
     this.release();
+    // Its onstop sees the new generation and drops the audio.
+    if (recorder && recorder.state !== 'inactive') recorder.stop();
     this.target = undefined;
     this.state = { kind: 'idle' };
   }
 
-  async retry(): Promise<void> {
+  /** Sends the kept recording again, to `target` when given (the chat as it is now). */
+  async retry(target?: DictationTarget): Promise<void> {
     const state = this.state;
     if (state.kind !== 'error' || !this.lastWav) return;
+    if (target) this.target = target;
     await this.transcribe(state.conversationId, this.lastWav);
   }
 
@@ -189,53 +227,47 @@ class DictationStore {
     runInAction(() => (this.state = { kind: 'error', conversationId, message, canRetry }));
   }
 
-  private async record(conversationId: string): Promise<void> {
-    let stream: MediaStream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-      });
-    } catch (error) {
-      this.fail(conversationId, microphoneMessage(error), false);
-      return;
-    }
+  private record(conversationId: string, generation: number, stream: MediaStream): void {
     const recorder = new MediaRecorder(stream);
     this.chunks = [];
     recorder.ondataavailable = (event) => {
       if (event.data.size > 0) this.chunks.push(event.data);
     };
+    // Set before start: the recorder also stops by itself, when the input device goes away.
+    this.done = new Promise<void>((resolve) => {
+      recorder.onstop = () => resolve(this.finish(conversationId, generation, recorder));
+    });
     this.stream = stream;
     this.recorder = recorder;
     recorder.start();
-    runInAction(() => {
-      this.now = Date.now();
-      this.state = { kind: 'recording', conversationId, startedAt: this.now };
-    });
+    this.now = Date.now();
+    this.state = { kind: 'recording', conversationId, startedAt: this.now };
     this.ticker = setInterval(() => runInAction(() => (this.now = Date.now())), 250);
     this.autoStop = setTimeout(() => void this.stop(), MAX_RECORDING_MS);
   }
 
   private async stop(): Promise<void> {
-    const state = this.state;
     const recorder = this.recorder;
-    if (state.kind !== 'recording' || !recorder) return;
-    const generation = this.generation;
-    const stopped = new Promise<void>((resolve) => {
-      recorder.onstop = () => resolve();
-    });
-    recorder.stop();
-    await stopped;
+    if (this.state.kind !== 'recording' || !recorder) return;
+    if (recorder.state !== 'inactive') recorder.stop();
+    await this.done;
+  }
+
+  private async finish(
+    conversationId: string,
+    generation: number,
+    recorder: MediaRecorder
+  ): Promise<void> {
+    if (generation !== this.generation) return;
     const blob = new Blob(this.chunks, { type: recorder.mimeType });
     this.release();
-    runInAction(
-      () => (this.state = { kind: 'transcribing', conversationId: state.conversationId })
-    );
+    runInAction(() => (this.state = { kind: 'transcribing', conversationId }));
     let audio: Awaited<ReturnType<typeof toWav16kMono>>;
     try {
       audio = await toWav16kMono(blob);
     } catch (error) {
       if (generation === this.generation) {
-        this.fail(state.conversationId, `The recording could not be read: ${String(error)}`, false);
+        this.fail(conversationId, `The recording could not be read: ${String(error)}`, false);
       }
       return;
     }
@@ -244,7 +276,7 @@ class DictationStore {
       runInAction(() => (this.state = { kind: 'idle' }));
       return;
     }
-    await this.transcribe(state.conversationId, audio.wav);
+    await this.transcribe(conversationId, audio.wav);
   }
 
   private async transcribe(conversationId: string, wav: Uint8Array): Promise<void> {

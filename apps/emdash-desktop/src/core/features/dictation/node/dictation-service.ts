@@ -12,6 +12,8 @@ const READY_TIMEOUT_MS = 60_000;
 export type DictationService = {
   status: Cell<DictationStatus>;
   refresh(): Promise<void>;
+  /** Looks for the helper and the model again and returns the fresh status. */
+  check(): Promise<DictationStatus>;
   downloadModel(): Promise<Result<void, DictationError>>;
   transcribe(wavBase64: string, prompt: string): Promise<Result<string, DictationError>>;
   dispose(): Promise<void>;
@@ -19,7 +21,7 @@ export type DictationService = {
 
 export type DictationServiceDeps = {
   modelDir: string;
-  findBinary: () => string | null;
+  findBinary: () => Promise<string | null>;
   fetch: typeof fetch;
   logger: Logger;
   createHelper?: (binary: string, modelPath: string) => WhisperHelper;
@@ -57,7 +59,7 @@ export function createDictationService(deps: DictationServiceDeps): DictationSer
   let download: Promise<Result<void, DictationError>> | undefined;
 
   async function refresh(): Promise<void> {
-    const found = deps.findBinary() !== null;
+    const found = (await deps.findBinary()) !== null;
     const ready = await hasModel(deps.modelDir, model);
     status.update((previous) => ({
       helper: found ? 'found' : 'missing',
@@ -75,6 +77,10 @@ export function createDictationService(deps: DictationServiceDeps): DictationSer
   return {
     status,
     refresh,
+    async check() {
+      await refresh();
+      return peek(status);
+    },
     downloadModel() {
       download ??= (async () => {
         status.update((previous) => ({
@@ -107,7 +113,7 @@ export function createDictationService(deps: DictationServiceDeps): DictationSer
     },
     async transcribe(wavBase64, prompt) {
       await refresh();
-      const binary = deps.findBinary();
+      const binary = await deps.findBinary();
       if (!binary) return err({ kind: 'helper-missing', message: helperMissingMessage() });
       if (peek(status).model.kind !== 'ready') {
         return err({ kind: 'model-missing', message: 'The voice model is not downloaded yet.' });

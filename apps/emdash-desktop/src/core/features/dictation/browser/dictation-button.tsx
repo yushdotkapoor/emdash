@@ -119,7 +119,7 @@ export const DictationButton = observer(function DictationButton({
                 <Button
                   size="xs"
                   aria-label="Try again"
-                  onClick={() => void dictationStore.retry()}
+                  onClick={() => void dictationStore.retry(target)}
                 >
                   Try again
                 </Button>

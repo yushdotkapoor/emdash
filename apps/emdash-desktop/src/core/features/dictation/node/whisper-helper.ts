@@ -72,7 +72,8 @@ export function createWhisperHelper(deps: WhisperHelperDeps): WhisperHelper {
       if (running === current) running = null;
     };
     child.once('exit', forget);
-    child.once('error', forget);
+    // `on`: a second error event (a failed kill, say) with no listener would crash main.
+    child.on('error', forget);
 
     const deadline = Date.now() + deps.readyTimeoutMs;
     while (Date.now() < deadline) {
@@ -117,7 +118,8 @@ export function createWhisperHelper(deps: WhisperHelperDeps): WhisperHelper {
       if (typeof body.text !== 'string') {
         return failure('transcribe-failed', 'whisper-server gave no text.');
       }
-      return ok(body.text.trim());
+      // whisper-server puts a line break between segments, often mid-sentence.
+      return ok(body.text.replace(/\s+/g, ' ').trim());
     } catch (error) {
       return failure('transcribe-failed', error instanceof Error ? error.message : String(error));
     } finally {

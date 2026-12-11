@@ -182,6 +182,7 @@ import { installUpdateNotifications } from '@main/host/updates/update-notificati
 import { applyNativeTheme, isAppFocused } from '@main/host/window';
 import { log } from '@main/lib/logger';
 import { telemetryService } from '@main/lib/telemetry';
+import { userShellEnvManager } from '@main/lib/userEnv';
 import { appScope } from '../../core/app-scope';
 import { step } from '../../core/phase';
 import { setCoreServiceInstances } from '../../core/service-instances';
@@ -402,7 +403,11 @@ export async function bootServices(
   const projectAgentService = projectAgentHandle.service;
   const dictationService = createDictationService({
     modelDir: join(app.getPath('userData'), 'models', 'whisper'),
-    findBinary: () => findExecutableOnPath('whisper-server'),
+    // An app opened from Finder starts with a bare PATH; wait for the login shell's PATH.
+    findBinary: async () => {
+      await userShellEnvManager.current();
+      return findExecutableOnPath('whisper-server');
+    },
     fetch: globalThis.fetch,
     logger: log,
   });

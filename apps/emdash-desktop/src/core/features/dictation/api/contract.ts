@@ -37,6 +37,11 @@ export const dictationContract = defineContract({
     key: z.object({}),
     states: { value: liveState({ data: dictationStatusSchema }) },
   }),
+  check: fallible({
+    input: z.object({}),
+    data: dictationStatusSchema,
+    error: dictationErrorSchema,
+  }),
   downloadModel: fallible({
     input: z.object({}),
     data: z.object({}),

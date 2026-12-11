@@ -77,6 +77,34 @@ describe('createWhisperHelper', () => {
     await helper.dispose();
   });
 
+  it('joins the segments into one line', async () => {
+    const { deps } = harness({
+      inference: async () =>
+        Response.json({
+          text: ' And so, my fellow Americans, ask not what your country can\n do for you. ',
+        }),
+    });
+    const helper = createWhisperHelper(deps);
+    const result = await helper.transcribe(wav, '');
+    expect(result).toEqual({
+      success: true,
+      data: 'And so, my fellow Americans, ask not what your country can do for you.',
+    });
+    await helper.dispose();
+  });
+
+  it('survives more than one error event from the process', async () => {
+    const { spawned, deps } = harness();
+    const helper = createWhisperHelper(deps);
+    await helper.transcribe(wav, '');
+    const child = spawned[0]!.child;
+    expect(() => {
+      child.emit('error', new Error('kill failed'));
+      child.emit('error', new Error('kill failed again'));
+    }).not.toThrow();
+    await helper.dispose();
+  });
+
   it('reuses the running helper', async () => {
     const { spawned, deps } = harness();
     const helper = createWhisperHelper(deps);

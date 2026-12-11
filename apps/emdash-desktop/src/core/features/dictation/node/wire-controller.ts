@@ -15,6 +15,7 @@ export function createDictationWireController(options: { service: DictationServi
   return {
     impl: {
       status: statusProvider,
+      check: async () => ({ success: true as const, data: await service.check() }),
       downloadModel: async () => {
         const result = await service.downloadModel();
         return result.success ? { success: true, data: {} } : result;
