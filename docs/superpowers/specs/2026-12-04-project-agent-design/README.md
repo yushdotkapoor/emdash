@@ -693,6 +693,63 @@ provider by default.
 - Not covered: automatic switching, terminal (PTY) chats, providers other than Claude and
   Codex.
 
+### 5.19 Voice input in chat (added 2026-12-11)
+
+Why: macOS dictation mishears the user, misses context and misspells project words
+(names, plan items, file names), which makes talking to the Project Agent frustrating.
+Decided by the user: recognition stays on the Mac and costs nothing (no paid cloud
+service), and the user took the recommended approach below.
+
+- **Approaches.** (1) Picked: Emdash runs whisper.cpp's `whisper-server` as a helper with
+  Whisper large-v3-turbo, kept loaded on the GPU (Metal), and gives each recording the
+  project's words as a hint. (2) Whisper inside the chat window on WebGPU (transformers.js):
+  no helper, but a large new dependency, slower, and hint support is unclear. (3) Parakeet
+  v3 through sherpa-onnx: fastest and best on clean English, but a native module and no
+  word hints, which are the fix for the spelling problem. Dropped: Apple's SpeechAnalyzer
+  (about Whisper-small accuracy, no better than today) and cloud models (paid).
+- **Where.** A mic button in the composer of every ACP chat; the Project Agent's chat is one
+  of them (my call: same composer, no reason to limit it). Click to start, click again to
+  stop, Esc cancels. A toggle command gives it a shortcut (keys: builder's call). While
+  recording, the button shows it and the elapsed time; then "Transcribing…". The text is
+  inserted at the cursor and never sent by itself, so the user can fix it first.
+- **The project's words.** Each recording goes with a prompt listing words to expect, in
+  this order: the user's own list, the project name and this chat's task name, in a team's
+  chats the open plan items then the worker titles, and last the file names this chat's
+  recent tool calls touched, newest first (my call: read from the chat already on screen,
+  so SSH projects need no host call). Whisper reads only about 224 tokens of prompt, so the
+  list is cut from the end to fit.
+- **The user's own list** is one list for the whole app (my call), edited from a "Words…"
+  item next to the mic button and stored the way the fork keeps its other UI state (a
+  memento), so no upstream settings schema changes.
+- **The helper.** It runs on the computer running Emdash, in the main process, also for
+  SSH projects: audio never leaves the machine. `whisper-server` is found on PATH (Homebrew
+  `whisper-cpp`, already installed here); when it is missing, the button says how to
+  install it. It starts on first use, bound to `127.0.0.1` on a free port, spawned with an
+  argument list and no shell; it stays loaded and stops after 15 idle minutes (builder's
+  call) and when the app quits. If it dies, the next recording starts it again.
+- **The model.** `ggml-large-v3-turbo-q8_0.bin` (874 MB, sha256
+  `317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1`) from
+  `huggingface.co/ggerganov/whisper.cpp`, downloaded on first use after the user agrees,
+  with progress, into the app's data folder. It is checked against the hash before use; a
+  broken download is redone. My call: q8_0 is close to the full model's accuracy at half
+  its size.
+- **Audio.** The chat records the microphone (Emdash already has the macOS microphone
+  permission) as 16 kHz mono WAV, so no ffmpeg is needed, and hands it to the main process,
+  which posts it to the helper with the prompt. Language is English (my call: fixing it
+  avoids misdetection on short clips). A recording under half a second or near silence
+  inserts nothing, because Whisper invents words for silence. No audio is written to disk.
+- **Errors.** A denied microphone points to System Settings › Privacy & Security ›
+  Microphone. A failed transcription says why and keeps the recording so "Try again" works.
+- **Not a team feature.** Voice input shows whether or not Project Agents are on (5.15),
+  since it serves every chat (my call). On Windows and Linux it works wherever
+  `whisper-server` is on PATH; the install hint names Homebrew only on macOS and links to
+  whisper.cpp elsewhere.
+- **Upstream hooks.** The shared `ChatComposer` (`packages/ui`) gains a slot for the mic
+  button and an "insert at cursor" call; both go in the hook list of
+  `agents/integrations/project-agent/README.md`.
+- Not covered: words appearing live while talking, voice commands, other languages,
+  terminal (PTY) chats, cloud models.
+
 ## 6. Security
 
 - The agent channel binds to `127.0.0.1` on the host with per-conversation
