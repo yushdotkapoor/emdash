@@ -730,23 +730,26 @@ service), and the user took the recommended approach below.
 - **The model.** `ggml-large-v3-turbo-q8_0.bin` (874 MB, sha256
   `317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1`) from
   `huggingface.co/ggerganov/whisper.cpp`, downloaded on first use after the user agrees,
-  with progress, into the app's data folder. It is checked against the hash before use; a
-  broken download is redone. My call: q8_0 is close to the full model's accuracy at half
+  with progress, into the app's data folder. It is checked against the hash when the
+  download ends and by size at each start; a broken download is redone. My call: q8_0 is close to the full model's accuracy at half
   its size.
 - **Audio.** The chat records the microphone (Emdash already has the macOS microphone
   permission) as 16 kHz mono WAV, so no ffmpeg is needed, and hands it to the main process,
   which posts it to the helper with the prompt. Language is English (my call: fixing it
   avoids misdetection on short clips). A recording under half a second or near silence
   inserts nothing, because Whisper invents words for silence. No audio is written to disk.
+  A recording stops by itself at 5 minutes, which keeps it under Wire's 16 MB frame.
 - **Errors.** A denied microphone points to System Settings › Privacy & Security ›
   Microphone. A failed transcription says why and keeps the recording so "Try again" works.
 - **Not a team feature.** Voice input shows whether or not Project Agents are on (5.15),
   since it serves every chat (my call). On Windows and Linux it works wherever
   `whisper-server` is on PATH; the install hint names Homebrew only on macOS and links to
   whisper.cpp elsewhere.
-- **Upstream hooks.** The shared `ChatComposer` (`packages/ui`) gains a slot for the mic
-  button and an "insert at cursor" call; both go in the hook list of
-  `agents/integrations/project-agent/README.md`.
+- **Upstream hooks.** None in `packages/ui`: the mic sits in the composer's existing
+  `configurationControls` slot beside the model picker, and the text goes in through the
+  editor's `insertMention` with `insertText`, which inserts plain text at the cursor. The
+  hooks (the panel, the contract and controller manifests, the scope catalog, the
+  bootstrap) go in the hook list of `agents/integrations/project-agent/README.md`.
 - Not covered: words appearing live while talking, voice commands, other languages,
   terminal (PTY) chats, cloud models.
 

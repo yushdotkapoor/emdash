@@ -683,3 +683,179 @@ Pinned: `test:project-agent` runs, in order, `core` agent-channel and ACP inject
 - [ ] **Step 3:** Full gate from the repo root: `pnpm run format`, `pnpm run lint`, `pnpm run typecheck`, `EMDASH_TEST_SKIP_BROWSER=1 pnpm run test`, then the sharded browser run `for k in $(seq 1 34); do pnpm exec vitest run --project browser --shard=$k/34; done` from `app/`. Expected: all pass. Report any failure with its output.
 - [ ] **Step 4:** Manual smoke with real Claude on a local project, using `EMDASH_DB_FILE` pointed at a scratch database: create a Project Agent, ask it to investigate one small question and report. Confirm a worker appears nested, its rules and tier show, a finding arrives, and the Project Agent answers. Repeat on the Docker remote. Record what was and was not exercised.
 - [ ] **Step 5:** Handoff notes: checks run, high-risk areas touched (ACP start input and permission path, headless session spawning, workspace-server worker graph and packaging, daemon download location), what the user must run themselves (`publish:fork -- --publish`, the two `curl` checks, the `emdash-update` lines), and known limits.
+
+---
+
+# Voice input in chat (spec 5.19, added 2026-12-11)
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** A mic button in every ACP chat's composer that records the user, transcribes on the Mac with whisper.cpp and Whisper large-v3-turbo, hinted with the project's words, and inserts the text at the cursor.
+
+**Architecture:** A new fork slice, `src/core/features/dictation/`. The main process owns the model file and a lazily started `whisper-server` child bound to 127.0.0.1; a Wire contract exposes a status live model, `downloadModel` and `transcribe`. The renderer records with `MediaRecorder`, converts to 16 kHz mono WAV, builds the hint from data already on screen, and inserts the text through the editor's `insertMention({ insertText })`.
+
+**Tech stack:** Electron main (Node `fetch`, `FormData`, `child_process.spawn`, `crypto`), zod Wire contracts, `@emdash/wire/state` (`cell`, `expose`), MobX, React, Vitest (`node`, `browser`).
+
+**Spec:** `docs/superpowers/specs/2026-12-04-project-agent-design/README.md`, section 5.19. Paths below are relative to `apps/emdash-desktop/`.
+
+## Global constraints (voice)
+
+- On-device only. The one network use is the model download from huggingface.co.
+- Model: `ggml-large-v3-turbo-q8_0.bin`, URL `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin`, size `874188075`, sha256 `317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1`, stored in `<userData>/models/whisper/`.
+- Helper: `whisper-server`, found with `findExecutableOnPath` (`src/main/core/utils/exec.ts`), spawned without a shell with exactly `['-m', modelPath, '--host', '127.0.0.1', '--port', String(port), '-l', 'en']`. Ready when `GET /health` answers 200 (limit 60 s). Request: `POST /inference`, multipart fields `file` (audio/wav), `prompt`, `language=en`, `temperature=0`, `response_format=json`; answer `{ "text": string }` (checked against whisper.cpp 1.8.4 on 2026-12-11).
+- The helper stops after 15 idle minutes and when the controller scope is disposed (app quit).
+- Recording stops by itself at 300 s. Under 0.5 s, or RMS below 0.01, inserts nothing. No audio is written to disk.
+- Prompt: at most 600 characters (about 224 Whisper tokens), entries joined with `, `, in the order user words, project name, task name, open plan item titles, worker titles, file basenames newest first; deduped case-insensitively; entries over 40 characters dropped; whole entries cut from the end.
+- No new npm dependencies and no edits under `packages/`.
+- Copy: tooltips "Dictate (⌘⇧Space)" and "Stop dictation"; status "Transcribing…" and "Downloading voice model… N%"; download modal title "Download the voice model?", body "874 MB, downloaded once from Hugging Face. Your voice stays on this Mac.", confirm "Download"; helper missing on macOS "Voice input needs whisper.cpp. Install it with `brew install whisper-cpp`.", elsewhere "Voice input needs whisper.cpp's `whisper-server` on your PATH."; microphone denied on macOS "Emdash can't use the microphone. Allow it in System Settings › Privacy & Security › Microphone."
+
+## Review Focus (voice)
+
+1. The chat closes or the tab switches while recording: the recording is cancelled, the microphone tracks stop, nothing is inserted anywhere. Test in V5.
+2. A second chat's mic is pressed while one chat records or transcribes: only one dictation at a time; other mics are disabled. Test in V5.
+3. The helper dies between recordings: the next request starts it again; a failed start shows the error and keeps the recording for "Try again". Test in V3 and V5.
+4. The download breaks or the hash is wrong: the `.part` file is removed, status returns to missing, no half file is ever used. Test in V2.
+5. A words list with blank lines, duplicates and very long entries: cleaned, and the prompt stays within 600 characters. Test in V1.
+
+---
+
+### Task V1: Contract and prompt
+
+**Files:**
+- Create: `src/core/features/dictation/api/contract.ts`, `src/core/features/dictation/api/prompt.ts`
+- Test: `src/core/features/dictation/api/prompt.test.ts`
+
+**Interfaces:**
+- Produces: `dictationDomain = 'dictation' as const`; `dictationErrorSchema = z.object({ kind: z.enum(['helper-missing', 'model-missing', 'download-failed', 'checksum-mismatch', 'helper-failed', 'transcribe-failed']), message: z.string() })` and `type DictationError`; `dictationStatusSchema = z.object({ helper: z.enum(['missing', 'found']), model: z.discriminatedUnion('kind', [{ kind: 'missing' }, { kind: 'downloading', received: number, total: number }, { kind: 'ready' }]) })` and `type DictationStatus`; `dictationContract = defineContract({ status: liveModel({ key: z.object({}), states: { value: liveState({ data: dictationStatusSchema }) } }), downloadModel: fallible({ input: z.object({}), data: z.object({}), error: dictationErrorSchema }), transcribe: fallible({ input: z.object({ wavBase64: z.string().max(13_000_000), prompt: z.string().max(600) }), data: z.object({ text: z.string() }), error: dictationErrorSchema }) })`; `type PromptSources = { userWords: string[]; projectName?: string; taskName?: string; planItems: string[]; workers: string[]; files: string[] }`; `buildDictationPrompt(sources: PromptSources): string`; `MAX_PROMPT_CHARS = 600`.
+
+- [ ] **Step 1: Write the failing tests**
+
+```ts
+it('keeps the order', () => {
+  expect(buildDictationPrompt({ userWords: ['Oura'], projectName: 'Emdash', taskName: 'Ring upload', planItems: ['Wire format'], workers: ['Check the design'], files: ['ring-sync.ts'] }))
+    .toBe('Oura, Emdash, Ring upload, Wire format, Check the design, ring-sync.ts');
+});
+it('cuts whole entries from the end to stay within 600 characters', () => {
+  const files = Array.from({ length: 200 }, (_, i) => `file-${i}.ts`);
+  const prompt = buildDictationPrompt({ userWords: ['Oura'], planItems: [], workers: [], files });
+  expect(prompt.length).toBeLessThanOrEqual(600);
+  expect(prompt.startsWith('Oura, file-0.ts')).toBe(true);
+  expect(files).toContain(prompt.split(', ').at(-1));
+});
+it('trims, dedupes case-insensitively and drops blank or over-40-character entries', () => {
+  expect(buildDictationPrompt({ userWords: [' Oura ', 'oura', '', 'x'.repeat(41)], projectName: 'OURA', planItems: [], workers: [], files: [] }))
+    .toBe('Oura');
+});
+```
+
+- [ ] **Step 2:** `pnpm exec vitest run --project node src/core/features/dictation/api/prompt.test.ts`. Expected: FAIL, module not found.
+- [ ] **Step 3:** Write `contract.ts` with the definitions above (pattern: `src/core/features/skills/api/contract.ts`) and `buildDictationPrompt` in `prompt.ts`.
+- [ ] **Step 4:** Same command. Expected: PASS.
+- [ ] **Step 5:** Commit `feat(dictation): add the voice input contract and hint prompt`.
+
+### Task V2: Model file
+
+**Files:**
+- Create: `src/core/features/dictation/node/model-file.ts`
+- Test: `src/core/features/dictation/node/model-file.test.ts`
+
+**Interfaces:**
+- Consumes: `DictationError` (V1).
+- Produces: `WHISPER_MODEL = { file, url, size, sha256 } as const` (values from Global constraints); `type ModelSpec = typeof WHISPER_MODEL`-shaped `{ file: string; url: string; size: number; sha256: string }`; `modelPath(dir: string, model?: ModelSpec): string`; `hasModel(dir: string, model?: ModelSpec): Promise<boolean>` (file exists and its size equals `model.size`); `downloadModel(options: { dir: string; fetch: typeof fetch; onProgress: (received: number, total: number) => void; model?: ModelSpec }): Promise<Result<string, DictationError>>` returning the final path.
+
+- [ ] **Step 1: Write the failing tests.** Use a temp dir and a fake `fetch` answering a `ReadableStream` of known bytes; pass a `model` whose size and sha256 match those bytes.
+  - `writes the model and reports progress up to the total`: result ok, file bytes equal, last `onProgress` call is `(size, size)`, no `.part` left.
+  - `rejects a wrong hash`: result error `checksum-mismatch`, neither the file nor `<file>.part` exists.
+  - `fails cleanly on a 404 or a broken stream`: error `download-failed`, no `.part`.
+  - `hasModel is false for a file of the wrong size`.
+- [ ] **Step 2:** `pnpm exec vitest run --project node src/core/features/dictation/node/model-file.test.ts`. Expected: FAIL.
+- [ ] **Step 3:** Implement: `mkdir -p`, stream to `<file>.part` while feeding a `createHash('sha256')`, compare, `rename` on match, `rm -f` the `.part` on every failure path.
+- [ ] **Step 4:** Same command. Expected: PASS.
+- [ ] **Step 5:** Commit `feat(dictation): download and verify the Whisper model`.
+
+### Task V3: Whisper helper
+
+**Files:**
+- Create: `src/core/features/dictation/node/whisper-helper.ts`
+- Test: `src/core/features/dictation/node/whisper-helper.test.ts`
+
+**Interfaces:**
+- Consumes: `DictationError` (V1).
+- Produces: `type WhisperHelperDeps = { binary: string; modelPath: string; spawn: (command: string, args: string[]) => ChildProcess; fetch: typeof fetch; freePort: () => Promise<number>; idleMs: number; readyTimeoutMs: number; logger: Logger }` (`Logger` as used in `src/core/manifests/node/controllers.ts`); `type WhisperHelper = { transcribe(wav: Uint8Array, prompt: string): Promise<Result<string, DictationError>>; dispose(): Promise<void> }`; `createWhisperHelper(deps: WhisperHelperDeps): WhisperHelper`; `findFreePort(): Promise<number>` (listen on port 0 at 127.0.0.1, read the port, close).
+
+- [ ] **Step 1: Write the failing tests.** Fake `spawn` returns an `EventEmitter` with `kill()` that emits `exit`; fake `fetch` routes `/health` and `/inference`.
+  - `starts once with the exact arguments and posts the fields`: args equal the Global constraints list; the `FormData` has `file`, `prompt`, `language=en`, `temperature=0`, `response_format=json`; result is the `text`.
+  - `reuses the running helper`: two calls, one spawn.
+  - `starts again after the process exits`.
+  - `stops after the idle time` (`vi.useFakeTimers()`): `kill` called once `idleMs` passes with no request.
+  - `gives up when it never becomes ready`: error `helper-failed` after `readyTimeoutMs`, process killed.
+  - `reports a failed inference`: `/inference` answers 500, error `transcribe-failed`, helper kept.
+  - `runs one request at a time`: two overlapping calls reach `/inference` in order, never together.
+- [ ] **Step 2:** `pnpm exec vitest run --project node src/core/features/dictation/node/whisper-helper.test.ts`. Expected: FAIL.
+- [ ] **Step 3:** Implement. Serialize with `KeyedMutex` or a promise chain from `@emdash/shared/concurrency`; poll `/health` every 250 ms; log the child's stderr tail on failure; reset the idle timer after each request.
+- [ ] **Step 4:** Same command. Expected: PASS.
+- [ ] **Step 5:** Commit `feat(dictation): run whisper-server as a local helper`.
+
+### Task V4: Service, controller and registration
+
+**Files:**
+- Create: `src/core/features/dictation/node/dictation-service.ts`, `src/core/features/dictation/node/wire-controller.ts`
+- Modify: `src/core/manifests/shared/domain-contracts.ts` (add `[dictationDomain]: dictationContract`), `src/core/manifests/node/controllers.ts` (context field `readonly dictation: DictationService`; entry `dictation: { create: ({ dictation, scope }) => controllerFromImpl(desktopDomainContracts.dictation, createDictationWireController({ service: dictation }), scope) }`), `src/main/bootstrap/boot/phases/services.ts` and `src/main/bootstrap/boot/wiring.ts` (create and pass it the way `projectAgent` is)
+- Test: `src/core/features/dictation/node/dictation-service.test.ts`
+
+**Interfaces:**
+- Consumes: V1 contract, V2 `hasModel`/`downloadModel`/`modelPath`, V3 `createWhisperHelper`/`findFreePort`.
+- Produces: `type DictationService = { status: Cell<DictationStatus>; refresh(): Promise<void>; downloadModel(): Promise<Result<void, DictationError>>; transcribe(wavBase64: string, prompt: string): Promise<Result<string, DictationError>>; dispose(): Promise<void> }`; `createDictationService(deps: { modelDir: string; findBinary: () => string | null; fetch: typeof fetch; logger: Logger; createHelper?: (binary: string, modelPath: string) => WhisperHelper }): DictationService`; `createDictationWireController(options: { service: DictationService }): { impl; dispose(): Promise<void> }`, serving `status` with `expose` as in `src/core/features/project-agent/node/wire-controller.ts`. Bootstrap passes `modelDir = join(app.getPath('userData'), 'models', 'whisper')` and `findBinary = () => findExecutableOnPath('whisper-server')`.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `reports a missing helper`: `findBinary` null, `transcribe` gives `helper-missing`, status `helper: 'missing'`.
+  - `reports a missing model`: `transcribe` gives `model-missing`.
+  - `shows progress while downloading, then ready`; `a second downloadModel joins the running one` (one fetch).
+  - `decodes the base64 and hands the bytes and prompt to the helper`.
+  - `dispose disposes the helper`.
+- [ ] **Step 2:** `pnpm exec vitest run --project node src/core/features/dictation/node/dictation-service.test.ts`. Expected: FAIL.
+- [ ] **Step 3:** Implement the service, controller and registration. `refresh()` runs at creation and before each request.
+- [ ] **Step 4:** Same command, then `pnpm exec tsgo --noEmit -p tsconfig.node.json`. Expected: PASS and no new type errors (the SSH TS2352 is known).
+- [ ] **Step 5:** Commit `feat(dictation): serve voice input over Wire`.
+
+### Task V5: Mic button in the chat
+
+**Files:**
+- Create: `src/core/features/dictation/browser/client.ts` (`getDictationClient()`, pattern `src/core/features/skills/browser/client.ts`), `browser/audio.ts`, `browser/dictation-store.ts`, `browser/prompt-sources.ts`, `browser/dictation-button.tsx`, `contributions/mementos.ts`
+- Modify: `src/core/features/conversations/browser/acp/acp-chat-panel.tsx` (render `DictationButton` beside `AcpModelPicker` in `configurationControls`, always shown)
+- Test: `src/core/features/dictation/browser/audio.test.ts` (node), `src/renderer/tests/browser/dictation-button.test.tsx` (browser)
+
+**Interfaces:**
+- Consumes: V1 contract and `buildDictationPrompt`, V4 Wire domain.
+- Produces: `encodeWav(samples: Float32Array, sampleRate: number): Uint8Array` (16-bit PCM mono, samples clamped to [-1, 1]); `toWav16kMono(blob: Blob): Promise<{ wav: Uint8Array; seconds: number; rms: number }>` (`decodeAudioData`, then `OfflineAudioContext(1, ceil(seconds * 16000), 16000)`); `dictationWordsMemento` (id `dictation.words`, `appSubject`, v1 `{ version: '1', words: string[] }`, pattern `src/core/features/project-agent/contributions/mementos.ts` and `worker-archive-store.ts`); `type DictationTarget = { prompt: () => string; insert: (text: string) => void }`; `dictationStore` with `state: { kind: 'idle' } | { kind: 'recording'; conversationId: string; startedAt: number } | { kind: 'transcribing'; conversationId: string } | { kind: 'error'; conversationId: string; message: string; canRetry: boolean }`, `toggle(conversationId: string, target: DictationTarget): Promise<void>`, `cancel(): void`, `retry(): Promise<void>`, `words: string[]`, `setWords(words: string[]): void`; `dictationPromptSources(store: AcpChatStore): PromptSources` (project and task names through the project and task selectors; open plan item and worker titles from the team view when the chat is a team chat; basenames of `file-op` `ops[].path` and `diff` `path` in the last 50 transcript items, newest first); `DictationButton(props: { conversationId: string; target: DictationTarget })`. The panel's `insert` is `editorApiRef.current?.insertMention({ id: 'dictation', label: text, kind: 'custom', insertText: text })`.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `audio.test.ts`: `encodeWav` writes `RIFF`/`WAVE`, 16000 Hz, 1 channel, 16 bits, data length `samples.length * 2`, and clamps 2.0 to 32767.
+  - `dictation-button.test.tsx` (mock `getDictationClient`, `navigator.mediaDevices.getUserMedia`, a fake `MediaRecorder`, and `toWav16kMono`): click shows "Stop dictation"; second click calls `transcribe` with the built prompt and `insert` gets the trimmed text; Esc while recording cancels without `transcribe`; unmounting while recording stops every track; a second button is disabled while the first records; helper missing shows the install copy; model missing opens the download modal and downloads on confirm; a 0.3 s recording inserts nothing; a failed `transcribe` shows "Try again", which resends the same audio.
+- [ ] **Step 2:** `pnpm exec vitest run --project node src/core/features/dictation/browser/audio.test.ts` and `pnpm exec vitest run --project browser src/renderer/tests/browser/dictation-button.test.tsx`. Expected: FAIL.
+- [ ] **Step 3:** Implement. "Words…" is a popover next to the mic (packages/ui `Popover`, as the model picker uses) with a textarea, one word per line, saved on close. Auto-stop at 300 s. Download via `openModal('confirmActionModal', …)` with the Global constraints copy.
+- [ ] **Step 4:** Same commands, plus `pnpm exec vitest run --project browser src/renderer/tests/browser/acp-model-picker.test.tsx src/renderer/tests/browser/chat-event-cards.test.tsx`. Expected: PASS.
+- [ ] **Step 5:** Commit `feat(dictation): add the mic button to chats`.
+
+### Task V6: Shortcut
+
+**Files:**
+- Create: `src/core/features/dictation/contributions/commands.ts`, `src/core/features/dictation/contributions/scopes.ts`
+- Modify: `src/core/manifests/shared/command-catalog.ts`, `src/core/manifests/browser/scope-catalog.ts`, `src/core/features/conversations/browser/acp/acp-chat-panel.tsx` (attach the scope around the composer)
+
+**Interfaces:**
+- Consumes: V5 `dictationStore.toggle`.
+- Produces: `toggleDictationCommand = defineCommand({ id: 'dictation.toggle', title: 'Toggle Dictation', description: 'Start or stop voice input in the chat', category: 'Chat', icon: 'mic', keybinding: keybinding.fixed('Mod+Shift+Space') })`; `DICTATION_COMMAND_DEFS = [toggleDictationCommand] as const`; `dictationScope = defineViewScope({ id: 'dictation.chat', params: z.object({ conversationId: z.string().min(1) }), commands: DICTATION_COMMAND_DEFS, activation: 'focus', key: ({ conversationId }) => conversationId })`. Pattern: `src/core/features/editor/contributions/scopes.ts` and `useViewScope` in `editor-file-tree.tsx`. It must fire while the composer has focus.
+
+- [ ] **Step 1:** Add a case to the dictation browser test: with the composer focused, `Mod+Shift+Space` starts and stops a recording.
+- [ ] **Step 2:** Run it. Expected: FAIL.
+- [ ] **Step 3:** Implement and register.
+- [ ] **Step 4:** Run it plus `pnpm exec vitest run --project node src/core/primitives/keybindings src/core/primitives/commands`. Expected: PASS, no keybinding conflict.
+- [ ] **Step 5:** Commit `feat(dictation): toggle voice input with Cmd+Shift+Space`.
+
+### Task V7: Docs, gate and check
+
+- [ ] **Step 1:** Add the hook rows (panel, `domain-contracts.ts`, `controllers.ts`, `services.ts`, `wiring.ts`, `command-catalog.ts`, `scope-catalog.ts`) and a short "Voice input" section to `agents/integrations/project-agent/README.md`; extend `src/core/features/project-agent/node/seams.test.ts` if it lists panel hooks.
+- [ ] **Step 2:** Format, lint and both typechecks on the touched paths; `pnpm exec vitest run --project node --project main-db src/core/features/dictation src/core/features/conversations src/core/features/project-agent`; browser tests for `src/renderer/tests/browser` and `src/core/features/dictation`. Expected: all pass apart from the known SSH TS2352 and sidebar lint warnings.
+- [ ] **Step 3:** Ask the user before the 874 MB download. With consent, run the service's helper outside the app (a script in the job tmp dir) on `/opt/homebrew/share/whisper-cpp/jfk.wav` with prompt `Oura`. Expected: the text contains "ask not what your country can do".
+- [ ] **Step 4:** Handoff: checks run, the new spawned process (high risk: process spawning), and that the user tries the mic in the app after `emdash-update`.
