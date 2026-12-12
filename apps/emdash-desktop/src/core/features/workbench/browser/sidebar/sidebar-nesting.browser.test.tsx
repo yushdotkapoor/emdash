@@ -101,6 +101,17 @@ vi.mock('@root/src/core/services/pull-requests/browser/components/pr-badge', () 
   PrBadge: () => null,
 }));
 
+vi.mock('@core/features/agents/api/browser/use-agent-metadata', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useAgentMetadata: () => ({
+    data: [
+      { id: 'claude', name: 'Claude Code' },
+      { id: 'codex', name: 'Codex' },
+    ],
+  }),
+  useAgentIcon: () => undefined,
+}));
+
 import { SidebarVirtualList } from './sidebar-virtual-list';
 
 class FakeSidebarStore {
@@ -165,6 +176,7 @@ const workers = [
     conversationId: 'conversation-review',
     targetWorkerId: 'w-fix',
     status: 'spawning',
+    provider: 'codex',
   }),
 ];
 
@@ -691,4 +703,15 @@ it('puts finished workers away under one row that opens and closes', async () =>
   await chooseItem('Bring back');
   await vi.waitFor(() => expect(page.getByText('1 finished').query()).toBeNull());
   expect(document.querySelectorAll('[data-sidebar-row="worker"]')).toHaveLength(3);
+});
+
+it("shows each worker's agent before its name", async () => {
+  mount();
+  const fix = workerRow('Fix retry logic');
+  await expect.element(fix.getByTitle('Claude Code')).toBeInTheDocument();
+  await expect.element(workerRow('Review: fix retry logic').getByTitle('Codex')).toBeInTheDocument();
+  // Tailwind does not run in this test project, so "before" is checked in document order.
+  const logo = fix.getByTitle('Claude Code').element();
+  const name = fix.getByText('Fix retry logic').element();
+  expect(logo.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

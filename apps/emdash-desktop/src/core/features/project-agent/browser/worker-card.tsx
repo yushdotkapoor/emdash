@@ -2,6 +2,7 @@ import { AgentStatus } from '@emdash/ui/react/components';
 import { Button } from '@emdash/ui/react/primitives';
 import { ChevronRight, TriangleAlert } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import { StackedAgentLogos } from '@core/features/agents/contributions/browser/stacked-agent-logos';
 import { useOpenModal } from '@core/manifests/browser/modal-api';
 import type { Worker } from '@core/primitives/project-agent/api/types';
 import { cn } from '@core/primitives/styling/browser/cn';
@@ -88,6 +89,7 @@ export function WorkerCard({
               expanded && 'rotate-90'
             )}
           />
+          <StackedAgentLogos stats={{ [worker.provider]: 1 }} />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="truncate text-sm font-medium">{worker.title}</span>
             <span className="flex min-w-0 items-center gap-1 text-xs text-foreground-muted">

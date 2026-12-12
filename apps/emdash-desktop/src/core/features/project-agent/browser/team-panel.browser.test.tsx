@@ -29,6 +29,17 @@ vi.mock('@core/manifests/browser/modal-api', () => ({
   useModalController: () => ({ dismiss: vi.fn(), complete: vi.fn() }),
 }));
 
+vi.mock('@core/features/agents/api/browser/use-agent-metadata', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useAgentMetadata: () => ({
+    data: [
+      { id: 'claude', name: 'Claude Code' },
+      { id: 'codex', name: 'Codex' },
+    ],
+  }),
+  useAgentIcon: () => undefined,
+}));
+
 import { TeamPanel } from './team-panel';
 
 const AGENT_TASK = 'task-agent-1';
@@ -57,6 +68,7 @@ const implementer = makeWorker({
   tierReason: 'Touches the scheduler core',
   requestedModel: 'opus',
   effectiveModel: 'default',
+  provider: 'gone',
   rules: [snapshotRule],
   status: 'running',
   createdAt: 2,
@@ -272,4 +284,17 @@ it('puts a finished worker under one line that opens', async () => {
   expect(page.getByText('Investigate flaky test').query()).toBeNull();
   (page.getByText('1 finished').element() as HTMLElement).click();
   await expect.element(page.getByText('Investigate flaky test')).toBeInTheDocument();
+});
+
+it("shows each worker's agent before its name", async () => {
+  mount();
+  const investigate = card('Investigate flaky test');
+  await expect.element(investigate.getByTitle('Claude Code')).toBeInTheDocument();
+  // An agent that is no longer installed still shows, under its raw id.
+  await expect.element(card('Fix retry logic').getByTitle('gone')).toBeInTheDocument();
+
+  // Tailwind does not run in this test project, so "before" is checked in document order.
+  const logo = investigate.getByTitle('Claude Code').element();
+  const name = investigate.getByText('Investigate flaky test').element();
+  expect(logo.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

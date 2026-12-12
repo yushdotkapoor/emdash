@@ -2,6 +2,7 @@ import { AgentStatus } from '@emdash/ui/react/components';
 import { Tooltip } from '@emdash/ui/react/primitives';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
+import { StackedAgentLogos } from '@core/features/agents/contributions/browser/stacked-agent-logos';
 import {
   isChatUnread,
   openWorkerChat,
@@ -82,6 +83,7 @@ export const SidebarWorkerItem = observer(function SidebarWorkerItem({
         aria-label={`Open worker ${worker.title}`}
         className="gap-1 overflow-hidden"
       >
+        <StackedAgentLogos stats={{ [worker.provider]: 1 }} />
         <span className="min-w-0 truncate text-left">{worker.title}</span>
       </SidebarMenuAction>
       <div className="ml-2 flex shrink-0 items-center justify-end gap-1.5">
