@@ -131,11 +131,11 @@ export function WorkerCard({
         <ReportLinks
           projectAgentId={worker.projectAgentId}
           reports={reports}
-          className="mb-2 ml-5.5 flex min-w-0 flex-col gap-1"
+          className="mb-2 ml-12.5 flex min-w-0 flex-col gap-1"
         />
       ) : null}
       {expanded ? (
-        <div className="mb-3 ml-5.5 flex min-w-0 flex-col gap-2 text-xs">
+        <div className="mb-3 ml-12.5 flex min-w-0 flex-col gap-2 text-xs">
           <div>
             <Button
               type="button"
@@ -157,7 +157,7 @@ export function WorkerCard({
         </div>
       ) : null}
       {stopError ? (
-        <span role="alert" className="mb-2 ml-5.5 block text-xs text-foreground-destructive">
+        <span role="alert" className="mb-2 ml-12.5 block text-xs text-foreground-destructive">
           {stopError}
         </span>
       ) : null}

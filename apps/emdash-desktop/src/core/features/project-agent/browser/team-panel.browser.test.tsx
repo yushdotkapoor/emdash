@@ -1,4 +1,5 @@
 import '@emdash/ui/style.css';
+import '../../../../renderer/index.css';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -297,4 +298,18 @@ it("shows each worker's agent before its name", async () => {
   const logo = investigate.getByTitle('Claude Code').element();
   const name = investigate.getByText('Investigate flaky test').element();
   expect(logo.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it("lines up a worker's details and report links with its name, not its logo", async () => {
+  mount();
+  const investigate = card('Investigate flaky test');
+  const reports = investigate.getByRole('list', { name: 'Reports' });
+  await expect.element(reports).toBeVisible();
+  const nameLeft = () =>
+    investigate.getByText('Investigate flaky test').element().getBoundingClientRect().left;
+  expect(reports.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(nameLeft());
+
+  await investigate.getByRole('button', { name: /Show details/ }).click();
+  const detail = investigate.getByText('Reading only').element();
+  expect(detail.getBoundingClientRect().left).toBeGreaterThanOrEqual(nameLeft());
 });

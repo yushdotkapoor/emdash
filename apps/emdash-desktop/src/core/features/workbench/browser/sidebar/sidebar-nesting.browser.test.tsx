@@ -1,4 +1,5 @@
 import '@emdash/ui/style.css';
+import '../../../../../renderer/index.css';
 import { makeAutoObservable, observable, runInAction } from 'mobx';
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
@@ -753,4 +754,25 @@ it("shows the agents of a task's chats before its name", async () => {
   await expect.element(taskRow('Release manager').getByTitle('Claude Code')).toBeInTheDocument();
   await expect.element(taskRow('not started yet')).toBeVisible();
   expect(taskRow('not started yet').element().querySelector('[title]')).toBeNull();
+});
+
+it('truncates a long task name and keeps its logo and trailing items in the row', async () => {
+  const long = 'a task name long enough to overflow the three hundred and twenty pixel sidebar';
+  h.tasks.set('task-plain', task('task-plain', long));
+  h.conversations.set('task-plain', {
+    conversations: new Map([['c-1', { data: { providerId: 'claude' } }]]),
+  });
+  mount();
+  const action = page.getByRole('button', { name: `Open task ${long}` });
+  await expect.element(action.getByTitle('Claude Code')).toBeVisible();
+
+  const name = action.getByText(long).element();
+  expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+  const logo = action.getByTitle('Claude Code').element().getBoundingClientRect();
+  expect(logo.width).toBeGreaterThan(0);
+  expect(logo.right).toBeLessThanOrEqual(name.getBoundingClientRect().left);
+  const row = action.element().closest<HTMLElement>('.group\\/row')!;
+  const last = row.lastElementChild!.getBoundingClientRect();
+  expect(last.width).toBeGreaterThan(0);
+  expect(last.right).toBeLessThanOrEqual(row.getBoundingClientRect().right);
 });
