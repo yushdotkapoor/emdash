@@ -754,6 +754,24 @@ service), and the user took the recommended approach below.
 - Not covered: words appearing live while talking, voice commands, other languages,
   terminal (PTY) chats, cloud models.
 
+### 5.20 Agent logos in the sidebar and the Tasks panel (added 2026-12-12)
+
+Why: the user cannot tell which agent (Claude Code, Codex, Pi, ...) runs each task and each
+worker without opening it. Conversation lists and chat tabs already show the agent's logo;
+the left sidebar and the Tasks panel's worker list do not.
+
+- **Approaches.** (1) Picked: reuse `StackedAgentLogos`, the existing logo stack with the
+  agent's name on hover, already used by the project task list. (2) A bare `AgentIcon`: no
+  hover name, and a task with several agents would need its own stacking. (3) Text labels:
+  take width the sidebar does not have.
+- **Where (approved by the user).** Before the name on every sidebar task row, Project Agent
+  rows included: one logo per agent among the task's conversations, overlapping when the
+  task mixes agents. Before the name on every sidebar worker row and every worker card in
+  the Tasks panel: the worker's own agent. Hovering a logo shows the agent's name.
+- **Upstream hook.** The sidebar task row (`task-item.tsx`) gains one line; it goes in the
+  hook list of `agents/integrations/project-agent/README.md` and the seams guard.
+- Not covered: logos in the command palette or other lists that already show them.
+
 ## 6. Security
 
 - The agent channel binds to `127.0.0.1` on the host with per-conversation

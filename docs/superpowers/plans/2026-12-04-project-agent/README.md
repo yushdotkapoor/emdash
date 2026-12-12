@@ -859,3 +859,58 @@ it('trims, dedupes case-insensitively and drops blank or over-40-character entri
 - [ ] **Step 2:** Format, lint and both typechecks on the touched paths; `pnpm exec vitest run --project node --project main-db src/core/features/dictation src/core/features/conversations src/core/features/project-agent`; browser tests for `src/renderer/tests/browser` and `src/core/features/dictation`. Expected: all pass apart from the known SSH TS2352 and sidebar lint warnings.
 - [ ] **Step 3:** Ask the user before the 874 MB download. With consent, run the service's helper outside the app (a script in the job tmp dir) on `/opt/homebrew/share/whisper-cpp/jfk.wav` with prompt `Oura`. Expected: the text contains "ask not what your country can do".
 - [ ] **Step 4:** Handoff: checks run, the new spawned process (high risk: process spawning), and that the user tries the mic in the app after `emdash-update`.
+
+# Agent logos in the sidebar and the Tasks panel (spec 5.20, added 2026-12-12)
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Every sidebar task row, sidebar worker row and Tasks-panel worker card shows the logo of the agent it runs on, with the agent's name on hover.
+
+**Architecture:** Reuse `StackedAgentLogos` (`core/features/agents/contributions/browser/stacked-agent-logos.tsx`), which takes `Record<providerId, count>`. Task rows pass `taskConversationStats(task)` (`core/features/conversations/api/browser/conversation-selectors.ts`); worker rows and cards pass `{ [worker.provider]: 1 }`.
+
+**Tech stack:** React, MobX `observer`, Vitest `browser`.
+
+**Spec:** `docs/superpowers/specs/2026-12-04-project-agent-design/README.md`, section 5.20. Paths below are relative to `apps/emdash-desktop/`.
+
+## Global constraints (logos)
+
+- The logo goes before the name, inside the row's existing flex line; the name still truncates.
+- Hover text is the agent's name from `useAgentMetadata`, as `StackedAgentLogos` already does.
+- No new component, no change to `StackedAgentLogos` or `AgentIcon`.
+- One new upstream hook: the logo line in `src/core/features/workbench/browser/sidebar/task-item.tsx`.
+
+## Review Focus (logos)
+
+1. A task with no conversations yet: no logo and no empty gap. Test in L2.
+2. A task whose chats use two agents: two logos, each with its own hover name. Test in L2.
+3. A worker whose agent is no longer installed: the hover shows the raw provider id, nothing crashes. Test in L1.
+4. A long name in a 320 px sidebar: the name truncates, the logo and the status stay visible. Checked by the L1 and L2 tests' bounding boxes.
+5. Agent metadata not loaded yet: rows render without names and update when it arrives; no throw. Covered by `StackedAgentLogos`' existing fallback to the id.
+
+---
+
+### Task L1: Worker logos
+
+**Files:**
+- Modify: `src/core/features/workbench/browser/sidebar/worker-item.tsx`, `src/core/features/project-agent/browser/worker-card.tsx`
+- Test: `src/core/features/workbench/browser/sidebar/sidebar-nesting.browser.test.tsx`, `src/core/features/project-agent/browser/team-panel.browser.test.tsx`
+
+- [ ] **Step 1:** In both tests, mock `@core/features/agents/api/browser/use-agent-metadata` (`useAgentMetadata` returns `{ data: [{ id: 'claude', name: 'Claude Code' }, { id: 'codex', name: 'Codex' }] }`, `useAgentIcon` returns `undefined`). Add `it('shows each worker's agent before its name')`: the worker row (sidebar) and the worker card (panel) contain `[title="Claude Code"]`, placed before the title text; a worker with `provider: 'gone'` shows `[title="gone"]`; in the sidebar the logo's right edge is left of the title's left edge and the status indicator stays inside the 320 px row.
+- [ ] **Step 2:** Run `pnpm exec vitest run --project browser src/core/features/workbench/browser/sidebar/sidebar-nesting.browser.test.tsx src/core/features/project-agent/browser/team-panel.browser.test.tsx`. Expected: the new tests FAIL (no `[title="Claude Code"]`).
+- [ ] **Step 3:** Render `<StackedAgentLogos stats={{ [worker.provider]: 1 }} />` before the title in `WorkerItem`'s `SidebarMenuAction` and before the title column in `WorkerCard`'s button.
+- [ ] **Step 4:** Rerun Step 2. Expected: PASS.
+- [ ] **Step 5:** Commit `feat(project-agent): show each worker's agent logo`.
+
+### Task L2: Task row logos
+
+**Files:**
+- Modify: `src/core/features/workbench/browser/sidebar/task-item.tsx`, `src/core/features/project-agent/node/seams.test.ts`, `agents/integrations/project-agent/README.md` (repo root)
+- Test: `src/core/features/workbench/browser/sidebar/sidebar-nesting.browser.test.tsx`
+
+- [ ] **Step 1:** Add `it('shows the agents of a task's chats before its name')`: seed `h.conversations` for one ordinary task with conversations of `claude` and `codex` (`{ data: { providerId } }`); its row contains `[title="Claude Code"]` and `[title="Codex"]` before the name; a task with no conversations has no `[title]` logo element; the Project Agent row shows its own chat's agent.
+- [ ] **Step 2:** Run the sidebar test. Expected: the new test FAILS.
+- [ ] **Step 3:** In `TaskItem`, render `<StackedAgentLogos stats={taskConversationStats(task)} />` as the first child of the row's `SidebarMenuAction`, before the name span.
+- [ ] **Step 4:** Rerun. Expected: PASS.
+- [ ] **Step 5:** Add a seams entry `['sidebar task rows show their agents', '${desktop}/core/features/workbench/browser/sidebar/task-item.tsx', '<StackedAgentLogos stats={taskConversationStats(task)} />']` and add "agent logo" to the `task-item.tsx` hook row's purpose in the README. Run `pnpm exec vitest run --project node src/core/features/project-agent/node/seams.test.ts`. Expected: PASS.
+- [ ] **Step 6:** Format, lint and both typechecks on the touched paths. Expected: clean apart from the known SSH TS2352 and sidebar lint warnings.
+- [ ] **Step 7:** Commit `feat(sidebar): show the agents of each task before its name`.
