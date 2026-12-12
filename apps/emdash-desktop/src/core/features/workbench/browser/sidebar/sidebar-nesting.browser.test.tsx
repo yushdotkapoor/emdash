@@ -23,7 +23,13 @@ import { workerArchiveStore } from '@core/features/project-agent/api/browser/wor
 type FakeTask = {
   state: 'provisioned';
   isBootstrapping: false;
-  data: { id: string; name: string; type: string; isPinned: boolean };
+  data: {
+    id: string;
+    name: string;
+    type: string;
+    isPinned: boolean;
+    conversations: Record<string, number>;
+  };
   setPinned: () => void;
 };
 type Row =
@@ -138,7 +144,7 @@ function task(id: string, name: string, type = 'task'): FakeTask {
   return {
     state: 'provisioned',
     isBootstrapping: false,
-    data: { id, name, type, isPinned: false },
+    data: { id, name, type, isPinned: false, conversations: {} },
     setPinned: () => {},
   };
 }
@@ -341,6 +347,8 @@ it('shows finished work as unread only until its chat has been read', async () =
           [
             'conversation-agent-1',
             {
+              // Task rows read each chat's agent for the logo.
+              data: { providerId: 'claude' },
               get seen() {
                 return seen.get();
               },
@@ -434,8 +442,8 @@ it('marks the row of the worker whose task is open, whatever its role', async ()
 it('still lists and opens a worker of an earlier build that shares its agent task', async () => {
   h.conversations.set(AGENT_TASK, {
     conversations: new Map([
-      ['conversation-agent-1', {}],
-      ['conversation-earlier', {}],
+      ['conversation-agent-1', { data: { providerId: 'claude' } }],
+      ['conversation-earlier', { data: { providerId: 'claude' } }],
     ]),
   });
   wire.team.set(
@@ -474,8 +482,8 @@ it('still lists and opens a worker of an earlier build that shares its agent tas
 it("opens the Project Agent's own chat on click, even when a worker shares its task", async () => {
   h.conversations.set(AGENT_TASK, {
     conversations: new Map([
-      ['conversation-agent-1', {}],
-      ['conversation-shared-worker', {}],
+      ['conversation-agent-1', { data: { providerId: 'claude' } }],
+      ['conversation-shared-worker', { data: { providerId: 'claude' } }],
     ]),
   });
   mount();
@@ -709,9 +717,40 @@ it("shows each worker's agent before its name", async () => {
   mount();
   const fix = workerRow('Fix retry logic');
   await expect.element(fix.getByTitle('Claude Code')).toBeInTheDocument();
-  await expect.element(workerRow('Review: fix retry logic').getByTitle('Codex')).toBeInTheDocument();
+  await expect
+    .element(workerRow('Review: fix retry logic').getByTitle('Codex'))
+    .toBeInTheDocument();
   // Tailwind does not run in this test project, so "before" is checked in document order.
   const logo = fix.getByTitle('Claude Code').element();
   const name = fix.getByText('Fix retry logic').element();
   expect(logo.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it("shows the agents of a task's chats before its name", async () => {
+  const chat = (providerId: string) => ({ data: { providerId } });
+  h.conversations.set('task-plain', {
+    conversations: new Map([
+      ['c-1', chat('claude')],
+      ['c-2', chat('codex')],
+    ]),
+  });
+  h.conversations.set(AGENT_TASK, { conversations: new Map([['c-agent', chat('claude')]]) });
+  h.tasks.set('task-empty', task('task-empty', 'not started yet'));
+  runInAction(() => {
+    store.rows = [...store.rows, { kind: 'task', projectId: PROJECT_ID, taskId: 'task-empty' }];
+  });
+  mount();
+  const taskRow = (name: string) => page.getByRole('button', { name: `Open task ${name}` });
+
+  const plain = taskRow('some ordinary task');
+  await expect.element(plain.getByTitle('Claude Code')).toBeInTheDocument();
+  await expect.element(plain.getByTitle('Codex')).toBeInTheDocument();
+  // Tailwind does not run in this test project, so "before" is checked in document order.
+  const logo = plain.getByTitle('Codex').element();
+  const name = plain.getByText('some ordinary task').element();
+  expect(logo.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+  await expect.element(taskRow('Release manager').getByTitle('Claude Code')).toBeInTheDocument();
+  await expect.element(taskRow('not started yet')).toBeVisible();
+  expect(taskRow('not started yet').element().querySelector('[title]')).toBeNull();
 });

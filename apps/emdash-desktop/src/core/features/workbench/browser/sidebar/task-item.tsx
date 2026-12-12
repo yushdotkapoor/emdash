@@ -1,6 +1,8 @@
 import { toast } from '@emdash/ui/react/primitives';
 import { Archive, Copy, Pencil, Pin, PinOff, RotateCcw, Trash2 } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
+import { StackedAgentLogos } from '@core/features/agents/contributions/browser/stacked-agent-logos';
+import { taskConversationStats } from '@core/features/conversations/api/browser/conversation-selectors';
 import { openWorkerChat } from '@core/features/project-agent/api/browser/open-worker-chat';
 import { projectViewDef } from '@core/features/projects/contributions/views';
 import { useAppSettingsKey } from '@core/features/settings/api/browser/use-app-settings-key';
@@ -202,6 +204,7 @@ export const SidebarTaskItem = observer(function SidebarTaskItem({
           aria-label={`Open task ${taskName || 'task'}`}
           className="gap-1 overflow-hidden"
         >
+          <StackedAgentLogos stats={taskConversationStats(task)} />
           <span
             className={cn(
               'min-w-0 truncate text-left transition-colors',

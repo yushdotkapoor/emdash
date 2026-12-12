@@ -35,6 +35,12 @@ vi.mock('@core/features/conversations/api/browser/stores/conversation-registry',
   conversationRegistry: { get: () => ({ conversations: { has: () => true } }) },
 }));
 
+// Worker cards show their agent's logo, which reads the agent list through React Query.
+vi.mock('@core/features/agents/api/browser/use-agent-metadata', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useAgentMetadata: () => ({ data: [] }),
+  useAgentIcon: () => undefined,
+}));
 import { teamPanelFocus } from '../api/browser/open-worker-chat';
 import { TeamPanel } from './team-panel';
 

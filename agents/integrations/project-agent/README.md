@@ -231,7 +231,7 @@ Paths under "Desktop" are relative to `apps/emdash-desktop/src/`.
 | `core/features/tasks/api/node/task-service.ts`, `node/operations/createTask.ts`, `api/node/utils/utils.ts` | optional task `type`; the archive and delete interceptor |
 | `core/primitives/tasks/api/tasks.ts`, `core/primitives/task-state/browser/task-state.ts` | task types `project-agent` and `agent-worker` |
 | `core/features/tasks/` browser files (`types.ts`, `mementos.ts`, `delete-task-modal.tsx`, `task-titlebar.tsx`, `view/task-sidebar.tsx`) | the Tasks tab (id `team`) and the removal note |
-| `core/features/workbench/browser/sidebar/` (`sidebar-store.ts`, `sidebar-virtual-list.tsx`, `task-item.tsx`), `window-scope.tsx` | nested worker rows |
+| `core/features/workbench/browser/sidebar/` (`sidebar-store.ts`, `sidebar-virtual-list.tsx`, `task-item.tsx`), `window-scope.tsx` | nested worker rows; agent logos before each task name |
 | `core/features/projects/browser/components/` (`active-project.tsx`, `task-list.tsx`, `settings-panel.tsx`) | the create button and the project settings section |
 | `core/features/settings/browser/pages/general-settings-page.tsx` | mounts the feature's on/off switch (`ProjectAgentsSettingsRow`) |
 | `core/services/hosts/node/settings.ts` | default download location is the fork |

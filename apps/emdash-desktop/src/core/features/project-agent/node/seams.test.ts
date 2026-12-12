@@ -117,6 +117,11 @@ const hooks: Array<[what: string, file: string, needle: string | RegExp]> = [
     /'project-agent'[\s\S]{0,40}'agent-worker'/,
   ],
   [
+    'sidebar task rows show their agents',
+    `${desktop}/core/features/workbench/browser/sidebar/task-item.tsx`,
+    '<StackedAgentLogos stats={taskConversationStats(task)} />',
+  ],
+  [
     'worker tasks are not sidebar rows',
     `${desktop}/core/features/workbench/browser/sidebar/sidebar-store.ts`,
     "task.data.type !== 'agent-worker'",
