@@ -236,9 +236,10 @@ Paths under "Desktop" are relative to `apps/emdash-desktop/src/`.
 | `core/features/settings/browser/pages/general-settings-page.tsx` | mounts the feature's on/off switch (`ProjectAgentsSettingsRow`) |
 | `core/services/hosts/node/settings.ts` | default download location is the fork |
 | `scripts/db-generate.ts`, `package.json` | migrations for the slice's own database |
-| `core/features/conversations/browser/acp/acp-chat-panel.tsx` (voice input) | `<ChatDictation chat={store} editorApiRef={editorApiRef} />` at the start of `configurationControls`, which now always renders (the model picker keeps its own condition) |
+| `core/features/conversations/browser/acp/acp-chat-panel.tsx` (voice input) | `<ChatDictation chat={store} />` at the start of `configurationControls`, which now always renders (the model picker keeps its own condition) |
 | `core/manifests/` (`domain-contracts`, `controllers`, `command-catalog`, `scope-catalog`) (voice input) | the `dictation` contract and controller, `DICTATION_COMMAND_DEFS`, `dictationScope` |
 | `main/bootstrap/boot/phases/services.ts`, `boot/wiring.ts` (voice input) | create the dictation service (model folder `userData/models/whisper`) and pass it to the controllers |
+| `packages/ui/src/react/components/prompt-editor/prompt-editor-model.ts`, `components/index.ts` (voice input) | `openLiveText`, the `liveText` field, `this.liveText?.end();` in `setText`, `clear` and `dispose`, and the `LiveText` type export. The logic is in `live-text.ts` beside it |
 | `main/core/utils/exec.ts` | `findExecutableOnPath` is exported, to find `whisper-server` |
 | `renderer/tests/browser/acp-chat-startup-layout.test.tsx`, `core/features/conversations/browser/acp/local-slash-commands.browser.test.tsx` | mock `useDictationStatus` and `useProjectAgentTeam`, like every other hook the panel uses |
 
@@ -331,15 +332,25 @@ its body is re-indented.
 ### Voice input
 
 The mic in every chat's composer lives in `core/features/dictation/`. It is not part of Project
-Agents and works whether that setting is on or off. The renderer records the microphone, turns
-the audio into 16 kHz mono WAV and sends it over Wire (`dictation.transcribe`). The main process
+Agents and works whether that setting is on or off. The renderer reads the microphone as 16 kHz
+mono samples (`browser/capture.ts`) and about once a second sends the recent audio as WAV over
+Wire (`dictation.transcribe`). The main process
 runs whisper.cpp's `whisper-server` from the PATH on `127.0.0.1` with the
 `ggml-large-v3-turbo-q8_0.bin` model, and stops it after 15 idle minutes. The model (874 MB) is
 downloaded once into `userData/models/whisper`, after the user agrees, and its SHA-256 is
 checked. Each recording carries a hint of at most 600 characters: the user's own words (memento
 `dictation.words`), the project and task names, the team's open plan items and workers, and
-file names from the chat's recent tool calls. The text goes in at the composer's cursor;
-nothing is sent. `Mod+Shift+Space` toggles it while the composer has focus.
+file names from the chat's recent tool calls. `Mod+Shift+Space` toggles it while the composer
+has focus.
+
+The words appear at the composer's cursor while the user talks, and nothing is sent.
+`browser/live-transcript.ts` transcribes the open audio again on every pass, so the last words
+can still change. Past 20 s of open audio it settles finished sentences: their text stays and
+their audio is dropped. Quiet longer than a second is cut out, because Whisper invents words for
+it. `LiveText` (`packages/ui`) puts each pass in place. Text the user edits becomes theirs, and
+the next words go after it. Stopping runs a last pass and makes the dictation one undo step, Esc
+takes it out, and sending or clearing the composer stops the microphone. Leaving the chat stops
+the microphone and finishes the text in its draft.
 
 ## After an upstream merge
 

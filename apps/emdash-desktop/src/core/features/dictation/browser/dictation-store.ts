@@ -280,13 +280,15 @@ class DictationStore {
   }
 
   private scheduleLivePass(session: Session, delayMs: number): void {
-    this.livePass = setTimeout(async () => {
-      const startedAt = Date.now();
-      // After a failure the last pass covers everything, and reports it if it fails too.
-      if ((await this.update(session)) !== undefined) return;
-      if (this.session !== session || this.state.kind !== 'recording') return;
-      this.scheduleLivePass(session, Math.max(0, startedAt + LIVE_INTERVAL_MS - Date.now()));
-    }, delayMs);
+    this.livePass = setTimeout(() => void this.runLivePass(session), delayMs);
+  }
+
+  private async runLivePass(session: Session): Promise<void> {
+    const startedAt = Date.now();
+    // After a failure the last pass covers everything, and reports it if it fails too.
+    if ((await this.update(session)) !== undefined) return;
+    if (this.session !== session || this.state.kind !== 'recording') return;
+    this.scheduleLivePass(session, Math.max(0, startedAt + LIVE_INTERVAL_MS - Date.now()));
   }
 
   /** Gives the error message when the pass failed. */

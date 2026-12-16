@@ -215,7 +215,17 @@ const hooks: Array<[what: string, file: string, needle: string | RegExp]> = [
   [
     'the chat composer shows the mic',
     `${desktop}/core/features/conversations/browser/acp/acp-chat-panel.tsx`,
-    '<ChatDictation chat={store} editorApiRef={editorApiRef} />',
+    '<ChatDictation chat={store} />',
+  ],
+  [
+    'the prompt editor opens live text for the mic',
+    'packages/ui/src/react/components/prompt-editor/prompt-editor-model.ts',
+    'openLiveText(onEnd: () => void): LiveText {',
+  ],
+  [
+    'sending or replacing the draft ends live text',
+    'packages/ui/src/react/components/prompt-editor/prompt-editor-model.ts',
+    /clear\(\): void \{\n\s+this\.liveText\?\.end\(\);/,
   ],
   [
     'the dictation contract is mounted',
