@@ -29,6 +29,14 @@ export const dictationStatusSchema = z.object({
 
 export type DictationStatus = z.infer<typeof dictationStatusSchema>;
 
+/**
+ * A stretch of speech as Whisper wrote it, ending `end` seconds into the audio. A text that
+ * starts a word starts with a space; one that goes on inside a word does not.
+ */
+export const dictationSegmentSchema = z.object({ text: z.string(), end: z.number() });
+
+export type DictationSegment = z.infer<typeof dictationSegmentSchema>;
+
 /** 300 s of 16 kHz 16-bit mono WAV is 9.6 MB, 12.8 MB as base64: under Wire's 16 MB frame. */
 const MAX_WAV_BASE64_CHARS = 13_000_000;
 
@@ -52,7 +60,7 @@ export const dictationContract = defineContract({
       wavBase64: z.string().max(MAX_WAV_BASE64_CHARS),
       prompt: z.string().max(MAX_PROMPT_CHARS),
     }),
-    data: z.object({ text: z.string() }),
+    data: z.object({ segments: z.array(dictationSegmentSchema) }),
     error: dictationErrorSchema,
   }),
 });

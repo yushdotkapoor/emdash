@@ -297,7 +297,8 @@ class DictationStore {
       }
       this.lastWav = undefined;
       runInAction(() => (this.state = { kind: 'idle' }));
-      if (result.data.text) target?.insert(result.data.text);
+      const text = result.data.segments.map((segment) => segment.text).join('');
+      if (text.trim()) target?.insert(text.replace(/\s+/g, ' ').trim());
     } catch (error) {
       if (generation === this.generation) {
         this.fail(conversationId, error instanceof Error ? error.message : String(error), true);

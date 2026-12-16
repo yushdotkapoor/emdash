@@ -75,7 +75,9 @@ beforeEach(() => {
   audio.seconds = 2;
   audio.rms = 0.2;
   inserted.length = 0;
-  client.transcribe.mockReset().mockResolvedValue({ success: true, data: { text: 'hello there' } });
+  client.transcribe
+    .mockReset()
+    .mockResolvedValue({ success: true, data: { segments: [{ text: ' hello there', end: 2 }] } });
   client.downloadModel.mockReset().mockResolvedValue({ success: true, data: {} });
   client.check
     .mockReset()

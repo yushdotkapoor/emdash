@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { err, ok, type Result } from '@emdash/shared';
 import type { Logger } from '@emdash/shared/logger';
 import { cell, peek, type Cell } from '@emdash/wire/state';
-import type { DictationError, DictationStatus } from '../api/contract';
+import type { DictationError, DictationSegment, DictationStatus } from '../api/contract';
 import { downloadModel, hasModel, modelPath, WHISPER_MODEL, type ModelSpec } from './model-file';
 import { createWhisperHelper, findFreePort, type WhisperHelper } from './whisper-helper';
 
@@ -15,7 +15,10 @@ export type DictationService = {
   /** Looks for the helper and the model again and returns the fresh status. */
   check(): Promise<DictationStatus>;
   downloadModel(): Promise<Result<void, DictationError>>;
-  transcribe(wavBase64: string, prompt: string): Promise<Result<string, DictationError>>;
+  transcribe(
+    wavBase64: string,
+    prompt: string
+  ): Promise<Result<DictationSegment[], DictationError>>;
   dispose(): Promise<void>;
 };
 

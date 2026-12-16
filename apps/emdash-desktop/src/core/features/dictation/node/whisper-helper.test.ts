@@ -29,7 +29,7 @@ function harness(options: { healthy?: boolean; inference?: () => Promise<Respons
     forms.push(init?.body as FormData);
     return options.inference
       ? await options.inference()
-      : Response.json({ text: ' ask not what your country can do ' });
+      : Response.json({ text: ' ask not', segments: [{ text: ' ask not', start: 0, end: 1.5 }] });
   }) as unknown as typeof globalThis.fetch;
   const deps: WhisperHelperDeps = {
     binary: '/opt/homebrew/bin/whisper-server',
@@ -52,7 +52,7 @@ describe('createWhisperHelper', () => {
     const { spawned, forms, deps } = harness();
     const helper = createWhisperHelper(deps);
     const result = await helper.transcribe(wav, 'Oura, Emdash');
-    expect(result).toEqual({ success: true, data: 'ask not what your country can do' });
+    expect(result).toEqual({ success: true, data: [{ text: ' ask not', end: 1.5 }] });
     expect(spawned.map(({ command, args }) => [command, args])).toEqual([
       [
         '/opt/homebrew/bin/whisper-server',
@@ -73,25 +73,44 @@ describe('createWhisperHelper', () => {
     expect(form.get('prompt')).toBe('Oura, Emdash');
     expect(form.get('language')).toBe('en');
     expect(form.get('temperature')).toBe('0');
-    expect(form.get('response_format')).toBe('json');
+    expect(form.get('response_format')).toBe('verbose_json');
+    // Without this the server detects the language again, which adds a second pass.
+    expect(form.get('no_language_probabilities')).toBe('true');
     await helper.dispose();
   });
 
-  it('joins the segments into one line', async () => {
+  it('gives the segments as the server wrote them, with their own spaces', async () => {
     const { deps } = harness({
       inference: async () =>
         Response.json({
-          text: ' And so, my fellow Americans, ask not what your country can\n do for you. ',
+          segments: [
+            { id: 0, text: ' because the app was restart', start: 15.7, end: 19.19 },
+            { id: 1, text: 'ed, it should not', start: 19.19, end: 21.12 },
+          ],
         }),
     });
     const helper = createWhisperHelper(deps);
-    const result = await helper.transcribe(wav, '');
-    expect(result).toEqual({
+    expect(await helper.transcribe(wav, '')).toEqual({
       success: true,
-      data: 'And so, my fellow Americans, ask not what your country can do for you.',
+      data: [
+        { text: ' because the app was restart', end: 19.19 },
+        { text: 'ed, it should not', end: 21.12 },
+      ],
     });
     await helper.dispose();
   });
+
+  it.each([{ text: 'no segments' }, { segments: [{ text: 'no end' }] }])(
+    'reports an answer it cannot read: %j',
+    async (body) => {
+      const { deps } = harness({ inference: async () => Response.json(body) });
+      const helper = createWhisperHelper(deps);
+      const result = await helper.transcribe(wav, '');
+      expect(result.success).toBe(false);
+      if (!result.success) expect(result.error.kind).toBe('transcribe-failed');
+      await helper.dispose();
+    }
+  );
 
   it('survives more than one error event from the process', async () => {
     const { spawned, deps } = harness();
@@ -166,7 +185,7 @@ describe('createWhisperHelper', () => {
         order.push(`start ${call}`);
         if (call === 1) await new Promise<void>((resolve) => (release = resolve));
         order.push(`end ${call}`);
-        return Response.json({ text: `text ${call}` });
+        return Response.json({ segments: [{ text: `text ${call}`, end: 1 }] });
       },
     });
     const helper = createWhisperHelper(deps);
@@ -175,8 +194,8 @@ describe('createWhisperHelper', () => {
     await sleep(20);
     expect(order).toEqual(['start 1']);
     release();
-    expect(await first).toEqual({ success: true, data: 'text 1' });
-    expect(await second).toEqual({ success: true, data: 'text 2' });
+    expect(await first).toEqual({ success: true, data: [{ text: 'text 1', end: 1 }] });
+    expect(await second).toEqual({ success: true, data: [{ text: 'text 2', end: 1 }] });
     expect(order).toEqual(['start 1', 'end 1', 'start 2', 'end 2']);
     await helper.dispose();
   });

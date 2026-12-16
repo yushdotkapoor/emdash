@@ -2,7 +2,12 @@ import type { ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
 import { err, ok, type Result } from '@emdash/shared';
 import type { Logger } from '@emdash/shared/logger';
-import type { DictationError } from '../api/contract';
+import { z } from 'zod';
+import {
+  dictationSegmentSchema,
+  type DictationError,
+  type DictationSegment,
+} from '../api/contract';
 
 export type WhisperHelperDeps = {
   binary: string;
@@ -16,11 +21,13 @@ export type WhisperHelperDeps = {
 };
 
 export type WhisperHelper = {
-  transcribe(wav: Uint8Array, prompt: string): Promise<Result<string, DictationError>>;
+  transcribe(wav: Uint8Array, prompt: string): Promise<Result<DictationSegment[], DictationError>>;
   dispose(): Promise<void>;
 };
 
 const HEALTH_POLL_MS = 250;
+
+const answerSchema = z.object({ segments: z.array(dictationSegmentSchema) });
 
 /** A port free on 127.0.0.1 right now. */
 export function findFreePort(): Promise<number> {
@@ -96,7 +103,10 @@ export function createWhisperHelper(deps: WhisperHelperDeps): WhisperHelper {
     );
   }
 
-  async function run(wav: Uint8Array, prompt: string): Promise<Result<string, DictationError>> {
+  async function run(
+    wav: Uint8Array,
+    prompt: string
+  ): Promise<Result<DictationSegment[], DictationError>> {
     clearTimeout(idleTimer);
     const started = await start();
     if (!started.success) return started;
@@ -106,7 +116,9 @@ export function createWhisperHelper(deps: WhisperHelperDeps): WhisperHelper {
       form.append('prompt', prompt);
       form.append('language', 'en');
       form.append('temperature', '0');
-      form.append('response_format', 'json');
+      form.append('response_format', 'verbose_json');
+      // Language probabilities cost a second pass over the audio.
+      form.append('no_language_probabilities', 'true');
       const response = await deps.fetch(`http://127.0.0.1:${started.data}/inference`, {
         method: 'POST',
         body: form,
@@ -114,12 +126,9 @@ export function createWhisperHelper(deps: WhisperHelperDeps): WhisperHelper {
       if (!response.ok) {
         return failure('transcribe-failed', `whisper-server answered ${response.status}.`);
       }
-      const body = (await response.json()) as { text?: unknown };
-      if (typeof body.text !== 'string') {
-        return failure('transcribe-failed', 'whisper-server gave no text.');
-      }
-      // whisper-server puts a line break between segments, often mid-sentence.
-      return ok(body.text.replace(/\s+/g, ' ').trim());
+      const answer = answerSchema.safeParse(await response.json());
+      if (!answer.success) return failure('transcribe-failed', 'whisper-server gave no text.');
+      return ok(answer.data.segments);
     } catch (error) {
       return failure('transcribe-failed', error instanceof Error ? error.message : String(error));
     } finally {

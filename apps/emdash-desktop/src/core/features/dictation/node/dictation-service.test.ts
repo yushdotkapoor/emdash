@@ -44,7 +44,7 @@ function setup(options: { binary?: string | null } = {}) {
     createHelper: (binary, modelPath): WhisperHelper => ({
       transcribe: async (wav, prompt) => {
         calls.push({ wav, prompt, binary, modelPath });
-        return ok('hello there');
+        return ok([{ text: ' hello there', end: 1 }]);
       },
       dispose: async () => {
         disposed++;
@@ -102,7 +102,7 @@ describe('createDictationService', () => {
     await service.downloadModel();
     expect(await service.transcribe(wavBase64, 'Oura')).toEqual({
       success: true,
-      data: 'hello there',
+      data: [{ text: ' hello there', end: 1 }],
     });
     expect(calls).toEqual([
       {

@@ -24,7 +24,7 @@ export function createDictationWireController(options: { service: DictationServi
         service
           .transcribe(wavBase64, prompt)
           .then((result) =>
-            result.success ? { success: true as const, data: { text: result.data } } : result
+            result.success ? { success: true as const, data: { segments: result.data } } : result
           ),
     },
     async dispose() {
