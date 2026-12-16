@@ -2,9 +2,10 @@ import { ChatComposer, PromptEditorModel } from '@emdash/ui/react/components';
 import '@emdash/ui/style.css';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import type { DictationStatus } from '@core/features/dictation/api/contract';
+import { MIC_KEY_CODE } from '@core/features/dictation/api/mic-key';
 import { SAMPLE_RATE } from '@core/features/dictation/browser/audio';
 import { DictationButton } from '@core/features/dictation/browser/dictation-button';
 import { dictationStore, LIVE_INTERVAL_MS } from '@core/features/dictation/browser/dictation-store';
@@ -627,4 +628,82 @@ it('shows the error and frees the mics when the download call throws', async () 
   await click('Dictate (⌘⇧Space)');
   expect(document.body.textContent).toContain('connection lost');
   expect(dictationStore.state.kind).toBe('error');
+});
+
+describe('the mic key', () => {
+  async function pressMicKey(init: KeyboardEventInit = {}) {
+    const event = new KeyboardEvent('keydown', {
+      code: MIC_KEY_CODE,
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    await act(async () => {
+      (document.activeElement ?? document.body).dispatchEvent(event);
+    });
+    await pass(0);
+    return event;
+  }
+
+  /** Two chats side by side, each with a composer the mic belongs to. */
+  function renderChats(hidden: { c1?: boolean; c2?: boolean } = {}) {
+    const chat = (id: 'c1' | 'c2') => (
+      <div key={id} style={{ display: hidden[id] ? 'none' : undefined }}>
+        <div data-testid="prompt-editor" tabIndex={0} id={id} style={{ height: 20 }} />
+        <DictationButton conversationId={id} target={target} />
+      </div>
+    );
+    render(
+      <>
+        {chat('c1')}
+        {chat('c2')}
+        <input id="elsewhere" />
+      </>
+    );
+  }
+  const focus = (id: string) => act(() => document.getElementById(id)!.focus());
+  const recordingIn = () =>
+    dictationStore.state.kind === 'recording' ? dictationStore.state.conversationId : null;
+
+  it('starts and stops the recording, and is not typed', async () => {
+    renderChats();
+    focus('c1');
+    const event = await pressMicKey();
+    expect(event.defaultPrevented).toBe(true);
+    expect(recordingIn()).toBe('c1');
+    await pressMicKey({ repeat: true });
+    expect(recordingIn()).toBe('c1');
+    await pressMicKey();
+    expect(dictationStore.state.kind).toBe('idle');
+  });
+
+  it('works from outside the composer, in the chat last used', async () => {
+    renderChats();
+    focus('c2');
+    focus('c1');
+    focus('elsewhere');
+    await pressMicKey();
+    expect(recordingIn()).toBe('c1');
+  });
+
+  it('stops the running recording wherever the focus is', async () => {
+    renderChats();
+    focus('c1');
+    await pressMicKey();
+    focus('c2');
+    await pressMicKey();
+    expect(dictationStore.state.kind).toBe('idle');
+  });
+
+  it('skips a chat that is not on screen, and one behind a dialog', async () => {
+    renderChats();
+    focus('c1');
+    renderChats({ c1: true });
+    await pressMicKey();
+    expect(recordingIn()).toBe('c2');
+    await pressMicKey();
+    container.inert = true;
+    await pressMicKey();
+    expect(dictationStore.state.kind).toBe('idle');
+  });
 });

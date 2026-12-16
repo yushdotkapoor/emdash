@@ -243,6 +243,11 @@ const hooks: Array<[what: string, file: string, needle: string | RegExp]> = [
     'const dictationService = createDictationService({',
   ],
   [
+    'the mic key is taken while the app is in front',
+    `${desktop}/main/bootstrap/boot/phases/services.ts`,
+    'appScope.add(bindMicKey({ app, run: runLocalCommand, logger: log }));',
+  ],
+  [
     'the dictation service reaches the controllers',
     `${desktop}/main/bootstrap/boot/wiring.ts`,
     'dictation: services.dictation,',

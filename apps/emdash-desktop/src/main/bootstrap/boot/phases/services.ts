@@ -30,6 +30,7 @@ import {
   createDictationService,
   type DictationService,
 } from '@core/features/dictation/node/dictation-service';
+import { bindMicKey } from '@core/features/dictation/node/mic-key';
 import {
   createGitCredentialsService,
   type GitCredentialsService,
@@ -411,6 +412,9 @@ export async function bootServices(
     fetch: globalThis.fetch,
     logger: log,
   });
+  if (process.platform === 'darwin') {
+    appScope.add(bindMicKey({ app, run: runLocalCommand, logger: log }));
+  }
   appScope.add(
     projectEvents.on('project:deleted', (projectId) => {
       projectAgentService.onProjectDeleted(projectId);
