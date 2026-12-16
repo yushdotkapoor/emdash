@@ -88,6 +88,18 @@ describe('plan tools', () => {
   });
 });
 
+describe('tier and effort on send_message', () => {
+  const message = { to: 'w1', body: 'Next.' };
+
+  it('are optional and checked', () => {
+    expect(sendMessageInputSchema.parse(message)).toEqual(message);
+    const job = { ...message, tier: 'light', effort: 'high' };
+    expect(sendMessageInputSchema.parse(job)).toEqual(job);
+    expect(sendMessageInputSchema.safeParse({ ...message, tier: 'huge' }).success).toBe(false);
+    expect(sendMessageInputSchema.safeParse({ ...message, effort: 'huge' }).success).toBe(false);
+  });
+});
+
 describe('planItemId on spawn_worker and send_message', () => {
   const spawn = {
     role: 'implementer',

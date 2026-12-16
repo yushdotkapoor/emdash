@@ -193,7 +193,10 @@ describe('composeFindingNotice', () => {
 });
 
 describe('MANAGER_BRIEF', () => {
-  it('is version 4', () => expect(MANAGER_BRIEF_VERSION).toBe(4));
+  it('is version 5', () => expect(MANAGER_BRIEF_VERSION).toBe(5));
+
+  it('asks for the tier of a job a worker is reused for', () =>
+    expect(MANAGER_BRIEF).toContain('passing the lowest tier the job needs'));
 
   it('says what every worker brief holds and how failed work is redone', () => {
     for (const part of ['goal', 'already known', 'hand back', 'out of scope', 'Done when'])

@@ -3,6 +3,7 @@ import {
   acpApiContract,
   type SessionConfigState,
   type SessionState,
+  type SessionUsage,
 } from '@emdash/core/runtimes/acp/api';
 import type { ReportFindingsInput } from '@emdash/core/runtimes/agent-channel/api';
 import { err, ok, type Result } from '@emdash/shared';
@@ -73,10 +74,22 @@ type WorkerWatch = {
   modelOptionId: string | null;
   model: string | null;
   modelWaiters: Array<() => void>;
+  contextTokens: number | null;
+  /** Worked since `contextTokens` and the time were last written to the worker. */
+  worked: boolean;
   chain: Promise<void>;
 };
 
 type AgentWatch = { scope: Scope };
+
+/** A conversation's session once it runs, and the options saved with its chat. */
+export type StartedSession = {
+  client: HostClient;
+  savedOptions: Readonly<Record<string, unknown>>;
+};
+
+/** Runs between the start of the session and the prompt. */
+type BeforePrompt = (session: StartedSession) => Promise<void>;
 
 /**
  * How a watch begins: on a session just `spawned` (its brief is the first assignment), on one
@@ -89,6 +102,12 @@ function modelOption(config: SessionConfigState): { id: string; value: string } 
   const option = config.options?.find((entry) => entry.category === 'model');
   if (!option || typeof option.currentValue !== 'string') return null;
   return { id: option.id, value: option.currentValue };
+}
+
+/** The effort of a session, when its model has one. */
+function effortOf(config: SessionConfigState): string | null {
+  const option = config.options?.find((entry) => entry.category === 'thought_level');
+  return typeof option?.currentValue === 'string' ? option.currentValue : null;
 }
 
 function ownStatusOf(state: SessionState): AgentStatus | null {
@@ -130,9 +149,11 @@ export function createSessionObserver(runtime: TeamRuntime) {
     conversationId: string,
     label: EventLabel,
     text: string,
-    promptId: string = randomUUID()
+    promptId: string = randomUUID(),
+    beforePrompt?: BeforePrompt
   ): Promise<Result<void, Failure>> {
-    return deliverText(projectId, conversationId, withEventLabel(label, text), promptId);
+    const prompt = withEventLabel(label, text);
+    return deliverText(projectId, conversationId, prompt, promptId, beforePrompt);
   }
 
   /** `deliver` for a prompt that already carries its envelope. */
@@ -140,7 +161,8 @@ export function createSessionObserver(runtime: TeamRuntime) {
     projectId: string,
     conversationId: string,
     prompt: string,
-    promptId: string = randomUUID()
+    promptId: string = randomUUID(),
+    beforePrompt?: BeforePrompt
   ): Promise<Result<void, Failure>> {
     return lanes.runExclusive(conversationId, async () => {
       try {
@@ -156,6 +178,10 @@ export function createSessionObserver(runtime: TeamRuntime) {
           { timeoutMs: 0 }
         );
         if (!started.success) return err({ message: describeAcpError(started.error) });
+        await beforePrompt?.({
+          client: access.data.client,
+          savedOptions: start.data.options ?? {},
+        });
         const sent = await acp.sendPrompt({
           conversationId,
           promptId,
@@ -173,11 +199,13 @@ export function createSessionObserver(runtime: TeamRuntime) {
   async function sendAssigned(
     worker: Worker,
     label: EventLabel,
-    text: string
+    text: string,
+    beforePrompt?: BeforePrompt
   ): Promise<Result<void, Failure>> {
+    const { projectId, conversationId } = worker;
     const promptId = randomUUID();
     recordAssignment(worker.id, promptId);
-    const sent = await deliver(worker.projectId, worker.conversationId, label, text, promptId);
+    const sent = await deliver(projectId, conversationId, label, text, promptId, beforePrompt);
     if (!sent.success) {
       workers.get(worker.id)?.assigned.delete(promptId);
       return sent;
@@ -384,7 +412,19 @@ export function createSessionObserver(runtime: TeamRuntime) {
     await captureFinding(worker, watch);
   }
 
+  /** Keeps what the cost of the worker's next job depends on (`planReuse`). */
+  function recordWork(watch: WorkerWatch): void {
+    if (!watch.worked) return;
+    watch.worked = false;
+    updateWorker(db, watch.workerId, {
+      lastActiveAt: deps.now(),
+      ...(watch.contextTokens !== null ? { contextTokens: watch.contextTokens } : {}),
+    });
+  }
+
   async function onWorkerState(watch: WorkerWatch, state: SessionState): Promise<void> {
+    if (isBusy(state)) watch.worked = true;
+    else recordWork(watch);
     const worker = getWorker(db, watch.workerId);
     if (!worker || isTerminalWorkerStatus(worker.status)) {
       unwatch(watch.workerId);
@@ -442,7 +482,18 @@ export function createSessionObserver(runtime: TeamRuntime) {
     if (owed) await onAssignedTurnFinished(watch);
   }
 
+  function onWorkerUsage(watch: WorkerWatch, usage: SessionUsage): void {
+    if (usage.contextUsed <= 0) return;
+    watch.contextTokens = usage.contextUsed;
+    // It may arrive after the state that ended the turn.
+    if (!watch.worked) updateWorker(db, watch.workerId, { contextTokens: usage.contextUsed });
+  }
+
   function onWorkerConfig(watch: WorkerWatch, config: SessionConfigState): void {
+    const effort = effortOf(config);
+    if (effort !== null && getWorker(db, watch.workerId)?.effort !== effort) {
+      updateWorker(db, watch.workerId, { effort });
+    }
     const option = modelOption(config);
     if (!option) return;
     watch.modelOptionId = option.id;
@@ -487,6 +538,8 @@ export function createSessionObserver(runtime: TeamRuntime) {
       modelOptionId: null,
       model: worker.effectiveModel,
       modelWaiters: [],
+      contextTokens: null,
+      worked: false,
       chain: Promise.resolve(),
     };
     workers.set(worker.id, entry);
@@ -524,12 +577,22 @@ export function createSessionObserver(runtime: TeamRuntime) {
       },
       { scope }
     );
+    observe(
+      session.states.usage,
+      (snapshot) => {
+        if (snapshot.status === 'loading' || !snapshot.value) return;
+        const usage = snapshot.value;
+        enqueue(() => onWorkerUsage(entry, usage));
+      },
+      { scope }
+    );
   }
 
   function unwatch(workerId: string): void {
     const entry = workers.get(workerId);
     if (!entry) return;
     workers.delete(workerId);
+    recordWork(entry);
     for (const resolve of entry.modelWaiters.splice(0)) resolve();
     void entry.scope.dispose();
   }
@@ -591,6 +654,8 @@ export function createSessionObserver(runtime: TeamRuntime) {
     watchAgent,
     unwatchAgent,
     isWatching: (workerId: string) => workers.has(workerId),
+    /** In a turn right now, also one that goes on after its report. */
+    isWorking: (workerId: string) => workers.get(workerId)?.worked === true,
     recordAssignment,
     sendAssigned,
     notifyProjectAgent,

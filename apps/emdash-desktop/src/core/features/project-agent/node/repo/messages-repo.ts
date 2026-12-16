@@ -1,5 +1,9 @@
 import { and, asc, desc, eq, gt, gte, isNull, or, sql, type SQL } from 'drizzle-orm';
-import type { AgentMessage, AgentRef } from '@core/primitives/project-agent/api/types';
+import {
+  modelTierSchema,
+  type AgentMessage,
+  type AgentRef,
+} from '@core/primitives/project-agent/api/types';
 import type { ProjectAgentDb } from '../store/open-store';
 import { projectAgentMessages } from '../store/schema';
 
@@ -10,6 +14,7 @@ function toRef(kind: string, id: string): AgentRef {
 }
 
 function toMessage(row: MessageRow): AgentMessage {
+  const tier = modelTierSchema.safeParse(row.tier);
   return {
     id: row.id,
     projectId: row.projectId,
@@ -20,6 +25,8 @@ function toMessage(row: MessageRow): AgentMessage {
     inReplyTo: row.inReplyTo,
     createdAt: row.createdAt,
     deliveredAt: row.deliveredAt,
+    ...(tier.success ? { tier: tier.data } : {}),
+    ...(row.effort === null ? {} : { effort: row.effort }),
   };
 }
 
@@ -45,6 +52,8 @@ export function insertMessage(db: ProjectAgentDb, message: AgentMessage): void {
       inReplyTo: message.inReplyTo,
       createdAt: message.createdAt,
       deliveredAt: message.deliveredAt,
+      tier: message.tier,
+      effort: message.effort,
     })
     .run();
 }

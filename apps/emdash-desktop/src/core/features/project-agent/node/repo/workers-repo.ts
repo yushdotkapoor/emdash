@@ -21,6 +21,9 @@ export type WorkerPatch = Partial<
     | 'tier'
     | 'endedAt'
     | 'planItemId'
+    | 'effort'
+    | 'contextTokens'
+    | 'lastActiveAt'
   >
 >;
 
@@ -49,6 +52,9 @@ function toWorker(row: WorkerRow): Worker {
     endedAt: row.endedAt,
     // Absent, not null, without one: a worker reads as it did before plans existed.
     ...(row.planItemId === null ? {} : { planItemId: row.planItemId }),
+    ...(row.effort === null ? {} : { effort: row.effort }),
+    ...(row.contextTokens === null ? {} : { contextTokens: row.contextTokens }),
+    ...(row.lastActiveAt === null ? {} : { lastActiveAt: row.lastActiveAt }),
   };
 }
 
@@ -127,6 +133,9 @@ export function updateWorker(db: ProjectAgentDb, id: string, patch: WorkerPatch)
   if (patch.tier !== undefined) set.tier = patch.tier;
   if (patch.endedAt !== undefined) set.endedAt = patch.endedAt;
   if (patch.planItemId !== undefined) set.planItemId = patch.planItemId;
+  if (patch.effort !== undefined) set.effort = patch.effort;
+  if (patch.contextTokens !== undefined) set.contextTokens = patch.contextTokens;
+  if (patch.lastActiveAt !== undefined) set.lastActiveAt = patch.lastActiveAt;
   if (Object.keys(set).length === 0) return;
   db.update(projectAgentWorkers).set(set).where(eq(projectAgentWorkers.id, id)).run();
 }
@@ -138,7 +147,7 @@ export function moveWorkerConversation(
   to: { conversationId: string; provider: string; requestedModel: string | null }
 ): void {
   db.update(projectAgentWorkers)
-    .set({ ...to, effectiveModel: null })
+    .set({ ...to, effectiveModel: null, effort: null, contextTokens: null, lastActiveAt: null })
     .where(eq(projectAgentWorkers.id, id))
     .run();
 }

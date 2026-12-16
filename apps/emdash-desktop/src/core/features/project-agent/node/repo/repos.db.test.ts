@@ -51,6 +51,7 @@ import {
   listByTask,
   listNonTerminal,
   listWorkers,
+  moveWorkerConversation,
   updateWorker,
 } from './workers-repo';
 
@@ -158,6 +159,16 @@ describe('workersRepo', () => {
     });
     updateWorker(db, 'w1', {});
     expect(getWorker(db, 'w1')?.status).toBe('failed');
+    const measured = { effort: 'high', contextTokens: 240_000, lastActiveAt: 5_000 };
+    updateWorker(db, 'w1', measured);
+    expect(getWorker(db, 'w1')).toMatchObject(measured);
+    // Another chat on another provider has none of it.
+    moveWorkerConversation(db, 'w1', {
+      conversationId: 'conv-new',
+      provider: 'codex',
+      requestedModel: null,
+    });
+    for (const key of Object.keys(measured)) expect(getWorker(db, 'w1')).not.toHaveProperty(key);
   });
 
   it('reads an unreadable rules snapshot as empty and logs a warning', () => {

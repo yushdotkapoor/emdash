@@ -863,6 +863,35 @@ Why: the user wants to hear that the mic is on or off without looking, as macOS 
   does not count as a sign of speech. It is still transcribed when speech follows.
 - The Sound setting does not cover them: it is for agent events. There is no switch for them.
 
+### 5.25 Model and effort of a reused worker (added 2026-12-16)
+
+Why: a reused worker kept the model and effort it had, whatever its next job was. Workers from
+before efforts came back at the host's own setting, mostly `xhigh`, and one raised to max stayed
+there for lookups.
+
+- **The job says what it needs.** `send_message` from a Project Agent to its own worker takes
+  `tier`, the lowest tier the job needs, and `effort`. Both are stored with the message and applied
+  when it is delivered, after the session has started and before the prompt, also for a stopped or
+  failed worker. Without `effort` the tier's effort is used. Without either, only a worker that has
+  no saved effort gets its tier's one, and not in the middle of a job.
+- **Emdash picks the cheaper way** (`api/reuse.ts`). A job that needs more always moves the worker
+  up. A job that needs less moves it down only when that costs less; otherwise the worker keeps its
+  model and tier. A cache belongs to one model, so a switch reads the whole history anew, and so
+  does staying once the cache is gone, an hour after the last request.
+- **The estimate** uses list prices, the size of the worker's history, how long it has been idle and
+  the average follow-up job. Replayed on 975 past follow-up jobs it cost no more than always staying
+  or always switching, for each pair of models. A model without a listed price (Codex) is never
+  switched to save money.
+- **Effort alone keeps the cache**: in transcripts on this Mac, 4 of 4 changes of effort did and 4
+  of 5 changes of model did not.
+- **Kept with the worker**: its effort (`list_workers` shows it), the size of its history and when
+  it last worked.
+- **A model the user picked in the worker's chat** is left alone. A model or effort set by emdash is
+  now saved with the chat; before, an escalated worker that was stopped came back on its old model.
+- **A refused model** does not hold up the job: it runs on the model the worker had, and the Project
+  Agent is told.
+- Remote hosts take `tier` and `effort` once their workspace server is updated.
+
 ## 6. Security
 
 - The agent channel binds to `127.0.0.1` on the host with per-conversation

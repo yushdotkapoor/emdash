@@ -25,8 +25,12 @@ export type AcpClient = Pick<
   | 'session'
 >;
 
-/** What the orchestrator needs of a host: its agent channel and its ACP runtime. */
-export type HostClient = { agentChannel: ChannelClient; acp: AcpClient };
+/** What the orchestrator needs of a host: its agent channel, its ACP runtime, its saved chats. */
+export type HostClient = {
+  agentChannel: ChannelClient;
+  acp: AcpClient;
+  conversations: Pick<HostRuntimesClient['conversations'], 'patchConfig'>;
+};
 
 export type AcpStartInput = Parameters<AcpClient['attach']>[0];
 

@@ -62,6 +62,9 @@ export const projectAgentWorkers = sqliteTable(
     endedAt: integer('ended_at'),
     /** The plan item the worker was last assigned to; a plain id, the item may be gone. */
     planItemId: text('plan_item_id'),
+    effort: text('effort'),
+    contextTokens: integer('context_tokens'),
+    lastActiveAt: integer('last_active_at'),
   },
   (table) => [
     uniqueIndex('project_agent_workers_conversation_id_unique').on(table.conversationId),
@@ -132,6 +135,8 @@ export const projectAgentMessages = sqliteTable(
     inReplyTo: text('in_reply_to'),
     createdAt: integer('created_at').notNull(),
     deliveredAt: integer('delivered_at'),
+    tier: text('tier'),
+    effort: text('effort'),
   },
   (table) => [
     uniqueIndex('project_agent_messages_id_unique').on(table.id),

@@ -30,4 +30,11 @@ export const migrations: readonly BundledMigration[] = [
     hash: '2c6a2a5db2464f0db765604eb643809275ab21a4b87c3d2aa80cb43e392a462d',
     sql: 'CREATE TABLE `project_agent_inbox` (\n\t`seq` integer PRIMARY KEY AUTOINCREMENT NOT NULL,\n\t`id` text NOT NULL,\n\t`project_id` text NOT NULL,\n\t`project_agent_id` text NOT NULL,\n\t`label` text NOT NULL,\n\t`body` text NOT NULL,\n\t`created_at` integer NOT NULL\n);\n--> statement-breakpoint\nCREATE UNIQUE INDEX `project_agent_inbox_id_unique` ON `project_agent_inbox` (`id`);--> statement-breakpoint\nCREATE INDEX `project_agent_inbox_agent_idx` ON `project_agent_inbox` (`project_agent_id`,`seq`);--> statement-breakpoint\nCREATE INDEX `project_agent_inbox_project_idx` ON `project_agent_inbox` (`project_id`);',
   },
+  {
+    idx: 4,
+    tag: '0004_late_meltdown',
+    when: 1797462724477,
+    hash: 'cad411f18f5df216a63af6887285308571b43f330528ee011da08075cf44655e',
+    sql: 'ALTER TABLE `project_agent_messages` ADD `tier` text;--> statement-breakpoint\nALTER TABLE `project_agent_messages` ADD `effort` text;--> statement-breakpoint\nALTER TABLE `project_agent_workers` ADD `effort` text;--> statement-breakpoint\nALTER TABLE `project_agent_workers` ADD `context_tokens` integer;--> statement-breakpoint\nALTER TABLE `project_agent_workers` ADD `last_active_at` integer;',
+  },
 ];

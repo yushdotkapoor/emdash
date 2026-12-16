@@ -238,6 +238,11 @@ export const workerSchema = z.object({
   endedAt: z.number().nullable(),
   /** The plan item the worker was last assigned to; absent when it has none. */
   planItemId: z.string().optional(),
+  /** The effort its session last reported. Absent, as the two below, before it did. */
+  effort: z.string().optional(),
+  /** How much history its session had read when it last stopped working, and when that was. */
+  contextTokens: z.number().optional(),
+  lastActiveAt: z.number().optional(),
 });
 export type Worker = z.infer<typeof workerSchema>;
 
@@ -359,6 +364,9 @@ export const agentMessageSchema = z.object({
   inReplyTo: z.string().nullable(),
   createdAt: z.number(),
   deliveredAt: z.number().nullable(),
+  /** With a job for a worker: the least tier it needs, and the effort to do it at. */
+  tier: modelTierSchema.optional(),
+  effort: z.string().optional(),
 });
 export type AgentMessage = z.infer<typeof agentMessageSchema>;
 

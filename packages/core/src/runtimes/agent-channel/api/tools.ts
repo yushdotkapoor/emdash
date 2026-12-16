@@ -19,6 +19,7 @@ export const toolsetIdSchema = z.enum(['manager', 'worker']);
 
 const roleSchema = z.enum(['investigator', 'implementer', 'reviewer', 'custom']);
 const tierSchema = z.enum(['light', 'standard', 'max']);
+const effortSchema = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
 const outcomeSchema = z.enum(['done', 'blocked', 'failed', 'needs-decision']);
 const ruleCategorySchema = z.enum(['pre-commit', 'review-before-push', 'general']);
 const empty = z.object({});
@@ -76,6 +77,8 @@ export const sendMessageInputSchema = z.object({
   body: z.string().min(1).max(20_000),
   inReplyTo: z.string().optional(),
   planItemId: planItemIdSchema.optional(),
+  tier: tierSchema.optional(),
+  effort: effortSchema.optional(),
 });
 
 export const planSetInputSchema = z.object({
@@ -109,7 +112,7 @@ export const workerRefInputSchema = z.object({ workerId: z.string().min(1) });
 export const escalateWorkerInputSchema = z.object({
   workerId: z.string().min(1),
   tier: tierSchema,
-  effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
+  effort: effortSchema.optional(),
   reason: z.string().min(1),
 });
 
@@ -141,7 +144,7 @@ export type ReadMessagesInput = z.infer<typeof readMessagesInputSchema>;
 const sendMessage: ChannelToolDef = {
   name: 'send_message',
   description:
-    'Send a message to another agent. `to` is "project-agent" (your own Project Agent), a worker id, or "project-agent:<id>" for another Project Agent. The message is delivered to the recipient as a prompt. A message from a Project Agent to one of its own workers that stopped or finished brings that worker back with its context. A Project Agent messaging one of its own workers may pass `planItemId` to assign that worker to the plan item the message is about.',
+    'Send a message to another agent. `to` is "project-agent" (your own Project Agent), a worker id, or "project-agent:<id>" for another Project Agent. The message is delivered to the recipient as a prompt. A message from a Project Agent to one of its own workers that stopped or finished brings that worker back with its context. A Project Agent messaging one of its own workers may pass `planItemId` to assign that worker to the plan item the message is about. When the message gives the worker its next job, also pass `tier`, the lowest tier the job needs, as for a new worker: emdash then sets the effort for that tier and picks the cheaper of moving the worker to it and keeping a higher one. Pass `effort` to set another effort, for example high for work that failed its tests or its review.',
   input: sendMessageInputSchema,
   delivery: 'acknowledge',
 };
@@ -166,7 +169,7 @@ export const TOOLSETS: Record<ToolsetId, ChannelToolDef[]> = {
     {
       name: 'list_workers',
       description:
-        'List your workers with their title, role, status, tier, model and plan item, to find one that already knows the material before you spawn another.',
+        'List your workers with their title, role, status, tier, model, effort and plan item, to find one that already knows the material before you spawn another.',
       input: empty,
       delivery: 'wait',
     },

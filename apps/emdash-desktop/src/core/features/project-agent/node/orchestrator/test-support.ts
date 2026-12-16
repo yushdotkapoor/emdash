@@ -3,6 +3,7 @@ import {
   acpApiContract,
   type SessionConfigState,
   type SessionState,
+  type SessionUsage,
 } from '@emdash/core/runtimes/acp/api';
 import {
   agentChannelContract,
@@ -94,6 +95,7 @@ export type FakeAcp = ReturnType<typeof createFakeAcp>;
 export function createFakeAcp() {
   const states = new Map<string, Cell<SessionState>>();
   const configs = new Map<string, Cell<SessionConfigState>>();
+  const usages = new Map<string, Cell<SessionUsage | null>>();
   const turnSeq = new Map<string, number>();
   const stateOf = (conversationId: string) => {
     let node = states.get(conversationId);
@@ -105,6 +107,11 @@ export function createFakeAcp() {
     if (!node) {
       configs.set(conversationId, (node = cell<SessionConfigState>({ availableCommands: [] })));
     }
+    return node;
+  };
+  const usageOf = (conversationId: string) => {
+    let node = usages.get(conversationId);
+    if (!node) usages.set(conversationId, (node = cell<SessionUsage | null>(null)));
     return node;
   };
   const fake = {
@@ -132,6 +139,9 @@ export function createFakeAcp() {
     onStart: null as ((conversationId: string) => void | Promise<void>) | null,
     state: stateOf,
     config: configOf,
+    usage: usageOf,
+    /** Options `setOption` refuses, by id. */
+    refusedOptions: new Set<string>(),
     /** Reports the session's model option, as a provider does after the session starts. */
     reportModel(conversationId: string, value: string, id = 'model'): void {
       configOf(conversationId).set({
@@ -256,6 +266,12 @@ export function createFakeAcp() {
     },
     setOption: async (input) => {
       fake.log.push(`setOption:${input.conversationId}`);
+      if (fake.refusedOptions.has(input.configId)) {
+        return err({
+          type: 'set_config_failed',
+          cause: { name: 'Error', message: 'not offered' },
+        });
+      }
       fake.optionsSet.push(input);
       return ok({ reapplyFailures: [] });
     },
@@ -294,7 +310,7 @@ export function createFakeAcp() {
     session: expose(acpApiContract.session, {
       state: ({ conversationId }) => stateOf(conversationId),
       config: ({ conversationId }) => configOf(conversationId),
-      usage: () => cell(null),
+      usage: ({ conversationId }) => usageOf(conversationId),
       plan: () => cell(null),
       agents: () => cell([]),
       terminals: () => cell([]),
@@ -488,6 +504,22 @@ export function createFakeHost(
   const hostClient = (): HostClient => ({
     agentChannel: channelClient,
     acp: acp.client,
+    conversations: {
+      // As the host: the chat's saved options, which its session starts with the next time.
+      patchConfig: (async ({
+        conversationId,
+        mapPatch,
+      }: Parameters<HostClient['conversations']['patchConfig']>[0]) => {
+        const conversation = conversations.get(conversationId);
+        if (conversation) {
+          conversation.options = {
+            ...conversation.options,
+            ...(mapPatch?.entries as Record<string, string>),
+          };
+        }
+        return ok({ record: {}, skippedKeys: [] });
+      }) as unknown as HostClient['conversations']['patchConfig'],
+    },
   });
   const deps: OrchestratorDeps = {
     service,

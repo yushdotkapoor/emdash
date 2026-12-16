@@ -29,6 +29,13 @@
       "when": 1796784395131,
       "tag": "0003_tan_blindfold",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797462724477,
+      "tag": "0004_late_meltdown",
+      "breakpoints": true
     }
   ]
 }

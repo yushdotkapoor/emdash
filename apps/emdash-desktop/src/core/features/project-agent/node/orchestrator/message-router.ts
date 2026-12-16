@@ -21,7 +21,8 @@ import {
   type ToolContext,
   type ToolResult,
 } from './ports';
-import type { SessionObserver } from './session-observer';
+import type { SessionObserver, StartedSession } from './session-observer';
+import { fitWorkerToJob } from './worker-options';
 import { applyWorkerEvent } from './worker-updates';
 
 /** Loop guard (spec 5.7): messages one agent may send another per minute. */
@@ -141,19 +142,21 @@ export function createMessageRouter(runtime: TeamRuntime, observer: SessionObser
     }
     // A message from its Project Agent is work: it owes a report, and it brings a stopped or
     // failed worker back (the prompt wakes its saved session).
+    const fit = (session: StartedSession) =>
+      fitWorkerToJob(runtime, observer, worker, message, session);
     if (isTerminalWorkerStatus(worker.status)) {
       const access = await runtime.access(worker.projectId);
       if (!access.success) return err({ message: access.error.message });
       const resumed = applyWorkerEvent(deps, worker.id, 'resumed');
       if (resumed) observer.watch(resumed, access.data.client, { mode: 'resumed' });
-      const sent = await observer.sendAssigned(resumed ?? worker, label, text);
+      const sent = await observer.sendAssigned(resumed ?? worker, label, text, fit);
       if (!sent.success && resumed) {
         observer.unwatch(worker.id);
         applyWorkerEvent(deps, worker.id, 'stopped', worker.statusReason);
       }
       return sent;
     }
-    return observer.sendAssigned(worker, label, text);
+    return observer.sendAssigned(worker, label, text, fit);
   }
 
   /** Delivers a recipient's undelivered messages in send order, stopping at the first failure. */
@@ -240,6 +243,8 @@ export function createMessageRouter(runtime: TeamRuntime, observer: SessionObser
       inReplyTo: input.inReplyTo ?? null,
       createdAt: now,
       deliveredAt: null,
+      tier: input.tier,
+      effort: input.effort,
     };
     const result = ok({ messageId: message.id });
     if (!ctx.commit(result, () => insertMessage(db, message))) return result;

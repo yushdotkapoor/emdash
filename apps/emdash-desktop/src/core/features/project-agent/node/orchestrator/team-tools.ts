@@ -32,8 +32,9 @@ import {
   type ToolResult,
 } from './ports';
 import type { SessionObserver } from './session-observer';
-import { describeAcpError, type createSpawner } from './spawner';
+import type { createSpawner } from './spawner';
 import type { WorkerControl } from './worker-control';
+import { setWorkerOption } from './worker-options';
 
 export type TeamToolParts = {
   runtime: TeamRuntime;
@@ -87,13 +88,15 @@ export function createTeamTools(parts: TeamToolParts): ToolHandlers {
     report_findings: tool<ReportFindingsInput>((ctx, input) => observer.reportFindings(ctx, input)),
 
     send_message: tool<SendMessageInput>(async (ctx, input): Promise<ToolResult> => {
-      const { planItemId } = input;
-      if (planItemId === undefined) return router.send(ctx, input);
+      const { planItemId, tier, effort } = input;
+      if (planItemId === undefined && tier === undefined && effort === undefined) {
+        return router.send(ctx, input);
+      }
       if (ctx.worker) {
         return err(
           toolFailure(
             'not-allowed',
-            'Only a Project Agent assigns plan items. Send the message without planItemId.'
+            'Only a Project Agent gives out jobs. Send the message without planItemId, tier and effort.'
           )
         );
       }
@@ -102,10 +105,11 @@ export function createTeamTools(parts: TeamToolParts): ToolHandlers {
         return err(
           toolFailure(
             'not-allowed',
-            'planItemId assigns a worker to a plan item, so it can only go with a message to one of your own workers.'
+            'planItemId, tier and effort are for a job, so they can only go with a message to one of your own workers.'
           )
         );
       }
+      if (planItemId === undefined) return router.send(ctx, input);
       const item = plans.ownItem(ctx.projectAgent, planItemId);
       if ('code' in item) return err(item);
       // The assignment is written with the message, so a redelivered call assigns once.
@@ -153,6 +157,7 @@ export function createTeamTools(parts: TeamToolParts): ToolHandlers {
           provider: worker.provider,
           requestedModel: worker.requestedModel,
           effectiveModel: worker.effectiveModel,
+          effort: worker.effort ?? null,
           targetWorkerId: worker.targetWorkerId,
           planItemId: worker.planItemId ?? null,
         })),
@@ -192,7 +197,7 @@ export function createTeamTools(parts: TeamToolParts): ToolHandlers {
         return err(
           toolFailure(
             'worker-not-running',
-            `That worker is ${worker.status}. Message it to bring it back, or spawn a new one.`
+            `That worker is ${worker.status}. Bring it back with send_message, passing the tier and effort its next job needs, or spawn a new one.`
           )
         );
       }
@@ -214,9 +219,9 @@ export function createTeamTools(parts: TeamToolParts): ToolHandlers {
       }
       const access = await runtime.access(worker.projectId);
       if (!access.success) return err(access.error);
-      const { acp } = access.data.client;
+      const { client } = access.data;
       if (model !== null && !effortOnly) {
-        const changed = await acp.setOption({
+        const changed = await setWorkerOption(runtime, client, {
           conversationId,
           configId: observer.modelOptionId(worker.id) ?? 'model',
           value: model,
@@ -225,7 +230,7 @@ export function createTeamTools(parts: TeamToolParts): ToolHandlers {
           return err(
             toolFailure(
               'escalation-failed',
-              `The model could not be changed: ${describeAcpError(changed.error)}`
+              `The model could not be changed: ${changed.error.message}`
             )
           );
         }
@@ -234,13 +239,17 @@ export function createTeamTools(parts: TeamToolParts): ToolHandlers {
       let effortSet: string | null = null;
       const effortId = effortOptionId(provider);
       if (effort !== null && effortId !== null) {
-        const changed = await acp.setOption({ conversationId, configId: effortId, value: effort });
+        const changed = await setWorkerOption(runtime, client, {
+          conversationId,
+          configId: effortId,
+          value: effort,
+        });
         if (changed.success) effortSet = effort;
         else if (effortOnly) {
           return err(
             toolFailure(
               'escalation-failed',
-              `The effort could not be changed: ${describeAcpError(changed.error)}`
+              `The effort could not be changed: ${changed.error.message}`
             )
           );
         }
