@@ -810,6 +810,45 @@ in the composer while they talk.
   `clear`, `setText` and `dispose` end it; the range itself lives in a fork file beside it.
 - Not covered: marking unsettled words with a colour, other languages, voice commands.
 
+### 5.22 Effort per tier and complete briefs (added 2026-12-16)
+
+Why: workers took their effort from the user's own Claude settings, which pinned Opus to
+`xhigh`. In Anthropic's published coding runs `xhigh` solved about 4 points more than `medium`
+for over three times the cost, and running low and redoing only the failures at `high` solved
+as much as `xhigh`. Work has to finish, so the saving goes to first tries, not to checks.
+
+- **Settings.** Per provider, an effort for each tier, for reviewers and for the Project Agent.
+  Claude defaults: light and standard `medium`; max, reviewers and the Project Agent `high`.
+  Codex stays on the provider's setting. Projects with stored settings get these defaults too.
+  "Provider default" leaves the host's own setting in charge.
+- **Applied** when a session starts, as the provider's own option (`effort`,
+  `reasoning_effort`) after the model. A model without that level runs at its default. Running
+  sessions are left alone.
+- **Failed work** is redone by the same worker: `escalate_worker` takes an optional `effort`.
+  With the worker's current tier only the effort changes. Next step up is the tier.
+- **Briefs.** The Project Agent's brief (version 4) and `spawn_worker` name what each brief
+  holds: goal and why, what is known, what to hand back, sources and limits, and a "Done when"
+  check. Project Agents made earlier see only the tool description.
+- Remote hosts offer `effort` on `escalate_worker`, and the new descriptions, once their
+  workspace server is updated. The efforts sessions start with work without it.
+
+### 5.23 The mic key (added 2026-12-16)
+
+Why: the user wants the mic key (F5) to start voice input in Emdash, not macOS dictation.
+
+- **Approaches.** (1) Picked: while Emdash is in front, remap the key to F20 with macOS's
+  `hidutil`. No permission, no dependency, and other apps keep the key. (2) An event tap: needs
+  the Accessibility permission and a native module. (3) Ask the user to change the dictation
+  shortcut in System Settings: macOS still keeps the key to itself.
+- **Use.** The key starts and stops dictation from anywhere in the window, in the chat on screen
+  that was used last. While recording it stops that recording. Behind a dialog, or with no chat
+  on screen, it does nothing.
+- **Other remaps** on the keyboard are kept. If the mic key already has another job, or two
+  keyboards have different remaps, Emdash leaves them alone.
+- **Giving it back.** When another app comes to the front and on quit. After a crash the key
+  stays F20 until Emdash starts again or the Mac restarts, as `hidutil` remaps do not survive a
+  restart.
+
 ## 6. Security
 
 - The agent channel binds to `127.0.0.1` on the host with per-conversation

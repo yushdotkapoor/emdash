@@ -238,7 +238,7 @@ Paths under "Desktop" are relative to `apps/emdash-desktop/src/`.
 | `scripts/db-generate.ts`, `package.json` | migrations for the slice's own database |
 | `core/features/conversations/browser/acp/acp-chat-panel.tsx` (voice input) | `<ChatDictation chat={store} />` at the start of `configurationControls`, which now always renders (the model picker keeps its own condition) |
 | `core/manifests/` (`domain-contracts`, `controllers`, `command-catalog`, `scope-catalog`) (voice input) | the `dictation` contract and controller, `DICTATION_COMMAND_DEFS`, `dictationScope` |
-| `main/bootstrap/boot/phases/services.ts`, `boot/wiring.ts` (voice input) | create the dictation service (model folder `userData/models/whisper`) and pass it to the controllers |
+| `main/bootstrap/boot/phases/services.ts`, `boot/wiring.ts` (voice input) | create the dictation service (model folder `userData/models/whisper`) and pass it to the controllers; `bindMicKey` on macOS |
 | `packages/ui/src/react/components/prompt-editor/prompt-editor-model.ts`, `components/index.ts` (voice input) | `openLiveText`, the `liveText` field, `this.liveText?.end();` in `setText`, `clear` and `dispose`, and the `LiveText` type export. The logic is in `live-text.ts` beside it |
 | `main/core/utils/exec.ts` | `findExecutableOnPath` is exported, to find `whisper-server` |
 | `renderer/tests/browser/acp-chat-startup-layout.test.tsx`, `core/features/conversations/browser/acp/local-slash-commands.browser.test.tsx` | mock `useDictationStatus` and `useProjectAgentTeam`, like every other hook the panel uses |
@@ -342,6 +342,11 @@ checked. Each recording carries a hint of at most 600 characters: the user's own
 `dictation.words`), the project and task names, the team's open plan items and workers, and
 file names from the chat's recent tool calls. `Mod+Shift+Space` toggles it while the composer
 has focus.
+
+On a Mac the mic key (F5) toggles it from anywhere in the window. macOS keeps that key for its own
+dictation, so `node/mic-key.ts` turns it into F20 with `hidutil` while Emdash is in front and gives
+it back when another app is, and on quit. `browser/mic-key.ts` picks the chat. After a crash the
+key can stay F20; starting Emdash or restarting the Mac frees it.
 
 The words appear at the composer's cursor while the user talks, and nothing is sent.
 `browser/live-transcript.ts` transcribes the open audio again on every pass, so the last words
