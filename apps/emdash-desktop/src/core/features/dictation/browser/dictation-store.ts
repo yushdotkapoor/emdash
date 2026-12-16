@@ -292,9 +292,9 @@ class DictationStore {
   }
 
   /** Gives the error message when the pass failed. */
-  private async update(session: Session): Promise<string | undefined> {
+  private async update(session: Session, last = false): Promise<string | undefined> {
     try {
-      const result = await session.transcript.update();
+      const result = await session.transcript.update(last);
       return result.success ? undefined : result.error.message;
     } catch (error) {
       return error instanceof Error ? error.message : String(error);
@@ -311,7 +311,7 @@ class DictationStore {
     runInAction(
       () => (this.state = { kind: 'transcribing', conversationId: session.conversationId })
     );
-    const failure = await this.update(session);
+    const failure = await this.update(session, true);
     if (this.session !== session) return;
     if (failure !== undefined) {
       this.fail(session.conversationId, failure, true);

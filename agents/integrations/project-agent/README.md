@@ -348,9 +348,10 @@ The words appear at the composer's cursor while the user talks, and nothing is s
 can still change. Past 20 s of open audio it settles finished sentences: their text stays and
 their audio is dropped. Quiet longer than a second is cut out, because Whisper invents words for
 it. `LiveText` (`packages/ui`) puts each pass in place. Text the user edits becomes theirs, and
-the next words go after it. Stopping runs a last pass and makes the dictation one undo step, Esc
-takes it out, and sending or clearing the composer stops the microphone. Leaving the chat stops
-the microphone and finishes the text in its draft.
+the next words go after it. All passes between two edits are one undo step. Stopping runs a last
+pass. Esc takes the text out, unless an open menu, popover or other field wants the key. Sending
+or clearing the composer stops the microphone. Leaving the chat stops the microphone and finishes
+the text in its draft.
 
 ## After an upstream merge
 

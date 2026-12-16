@@ -4,8 +4,10 @@ import { encodeWav, SAMPLE_RATE } from './audio';
 
 /** A captured block below this loudness (RMS) is quiet. */
 const QUIET_RMS = 0.005;
-/** Longer quiet is cut out: Whisper invents words for it. */
-const KEPT_QUIET = SAMPLE_RATE;
+/** Longer quiet is cut out, all but this much at each side: Whisper invents words for it. */
+const KEPT_QUIET_AFTER = 0.75 * SAMPLE_RATE;
+/** A word can start too softly to count as sound. */
+const KEPT_QUIET_BEFORE = 0.25 * SAMPLE_RATE;
 /** Audio is sent once half a second of it is at least this loud. */
 const SPEECH_RMS = 0.01;
 const HALF_SECOND = SAMPLE_RATE / 2;
@@ -21,13 +23,16 @@ export type LiveTranscriptDeps = {
   show: (text: string) => boolean;
 };
 
+const length = (blocks: Float32Array[]) => blocks.reduce((sum, block) => sum + block.length, 0);
+
 function rms(samples: Float32Array): number {
   let sum = 0;
   for (const sample of samples) sum += sample * sample;
   return Math.sqrt(sum / samples.length);
 }
 
-function hasSpeech(samples: Float32Array): boolean {
+function hasSpeech(samples: Float32Array, orShorter: boolean): boolean {
+  if (orShorter && samples.length < HALF_SECOND) return rms(samples) >= SPEECH_RMS;
   for (let at = 0; at + HALF_SECOND <= samples.length; at += HALF_SECOND / 2) {
     if (rms(samples.subarray(at, at + HALF_SECOND)) >= SPEECH_RMS) return true;
   }
@@ -42,24 +47,38 @@ function hasSpeech(samples: Float32Array): boolean {
 export class LiveTranscript {
   private blocks: Float32Array[] = [];
   private quiet = 0;
+  /** The newest quiet that is not kept yet; it is when sound follows. */
+  private held: Float32Array[] = [];
   private settled = '';
   /** How much of the open audio the shown text covers. */
   private covered = 0;
+  /** The user took over the text before the open audio. */
+  private continues = false;
   private closed = false;
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly deps: LiveTranscriptDeps) {}
 
   add(samples: Float32Array): void {
-    if (rms(samples) >= QUIET_RMS) this.quiet = 0;
-    else if (this.quiet >= KEPT_QUIET) return;
-    else this.quiet += samples.length;
-    this.blocks.push(samples);
+    if (rms(samples) >= QUIET_RMS) {
+      this.blocks.push(...this.held, samples);
+      this.held = [];
+      this.quiet = 0;
+    } else if (this.quiet < KEPT_QUIET_AFTER) {
+      this.blocks.push(samples);
+      this.quiet += samples.length;
+    } else {
+      this.held.push(samples);
+      if (length(this.held) > KEPT_QUIET_BEFORE) this.held.shift();
+    }
   }
 
-  /** Transcribes what was added since the last update. After a failure the next one covers it. */
-  update(): Promise<Result<void, { message: string }>> {
-    const next = this.queue.then(() => this.pass());
+  /**
+   * Transcribes what was added since the last update. After a failure the next one covers it.
+   * The last update also takes a short word that was left over when the user changed the text.
+   */
+  update(last = false): Promise<Result<void, { message: string }>> {
+    const next = this.queue.then(() => this.pass(last));
     this.queue = next.catch(() => undefined);
     return next;
   }
@@ -68,9 +87,10 @@ export class LiveTranscript {
     this.closed = true;
   }
 
-  private async pass(): Promise<Result<void, { message: string }>> {
+  private async pass(last: boolean): Promise<Result<void, { message: string }>> {
     const samples = this.open();
-    if (this.closed || samples.length === this.covered || !hasSpeech(samples)) {
+    const orShorter = last && this.continues;
+    if (this.closed || samples.length === this.covered || !hasSpeech(samples, orShorter)) {
       return ok<void>(undefined);
     }
     const result = await this.deps.transcribe(encodeWav(samples, SAMPLE_RATE));
@@ -80,8 +100,9 @@ export class LiveTranscript {
     if (!this.deps.show(text.replace(/\s+/g, ' ').trim())) {
       // The shown text is the user's now; go on with the audio it did not cover.
       this.settled = '';
+      this.continues = true;
       this.drop(this.covered);
-      return await this.pass();
+      return await this.pass(last);
     }
     this.covered = samples.length;
     if (samples.length > SETTLE_AFTER) this.settle(result.data);
@@ -98,7 +119,7 @@ export class LiveTranscript {
   }
 
   private open(): Float32Array {
-    const all = new Float32Array(this.blocks.reduce((sum, block) => sum + block.length, 0));
+    const all = new Float32Array(length(this.blocks));
     let at = 0;
     for (const block of this.blocks) {
       all.set(block, at);

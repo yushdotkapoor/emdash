@@ -13,6 +13,18 @@ const SHORTCUT =
     ? '⌘⇧Space'
     : 'Ctrl+Shift+Space';
 
+const OPEN_POPUP = ['dialog', 'alertdialog', 'menu', 'listbox']
+  .flatMap((role) => [`[data-open][role="${role}"]`, `[data-open] [role="${role}"]`])
+  .join();
+
+/** Whether Escape is for something else: an open popup, or another field the user types in. */
+function escapeIsTaken(target: EventTarget | null): boolean {
+  if (document.querySelector(OPEN_POPUP)) return true;
+  if (!(target instanceof Element)) return false;
+  const field = target.closest('input, textarea, [contenteditable="true"]');
+  return field !== null && !field.matches('[data-testid="prompt-editor"]');
+}
+
 function formatElapsed(ms: number): string {
   const seconds = Math.floor(ms / 1000);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
@@ -53,7 +65,7 @@ export const DictationButton = observer(function DictationButton({
   useEffect(() => {
     if (!recording) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || escapeIsTaken(event.target)) return;
       event.preventDefault();
       event.stopPropagation();
       dictationStore.cancel();
@@ -74,6 +86,8 @@ export const DictationButton = observer(function DictationButton({
         aria-label={label}
         title={label}
         disabled={dictationStore.busyElsewhere(conversationId) || working}
+        // The keyboard stays in the composer, so the user can type on or press Enter.
+        onMouseDown={(event) => event.preventDefault()}
         onClick={toggle}
         className={recording ? 'text-red-500' : undefined}
       >

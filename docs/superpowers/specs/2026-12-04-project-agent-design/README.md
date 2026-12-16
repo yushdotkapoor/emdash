@@ -786,8 +786,10 @@ in the composer while they talk.
 - **Live text.** Words go in where the cursor was when recording started (a selection is
   replaced) and the last ones may change as more is heard. The composer takes focus, so
   Enter sends. Typing anywhere else leaves both alone. When the user changes the live text
-  itself it becomes theirs: it is not corrected again, and new words go on after it. The
-  whole dictation is one undo step.
+  itself it becomes theirs: it is not corrected again, and new words go on after it. While
+  they are typing there the caret waits before the new words, so no word is split; 1.5 s
+  after the last key it goes along again. One undo takes the dictation out; if the user
+  edited during it, undo goes back step by step, down to a replaced selection.
 - **Long recordings.** Once the audio not yet settled passes 20 s, sentences that ended at
   least 5 s ago are locked in and their audio is dropped, so a pass stays under 30 s of
   audio, Whisper's window. Quiet longer than 1 s is cut out before the model hears it,
@@ -795,7 +797,9 @@ in the composer while they talk.
 - **Stop** (mic, shortcut, the 5 minute limit, or the input device going away) runs one last
   pass. If it fails, the text so far stays and "Try again" redoes the rest. A failed pass
   during the recording ends live updates only; the last pass covers what is missing.
-- **Esc** removes the live text of that recording and brings back a replaced selection.
+- **Esc** removes the live text of that recording and brings back a replaced selection. Undo
+  brings the text back. An open menu or popover, or another field with the cursor in it, gets
+  Esc first and the recording goes on.
 - **Sending while recording** sends what is on screen and stops the microphone. So does
   anything else that replaces the whole composer.
 - **Leaving the chat** stops the recording like the mic does: the text finishes in that

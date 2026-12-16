@@ -107,6 +107,23 @@ describe('LiveTranscript', () => {
     expect(shown).toEqual(['w0 w1']);
   });
 
+  it('keeps the quiet right before a word, where a soft start hides', async () => {
+    const heard: number[][] = [];
+    const { transcript, add } = setup((wav) => {
+      heard.push(samplesOf(wav));
+      return ok([]);
+    });
+    add(spoken(0));
+    add(quiet(5));
+    // A tenth of a second under the quiet limit, as in the "f" of "find".
+    add(new Float32Array(SAMPLE_RATE / 10).fill(0.004));
+    add(spoken(1));
+    await transcript.update();
+    const soft = heard[0]!.filter((sample) => sample > 0.003 && sample < 0.005);
+    expect(soft).toHaveLength(SAMPLE_RATE / 10);
+    expect(heard[0]).toHaveLength(3 * SAMPLE_RATE);
+  });
+
   it('notices speech in a recording that is mostly quiet', async () => {
     const { transcript, add, shown } = setup();
     for (let n = 0; n < 4; n++) {
@@ -151,6 +168,33 @@ describe('LiveTranscript', () => {
     add(spoken(3));
     await transcript.update();
     expect(shown.at(-1)).toBe('w2 w3');
+  });
+
+  it('hears a short last word after the user changed the text', async () => {
+    const { transcript, add, show, shown } = setup();
+    add(spoken(0));
+    await transcript.update();
+    show.mockImplementationOnce(() => false);
+    add(spoken(1).subarray(0, 0.4 * SAMPLE_RATE));
+    await transcript.update(true);
+    expect(shown).toEqual(['w0', 'w1']);
+  });
+
+  it.each([
+    ['a click that was too short', false, 0.1],
+    ['the quiet after a change', true, 0.001],
+  ])('does not send %s', async (_what, changed, loudness) => {
+    const { transcript, add, show, sent } = setup();
+    if (changed) {
+      add(spoken(0));
+      await transcript.update();
+      show.mockImplementationOnce(() => false);
+    }
+    const before = sent.length;
+    add(new Float32Array(0.3 * SAMPLE_RATE).fill(loudness));
+    await transcript.update(true);
+    // The pass that finds out about the change still covers the old audio.
+    expect(sent.length - before).toBe(changed ? 1 : 0);
   });
 
   it('keeps the audio of a failed pass for the next one', async () => {

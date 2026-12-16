@@ -1,8 +1,9 @@
-import { PromptEditorModel } from '@emdash/ui/react/components';
+import { ChatComposer, PromptEditorModel } from '@emdash/ui/react/components';
 import '@emdash/ui/style.css';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import type { DictationStatus } from '@core/features/dictation/api/contract';
 import { SAMPLE_RATE } from '@core/features/dictation/browser/audio';
 import { DictationButton } from '@core/features/dictation/browser/dictation-button';
@@ -219,6 +220,104 @@ it('stops the microphone when the composer is sent, and nothing arrives after th
   late.resolve(heard(' late words'));
   await pass();
   expect(model.getText()).toBe('');
+});
+
+/** The composer and its mic, for tests with real clicks and keys. */
+function composer(beside?: React.ReactNode) {
+  render(
+    <div style={{ padding: 200 }}>
+      <ChatComposer
+        model={model}
+        isWorking={false}
+        canSubmit
+        onSubmit={() => {}}
+        queryMentions={async () => [{ id: 'f1', label: 'audio.ts', kind: 'file' }]}
+        configurationControls={<DictationButton conversationId="c1" target={target} />}
+      />
+      {beside}
+    </div>
+  );
+  return container.querySelector<HTMLElement>('[data-testid="prompt-editor"]')!;
+}
+
+async function real(action: () => Promise<void>) {
+  await act(action);
+  await pass(0);
+}
+
+it('leaves the keyboard in the composer when the mic is clicked', async () => {
+  const editor = composer();
+  await act(async () => editor.focus());
+  await real(() => userEvent.click(button('Dictate (⌘⇧Space)')));
+  say();
+  await real(() => userEvent.click(button('Stop dictation')));
+  expect(document.activeElement).toBe(editor);
+  await real(() => userEvent.keyboard('you'));
+  expect(model.getText()).toBe('hello there you');
+});
+
+it('leaves Escape to a popover that is open', async () => {
+  const editor = composer();
+  await act(async () => editor.focus());
+  await real(() => userEvent.click(button('Dictate (⌘⇧Space)')));
+  say();
+  await pass();
+  await real(() => userEvent.click(button('Words to expect')));
+  await pass(300);
+  const popover = document.querySelector('textarea')!.closest('[role="dialog"]')!;
+  expect(popover.hasAttribute('data-open')).toBe(true);
+  await real(() => userEvent.keyboard('{Escape}'));
+  await pass(300);
+  expect(popover.hasAttribute('data-open')).toBe(false);
+  expect(model.getText()).toBe('hello there');
+  expect(dictationStore.state.kind).toBe('recording');
+  await act(async () => editor.focus());
+  await real(() => userEvent.keyboard('{Escape}'));
+  expect(model.getText()).toBe('');
+  expect(dictationStore.state.kind).toBe('idle');
+});
+
+it('leaves Escape to the file menu of the composer', async () => {
+  const editor = composer();
+  await act(async () => editor.focus());
+  await real(() => userEvent.click(button('Dictate (⌘⇧Space)')));
+  say();
+  await pass();
+  await real(() => userEvent.keyboard(' @a'));
+  await pass(300);
+  expect(document.querySelector('[role="listbox"]')).toBeTruthy();
+  await real(() => userEvent.keyboard('{Escape}'));
+  await pass(300);
+  expect(document.querySelector('[role="listbox"]')).toBeNull();
+  expect(model.getText()).toContain('hello there @a');
+  expect(dictationStore.state.kind).toBe('recording');
+});
+
+it('leaves Escape to another field the user is typing in', async () => {
+  composer(<input aria-label="other" />);
+  await real(() => userEvent.click(button('Dictate (⌘⇧Space)')));
+  say();
+  await pass();
+  await real(() => userEvent.click(document.querySelector('input')!));
+  await real(() => userEvent.keyboard('{Escape}'));
+  expect(model.getText()).toBe('hello there');
+  expect(dictationStore.state.kind).toBe('recording');
+});
+
+it('hears a short last word after the user changed the text', async () => {
+  const { editor } = model.attach(document.createElement('div'));
+  render(<DictationButton conversationId="c1" target={target} />);
+  await click('Dictate (⌘⇧Space)');
+  say();
+  await pass();
+  await act(async () => {
+    editor.commands.insertContentAt(1, 'O');
+    editor.commands.insertContentAt({ from: 2, to: 3 }, 'H');
+  });
+  client.transcribe.mockResolvedValue(heard(' please'));
+  say(0.4);
+  await click('Stop dictation');
+  expect(model.getText()).toBe('OHello there please ');
 });
 
 it('goes on after text the user corrected while recording', async () => {

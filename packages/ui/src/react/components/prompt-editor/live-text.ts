@@ -1,6 +1,14 @@
 import type { Editor } from '@tiptap/core';
-import { Slice } from '@tiptap/pm/model';
-import { TextSelection, type Transaction } from '@tiptap/pm/state';
+import { closeHistory } from '@tiptap/pm/history';
+import { Slice, type Node } from '@tiptap/pm/model';
+import { Selection, TextSelection, type Transaction } from '@tiptap/pm/state';
+
+/** For this long after an edit the user is still typing, and new words leave their caret alone. */
+const TYPING_MS = 1_500;
+/** What can follow a word without a space: nothing, a space or a closing mark. */
+const NEEDS_NO_SPACE = /^(?:$|[\s.,;:!?…)\]}'"’”])/;
+
+const leafText = (node: Node) => (node.type.name === 'hardBreak' ? '\n' : '@');
 
 /** Text that arrives bit by bit, such as dictation, and is corrected in place. */
 export interface LiveText {
@@ -9,9 +17,9 @@ export interface LiveText {
    * text since: it is theirs now, nothing was shown, and the next call goes on after it.
    */
   set(text: string): boolean;
-  /** Keeps the text, with a space after it, as one undo step. */
+  /** Keeps the text, ready for the next word. One undo takes it out if nothing else was edited. */
   finish(): void;
-  /** Takes the text out and brings back the selection it replaced. */
+  /** Takes the text out and brings back the selection it replaced. Undo brings the text back. */
   discard(): void;
 }
 
@@ -24,6 +32,11 @@ export class LiveTextRange implements LiveText {
   /** The selection has been replaced. */
   private placed = false;
   private taken = false;
+  /** The caret waits before the text, because the user is typing there. */
+  private held = false;
+  private editedAt = 0;
+  /** The last undo step is this text's, so the next change belongs to it. */
+  private ownsUndoStep = false;
   private applying = false;
   private open = true;
 
@@ -32,9 +45,11 @@ export class LiveTextRange implements LiveText {
     private readonly onEnd: () => void
   ) {
     const { doc, selection } = editor.state;
-    this.from = selection.from;
-    this.to = selection.to;
-    this.original = doc.slice(this.from, this.to);
+    // Select all starts outside the first paragraph, where no text can go.
+    const { from, to } = TextSelection.between(selection.$from, selection.$to);
+    this.from = from;
+    this.to = to;
+    this.original = doc.slice(from, to);
     editor.on('transaction', this.follow);
   }
 
@@ -44,7 +59,7 @@ export class LiveTextRange implements LiveText {
       this.taken = false;
       return false;
     }
-    const next = text && this.lead() + text;
+    const next = text && this.lead() + text + this.trail();
     if (next === this.shown) return true;
     // Only what differs is replaced, so a caret in the settled part stays where it is.
     let same = 0;
@@ -53,32 +68,47 @@ export class LiveTextRange implements LiveText {
     const start = this.from + same;
     if (same < next.length) tr.insertText(next.slice(same), start, this.to);
     else tr.delete(start, this.to);
-    if (selection.head === this.to) tr.scrollIntoView();
-    this.apply(tr.setMeta('addToHistory', false));
+    const end = this.from + next.length;
+    if (
+      selection.empty &&
+      selection.head === this.from &&
+      (this.held || (!this.shown && !this.original.size))
+    ) {
+      this.held = Date.now() - this.editedAt < TYPING_MS;
+      tr.setSelection(TextSelection.create(tr.doc, this.held ? this.from : end));
+    } else if (
+      !this.placed &&
+      this.original.size > 0 &&
+      selection.from <= this.from &&
+      selection.to >= this.to
+    ) {
+      tr.setSelection(TextSelection.create(tr.doc, end));
+    }
+    if (tr.selection.head === end) tr.scrollIntoView();
+    this.apply(tr, !this.ownsUndoStep);
+    this.ownsUndoStep = true;
     this.placed = true;
     this.shown = next;
-    this.to = this.from + next.length;
+    this.to = end;
     return true;
   }
 
   finish(): void {
     if (!this.close() || !this.placed) return;
-    const { selection } = this.editor.state;
-    const { from, to, shown } = this;
-    // Undo must lead back to before the dictation, so it is taken out and put in as one step.
-    this.restore();
-    if (!shown) return;
-    const tr = this.editor.state.tr.insertText(`${shown} `, from, from + this.original.size);
-    if (selection instanceof TextSelection) {
-      const after = (position: number) => (position < to ? position : position + 1);
-      tr.setSelection(TextSelection.create(tr.doc, after(selection.anchor), after(selection.head)));
+    if (!this.shown) return this.restore(false);
+    const { tr, selection } = this.editor.state;
+    const $to = tr.doc.resolve(this.to);
+    if ($to.parentOffset === $to.parent.content.size) tr.insertText(' ', this.to);
+    const end = tr.mapping.map(this.to);
+    if (this.held && selection.empty && selection.head === this.from) {
+      tr.setSelection(TextSelection.create(tr.doc, end));
     }
-    if (selection.head === to) tr.scrollIntoView();
-    this.apply(tr);
+    if (tr.selection.head === end) tr.scrollIntoView();
+    this.apply(tr, false);
   }
 
   discard(): void {
-    if (this.close() && this.placed) this.restore();
+    if (this.close() && this.placed) this.restore(true);
   }
 
   /** The model replaced or dropped the whole content: the text is gone or no longer live. */
@@ -93,21 +123,30 @@ export class LiveTextRange implements LiveText {
     return wasOpen;
   }
 
-  private restore(): void {
+  private restore(asUndoStep: boolean): void {
     const { tr } = this.editor.state;
-    this.apply(tr.replace(this.from, this.to, this.original).setMeta('addToHistory', false));
+    this.apply(tr.replace(this.from, this.to, this.original), asUndoStep);
   }
 
   private lead(): string {
     if (this.shown) return this.shown.startsWith(' ') ? ' ' : '';
     const $from = this.editor.state.doc.resolve(this.from);
-    const before = $from.parent.textBetween(0, $from.parentOffset, '\n', (node) =>
-      node.type.name === 'hardBreak' ? '\n' : '@'
-    );
+    const before = $from.parent.textBetween(0, $from.parentOffset, '\n', leafText);
     return /\S$/.test(before) ? ' ' : '';
   }
 
-  private apply(tr: Transaction): void {
+  private trail(): string {
+    const { parent, parentOffset } = this.editor.state.doc.resolve(this.to);
+    const after = parent.textBetween(parentOffset, parent.content.size, '\n', leafText);
+    return NEEDS_NO_SPACE.test(after) ? '' : ' ';
+  }
+
+  private apply(tr: Transaction, asUndoStep: boolean): void {
+    if (asUndoStep) closeHistory(tr);
+    // This is how the history plugin knows a change that belongs to the step before it.
+    else tr.setMeta('appendedTransaction', tr);
+    // Long ago, so what the user types next is an undo step of its own.
+    tr.setTime(1);
     this.applying = true;
     try {
       this.editor.view.dispatch(tr);
@@ -122,7 +161,15 @@ export class LiveTextRange implements LiveText {
     appendedTransactions: Transaction[];
   }): void => {
     if (this.applying) return;
-    for (const { mapping } of [event.transaction, ...event.appendedTransactions]) {
+    const transactions = [event.transaction, ...event.appendedTransactions];
+    if (transactions.some((transaction) => transaction.docChanged)) {
+      this.editedAt = Date.now();
+      this.ownsUndoStep = false;
+    } else if (event.transaction.selectionSet) {
+      this.held = false;
+    }
+    let handedOver = false;
+    for (const { mapping } of transactions) {
       for (const map of mapping.maps) {
         let touched = false;
         map.forEach((start, end) => {
@@ -130,6 +177,7 @@ export class LiveTextRange implements LiveText {
         });
         if (touched) {
           // What is there now is the user's. New text goes after it.
+          handedOver = true;
           this.taken ||= this.shown !== '';
           this.shown = '';
           this.placed = false;
@@ -140,6 +188,11 @@ export class LiveTextRange implements LiveText {
           this.to = Math.max(this.from, map.map(this.to, -1));
         }
       }
+    }
+    if (handedOver) {
+      // An edit of everything leaves the position after the paragraph, where no text can go.
+      const $position = this.editor.state.doc.resolve(this.to);
+      this.from = this.to = Selection.near($position, -1).from;
     }
   };
 }
