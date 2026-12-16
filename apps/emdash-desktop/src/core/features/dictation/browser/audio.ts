@@ -28,33 +28,6 @@ export function encodeWav(samples: Float32Array, sampleRate: number): Uint8Array
   return wav;
 }
 
-/** Decodes a recording and resamples it to 16 kHz mono, with its length and loudness. */
-export async function toWav16kMono(
-  blob: Blob
-): Promise<{ wav: Uint8Array; seconds: number; rms: number }> {
-  const context = new AudioContext();
-  let decoded: AudioBuffer;
-  try {
-    decoded = await context.decodeAudioData(await blob.arrayBuffer());
-  } finally {
-    void context.close();
-  }
-  const length = Math.max(1, Math.ceil(decoded.duration * SAMPLE_RATE));
-  const offline = new OfflineAudioContext(1, length, SAMPLE_RATE);
-  const source = offline.createBufferSource();
-  source.buffer = decoded;
-  source.connect(offline.destination);
-  source.start();
-  const samples = (await offline.startRendering()).getChannelData(0);
-  let sum = 0;
-  for (const sample of samples) sum += sample * sample;
-  return {
-    wav: encodeWav(samples, SAMPLE_RATE),
-    seconds: decoded.duration,
-    rms: Math.sqrt(sum / samples.length),
-  };
-}
-
 export function toBase64(bytes: Uint8Array): string {
   let binary = '';
   // Chunked: spreading megabytes into one call overflows the argument limit.

@@ -1,6 +1,6 @@
-import type { PromptEditorRef } from '@emdash/ui/react/components';
+import type { PromptEditorModel } from '@emdash/ui/react/components';
 import { observer } from 'mobx-react-lite';
-import { useEffect, useMemo, useRef, type RefObject } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useProjectAgentTeam } from '@core/features/project-agent/api/browser/use-project-agent-team';
 import { getProjectStore } from '@core/features/projects/api/browser/stores/project-selectors';
 import { getTaskStore } from '@core/features/tasks/api/browser/task-state/task-selectors';
@@ -13,20 +13,15 @@ type ChatLike = {
   projectId: string;
   taskId: string;
   conversationId: string;
+  composerModel: PromptEditorModel;
   chatState: { transcript: { state: { displayTurns: readonly { items: readonly unknown[] }[] } } };
 };
 
 /**
- * Voice input for one chat: hints each recording with the words this chat shows and puts
- * the text at the composer's cursor.
+ * Voice input for one chat: hints each recording with the words this chat shows and lets
+ * the text arrive at the composer's cursor.
  */
-export const ChatDictation = observer(function ChatDictation({
-  chat,
-  editorApiRef,
-}: {
-  chat: ChatLike;
-  editorApiRef: RefObject<PromptEditorRef | null>;
-}) {
+export const ChatDictation = observer(function ChatDictation({ chat }: { chat: ChatLike }) {
   const team = useProjectAgentTeam(chat.projectId);
   const teamRef = useRef(team);
   useEffect(() => {
@@ -45,15 +40,12 @@ export const ChatDictation = observer(function ChatDictation({
             turns: chat.chatState.transcript.state.displayTurns,
           })
         ),
-      insert: (text) =>
-        editorApiRef.current?.insertMention({
-          id: 'dictation',
-          label: text,
-          kind: 'custom',
-          insertText: text,
-        }),
+      open: (onEnd) => {
+        chat.composerModel.focus();
+        return chat.composerModel.openLiveText(onEnd);
+      },
     }),
-    [chat, editorApiRef]
+    [chat]
   );
   return <DictationButton conversationId={chat.conversationId} target={target} />;
 });

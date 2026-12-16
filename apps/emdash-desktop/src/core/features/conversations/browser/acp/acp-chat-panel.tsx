@@ -630,7 +630,7 @@ const ComposerForStore = observer(function ComposerForStore({
           editorApiRef={editorApiRef}
           configurationControls={
             <>
-              <ChatDictation chat={store} editorApiRef={editorApiRef} />
+              <ChatDictation chat={store} />
               {(providerId || composerOptions.length > 0) && (
                 <AcpModelPicker
                   options={composerOptions}

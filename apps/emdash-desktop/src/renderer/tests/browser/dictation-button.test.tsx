@@ -1,10 +1,12 @@
+import { PromptEditorModel } from '@emdash/ui/react/components';
 import '@emdash/ui/style.css';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { DictationStatus } from '@core/features/dictation/api/contract';
+import { SAMPLE_RATE } from '@core/features/dictation/browser/audio';
 import { DictationButton } from '@core/features/dictation/browser/dictation-button';
-import { dictationStore } from '@core/features/dictation/browser/dictation-store';
+import { dictationStore, LIVE_INTERVAL_MS } from '@core/features/dictation/browser/dictation-store';
 import { COMMAND_CATALOG } from '@core/manifests/shared/command-catalog';
 import { detectPlatformContext } from '@core/primitives/keybindings/api';
 import { KeybindingService } from '@core/primitives/keybindings/browser/keybinding-service';
@@ -20,8 +22,8 @@ const client = vi.hoisted(() => ({
 const status = vi.hoisted(() => ({
   current: undefined as DictationStatus | undefined,
 }));
-const audio = vi.hoisted(() => ({ seconds: 2, rms: 0.2 }));
 const openModal = vi.hoisted(() => vi.fn());
+const startCapture = vi.hoisted(() => vi.fn());
 
 vi.mock('@core/features/dictation/browser/client', () => ({
   getDictationClient: async () => client,
@@ -30,63 +32,63 @@ vi.mock('@core/features/dictation/browser/use-dictation-status', () => ({
   useDictationStatus: () => status.current,
 }));
 vi.mock('@core/manifests/browser/modal-api', () => ({ openModal }));
-vi.mock('@core/features/dictation/browser/audio', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@core/features/dictation/browser/audio')>()),
-  toWav16kMono: async () => ({
-    wav: new Uint8Array([7, 8, 9]),
-    seconds: audio.seconds,
-    rms: audio.rms,
-  }),
-}));
+vi.mock('@core/features/dictation/browser/capture', () => ({ startCapture }));
 
 const ready: DictationStatus = { helper: 'found', model: { kind: 'ready' } };
-const wavBase64 = btoa(String.fromCharCode(7, 8, 9));
-
 let tracks: Array<{ stop: ReturnType<typeof vi.fn> }>;
 let getUserMedia: ReturnType<typeof vi.fn>;
 
-let recorders: FakeMediaRecorder[];
+type FakeCapture = {
+  onSamples: (samples: Float32Array) => void;
+  onEnded: () => void;
+  stop: ReturnType<typeof vi.fn>;
+};
+const captures: FakeCapture[] = [];
 
-class FakeMediaRecorder {
-  state = 'inactive';
-  mimeType = 'audio/webm';
-  ondataavailable: ((event: { data: Blob }) => void) | null = null;
-  onstop: (() => void) | null = null;
-  constructor(readonly stream: unknown) {
-    recorders.push(this);
-  }
-  start() {
-    this.state = 'recording';
-  }
-  stop() {
-    this.state = 'inactive';
-    this.ondataavailable?.({ data: new Blob(['audio']) });
-    this.onstop?.();
-  }
+async function fakeCapture(_stream: unknown, callbacks: Omit<FakeCapture, 'stop'>) {
+  const capture = { ...callbacks, stop: vi.fn() };
+  captures.push(capture);
+  return capture;
 }
 
 let container: HTMLDivElement;
 let root: Root;
-const inserted: string[] = [];
-const target = { prompt: () => 'Oura', insert: (text: string) => inserted.push(text) };
+let model: PromptEditorModel;
+const target = {
+  prompt: () => 'Oura',
+  open: (onEnd: () => void) => model.openLiveText(onEnd),
+};
+
+/** Seconds of speech arriving at the current microphone. */
+function say(seconds = 1) {
+  captures.at(-1)!.onSamples(new Float32Array(seconds * SAMPLE_RATE).fill(0.1));
+}
+
+const heard = (...texts: string[]) => ({
+  success: true,
+  data: { segments: texts.map((text, i) => ({ text, end: i + 1 })) },
+});
+const failed = {
+  success: false,
+  error: { kind: 'transcribe-failed', message: 'whisper-server answered 500.' },
+};
 
 beforeEach(() => {
   status.current = ready;
-  audio.seconds = 2;
-  audio.rms = 0.2;
-  inserted.length = 0;
-  client.transcribe
-    .mockReset()
-    .mockResolvedValue({ success: true, data: { segments: [{ text: ' hello there', end: 2 }] } });
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+  });
+  captures.length = 0;
+  startCapture.mockReset().mockImplementation(fakeCapture);
+  model = new PromptEditorModel();
+  client.transcribe.mockReset().mockResolvedValue(heard(' hello', ' there'));
   client.downloadModel.mockReset().mockResolvedValue({ success: true, data: {} });
   client.check
     .mockReset()
     .mockImplementation(async () => ({ success: true, data: status.current }));
-  recorders = [];
   openModal.mockReset().mockResolvedValue({ success: true, data: undefined });
   tracks = [{ stop: vi.fn() }];
   getUserMedia = vi.fn(async () => ({ getTracks: () => tracks }));
-  vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
   Object.defineProperty(navigator, 'mediaDevices', {
     configurable: true,
     value: { getUserMedia },
@@ -100,7 +102,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
-  vi.unstubAllGlobals();
+  model.dispose();
   vi.useRealTimers();
 });
 
@@ -119,55 +121,145 @@ async function click(name: string) {
   await act(async () => {
     button(name).click();
   });
+  await pass(0);
+}
+
+/** Lets time go by; a live pass runs after each LIVE_INTERVAL_MS. */
+async function pass(ms = LIVE_INTERVAL_MS) {
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await vi.advanceTimersByTimeAsync(ms);
   });
 }
 
-it('records on click, shows the elapsed time, and inserts the text on the second click', async () => {
+async function press(key: string) {
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key }));
+  });
+}
+
+it('shows the words while recording and finishes them on the second click', async () => {
   render(<DictationButton conversationId="c1" target={target} />);
   await click('Dictate (⌘⇧Space)');
   expect(getUserMedia).toHaveBeenCalledOnce();
   expect(button('Stop dictation')).toBeTruthy();
   expect(container.textContent).toContain('0:00');
+
+  client.transcribe.mockResolvedValue(heard(' Look at the office'));
+  say();
+  await pass();
+  expect(model.getText()).toBe('Look at the office');
+  client.transcribe.mockResolvedValue(heard(' Look at the archive', ' and'));
+  say();
+  await pass();
+  expect(model.getText()).toBe('Look at the archive and');
+  expect(dictationStore.state.kind).toBe('recording');
+
+  client.transcribe.mockResolvedValue(heard(' Look at the archive', ' and the store.'));
+  say();
   await click('Stop dictation');
-  expect(client.transcribe).toHaveBeenCalledWith({ wavBase64, prompt: 'Oura' });
-  expect(inserted).toEqual(['hello there']);
+  expect(model.getText()).toBe('Look at the archive and the store. ');
+  expect(client.transcribe).toHaveBeenLastCalledWith({
+    wavBase64: expect.any(String),
+    prompt: 'Oura',
+  });
   expect(tracks[0]!.stop).toHaveBeenCalled();
+  expect(captures[0]!.stop).toHaveBeenCalled();
   expect(button('Dictate (⌘⇧Space)')).toBeTruthy();
+});
+
+it('runs no pass while nothing is said', async () => {
+  render(<DictationButton conversationId="c1" target={target} />);
+  await click('Dictate (⌘⇧Space)');
+  await pass();
+  await pass();
+  await click('Stop dictation');
+  expect(client.transcribe).not.toHaveBeenCalled();
+  expect(model.getText()).toBe('');
 });
 
 it('counts the elapsed time while recording', async () => {
-  vi.useFakeTimers({ toFake: ['setInterval', 'Date'] });
   render(<DictationButton conversationId="c1" target={target} />);
-  await act(async () => {
-    button('Dictate (⌘⇧Space)').click();
-    await Promise.resolve();
-    await Promise.resolve();
-  });
-  await act(async () => {
-    vi.advanceTimersByTime(3_000);
-  });
+  await click('Dictate (⌘⇧Space)');
+  await pass(3_000);
   expect(container.textContent).toContain('0:03');
 });
 
-it('cancels on Escape without transcribing', async () => {
+it('removes the words on Escape, also those still on their way', async () => {
+  model.setText('keep this');
   render(<DictationButton conversationId="c1" target={target} />);
   await click('Dictate (⌘⇧Space)');
-  await act(async () => {
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-  });
-  expect(client.transcribe).not.toHaveBeenCalled();
+  say();
+  await pass();
+  expect(model.getText()).toContain('hello there');
+  const late = deferred<ReturnType<typeof heard>>();
+  client.transcribe.mockImplementation(() => late.promise);
+  say();
+  await pass();
+  await press('Escape');
+  expect(model.getText()).toBe('keep this');
   expect(tracks[0]!.stop).toHaveBeenCalled();
   expect(button('Dictate (⌘⇧Space)')).toBeTruthy();
+  late.resolve(heard(' late words'));
+  await pass();
+  expect(model.getText()).toBe('keep this');
 });
 
-it('stops the microphone when the chat goes away while recording', async () => {
+it('stops the microphone when the composer is sent, and nothing arrives after that', async () => {
   render(<DictationButton conversationId="c1" target={target} />);
   await click('Dictate (⌘⇧Space)');
+  say();
+  await pass();
+  const late = deferred<ReturnType<typeof heard>>();
+  client.transcribe.mockImplementation(() => late.promise);
+  say();
+  await pass();
+  await act(async () => model.clear());
+  expect(tracks[0]!.stop).toHaveBeenCalled();
+  expect(dictationStore.state.kind).toBe('idle');
+  late.resolve(heard(' late words'));
+  await pass();
+  expect(model.getText()).toBe('');
+});
+
+it('goes on after text the user corrected while recording', async () => {
+  const { editor } = model.attach(document.createElement('div'));
+  render(<DictationButton conversationId="c1" target={target} />);
+  await click('Dictate (⌘⇧Space)');
+  client.transcribe.mockResolvedValue(heard(' Hello Ura'));
+  say();
+  await pass();
+  await act(async () => {
+    editor.commands.insertContentAt({ from: 7, to: 10 }, 'Oura');
+  });
+  client.transcribe
+    .mockResolvedValueOnce(heard(' Hello Ura and'))
+    .mockResolvedValue(heard(' and Emdash'));
+  say();
+  await click('Stop dictation');
+  expect(model.getText()).toBe('Hello Oura and Emdash ');
+});
+
+it('finishes the text in the draft when the chat goes away while recording', async () => {
+  render(<DictationButton conversationId="c1" target={target} />);
+  await click('Dictate (⌘⇧Space)');
+  client.transcribe.mockResolvedValue(heard(' hello'));
+  say();
+  await pass();
+  client.transcribe.mockResolvedValue(heard(' hello', ' there'));
+  say();
   act(() => root.render(<div />));
   expect(tracks[0]!.stop).toHaveBeenCalled();
-  expect(client.transcribe).not.toHaveBeenCalled();
+  await pass(0);
+  expect(model.getText()).toBe('hello there ');
+  expect(dictationStore.state.kind).toBe('idle');
+});
+
+it('stops the microphone when the chat is closed for good', async () => {
+  render(<DictationButton conversationId="c1" target={target} />);
+  await click('Dictate (⌘⇧Space)');
+  say();
+  await act(async () => model.dispose());
+  expect(tracks[0]!.stop).toHaveBeenCalled();
   expect(dictationStore.state.kind).toBe('idle');
 });
 
@@ -185,9 +277,7 @@ it('disables other chats while one records', async () => {
   await act(async () => {
     container.querySelector<HTMLButtonElement>('#one button[aria-label^="Dictate"]')!.click();
   });
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
+  await pass(0);
   expect(
     container.querySelector<HTMLButtonElement>('#two button[aria-label^="Dictate"]')!.disabled
   ).toBe(true);
@@ -214,27 +304,66 @@ it('asks before downloading a missing model, then records', async () => {
 });
 
 it('inserts nothing for a recording that is too short', async () => {
-  audio.seconds = 0.3;
   render(<DictationButton conversationId="c1" target={target} />);
   await click('Dictate (⌘⇧Space)');
+  say(0.3);
   await click('Stop dictation');
   expect(client.transcribe).not.toHaveBeenCalled();
-  expect(inserted).toEqual([]);
+  expect(model.getText()).toBe('');
 });
 
-it('keeps the recording when transcription fails and sends it again on Try again', async () => {
-  client.transcribe.mockResolvedValueOnce({
-    success: false,
-    error: { kind: 'transcribe-failed', message: 'whisper-server answered 500.' },
-  });
+it('keeps the text and the recording when the last pass fails, and redoes it on Try again', async () => {
   render(<DictationButton conversationId="c1" target={target} />);
   await click('Dictate (⌘⇧Space)');
+  client.transcribe.mockResolvedValue(heard(' hello'));
+  say();
+  await pass();
+  client.transcribe.mockResolvedValue(failed);
+  say();
   await click('Stop dictation');
   expect(document.body.textContent).toContain('whisper-server answered 500.');
+  expect(model.getText()).toBe('hello');
+  client.transcribe.mockResolvedValue(heard(' hello', ' there'));
   await click('Try again');
-  expect(client.transcribe).toHaveBeenCalledTimes(2);
-  expect(client.transcribe).toHaveBeenLastCalledWith({ wavBase64, prompt: 'Oura' });
-  expect(inserted).toEqual(['hello there']);
+  expect(model.getText()).toBe('hello there ');
+  expect(dictationStore.state.kind).toBe('idle');
+});
+
+it('stops live updates after a failed one, and the last pass covers it all', async () => {
+  render(<DictationButton conversationId="c1" target={target} />);
+  await click('Dictate (⌘⇧Space)');
+  client.transcribe.mockResolvedValue(failed);
+  say();
+  await pass();
+  say();
+  await pass();
+  expect(client.transcribe).toHaveBeenCalledOnce();
+  expect(dictationStore.state.kind).toBe('recording');
+  client.transcribe.mockResolvedValue(heard(' hello', ' there'));
+  await click('Stop dictation');
+  expect(model.getText()).toBe('hello there ');
+});
+
+it('keeps the text when the failed recording is dismissed', async () => {
+  render(<DictationButton conversationId="c1" target={target} />);
+  await click('Dictate (⌘⇧Space)');
+  client.transcribe.mockResolvedValue(heard(' hello'));
+  say();
+  await pass();
+  client.transcribe.mockRejectedValue(new Error('connection lost'));
+  say();
+  await click('Stop dictation');
+  expect(document.body.textContent).toContain('connection lost');
+  await act(async () => dictationStore.dismiss());
+  expect(model.getText()).toBe('hello ');
+});
+
+it('reports a microphone that cannot be read and lets go of it', async () => {
+  startCapture.mockRejectedValue(new Error('no audio thread'));
+  render(<DictationButton conversationId="c1" target={target} />);
+  await click('Dictate (⌘⇧Space)');
+  expect(document.body.textContent).toContain('no audio thread');
+  expect(tracks[0]!.stop).toHaveBeenCalled();
 });
 
 it('points to System Settings when the microphone is denied', async () => {
@@ -264,7 +393,7 @@ it('toggles with Cmd/Ctrl+Shift+Space while the composer has focus', async () =>
       </div>
     );
     const editor = container.querySelector<HTMLElement>('[data-testid="prompt-editor"]')!;
-    const press = async () => {
+    const toggle = async () => {
       await act(async () => {
         editor.dispatchEvent(
           new KeyboardEvent('keydown', {
@@ -278,18 +407,17 @@ it('toggles with Cmd/Ctrl+Shift+Space while the composer has focus', async () =>
           })
         );
       });
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      });
+      await pass(0);
     };
     await act(async () => {
       editor.focus();
     });
-    await press();
+    await toggle();
     expect(dictationStore.state.kind).toBe('recording');
-    await press();
+    say();
+    await toggle();
     expect(client.transcribe).toHaveBeenCalledOnce();
-    expect(inserted).toEqual(['hello there']);
+    expect(model.getText()).toBe('hello there ');
   } finally {
     detach();
   }
@@ -303,12 +431,6 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-async function flush() {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-}
-
 it('opens the microphone once when the mic is pressed twice while it opens', async () => {
   const media = deferred<{ getTracks: () => typeof tracks }>();
   getUserMedia.mockImplementation(() => media.promise);
@@ -318,7 +440,7 @@ it('opens the microphone once when the mic is pressed twice while it opens', asy
     button('Dictate (⌘⇧Space)').click();
   });
   media.resolve({ getTracks: () => tracks });
-  await flush();
+  await pass(0);
   expect(getUserMedia).toHaveBeenCalledOnce();
   expect(dictationStore.state.kind).toBe('recording');
 });
@@ -331,7 +453,7 @@ it('does not open the microphone for a chat that went away during the download',
   await click('Dictate (⌘⇧Space)');
   render(<div />);
   download.resolve({ success: true, data: {} });
-  await flush();
+  await pass(0);
   expect(getUserMedia).not.toHaveBeenCalled();
   expect(dictationStore.state.kind).toBe('idle');
 });
@@ -343,9 +465,9 @@ it('stops a microphone that opens after its chat went away', async () => {
   await click('Dictate (⌘⇧Space)');
   render(<div />);
   media.resolve({ getTracks: () => tracks });
-  await flush();
+  await pass(0);
   expect(tracks[0]!.stop).toHaveBeenCalled();
-  expect(recorders).toHaveLength(0);
+  expect(captures).toHaveLength(0);
   expect(dictationStore.state.kind).toBe('idle');
 });
 
@@ -359,36 +481,42 @@ it('looks for whisper-server again when it was missing', async () => {
   expect(button('Stop dictation')).toBeTruthy();
 });
 
-it('sends Try again to the chat as it is now after leaving and coming back', async () => {
-  client.transcribe.mockResolvedValueOnce({
-    success: false,
-    error: { kind: 'transcribe-failed', message: 'whisper-server answered 500.' },
-  });
+it('tries again in the same draft after leaving and coming back', async () => {
   render(<DictationButton conversationId="c1" target={target} />);
   await click('Dictate (⌘⇧Space)');
+  say();
+  client.transcribe.mockResolvedValueOnce(failed);
   await click('Stop dictation');
   render(<div />);
-  const again: string[] = [];
-  render(
-    <DictationButton
-      conversationId="c1"
-      target={{ prompt: () => 'Oura', insert: (text) => again.push(text) }}
-    />
-  );
+  render(<DictationButton conversationId="c1" target={{ ...target }} />);
   await click('Try again');
-  expect(again).toEqual(['hello there']);
-  expect(inserted).toEqual([]);
+  expect(model.getText()).toBe('hello there ');
 });
 
-it('transcribes what it has when the recorder stops by itself', async () => {
+it('lets go of a microphone whose chat went away while it was being set up', async () => {
+  const setup = deferred<void>();
+  startCapture.mockImplementation(async (stream: unknown, callbacks: FakeCapture) => {
+    await setup.promise;
+    return await fakeCapture(stream, callbacks);
+  });
   render(<DictationButton conversationId="c1" target={target} />);
   await click('Dictate (⌘⇧Space)');
-  await act(async () => {
-    recorders[0]!.stop();
-  });
-  await flush();
+  render(<div />);
+  setup.resolve();
+  await pass(0);
+  expect(captures[0]!.stop).toHaveBeenCalled();
+  expect(tracks[0]!.stop).toHaveBeenCalled();
+  expect(dictationStore.state.kind).toBe('idle');
+});
+
+it('finishes what it has when the input device goes away', async () => {
+  render(<DictationButton conversationId="c1" target={target} />);
+  await click('Dictate (⌘⇧Space)');
+  say();
+  await act(async () => captures[0]!.onEnded());
+  await pass(0);
   expect(client.transcribe).toHaveBeenCalledOnce();
-  expect(inserted).toEqual(['hello there']);
+  expect(model.getText()).toBe('hello there ');
   expect(tracks[0]!.stop).toHaveBeenCalled();
   expect(button('Dictate (⌘⇧Space)')).toBeTruthy();
 });

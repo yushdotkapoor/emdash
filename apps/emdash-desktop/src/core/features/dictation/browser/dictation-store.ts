@@ -1,17 +1,28 @@
+import { ok } from '@emdash/shared';
+import type { LiveText } from '@emdash/ui/react/components';
 import { makeAutoObservable, observable, runInAction } from 'mobx';
 import { openModal } from '@core/manifests/browser/modal-api';
 import { getMementoClient, type MementoHandle } from '@core/primitives/mementos/browser';
 import { appSubject } from '@core/primitives/subjects/api';
 import type { DictationStatus } from '../api/contract';
 import { dictationWordsMemento, type DictationWordsState } from '../contributions/mementos';
-import { toBase64, toWav16kMono } from './audio';
+import { toBase64 } from './audio';
+import { startCapture, type Capture } from './capture';
 import { getDictationClient } from './client';
+import { LiveTranscript } from './live-transcript';
 
 export const MAX_RECORDING_MS = 300_000;
-const MIN_SECONDS = 0.5;
-const SILENCE_RMS = 0.01;
+/** From the start of one live pass to the start of the next. */
+export const LIVE_INTERVAL_MS = 1_000;
 
-export type DictationTarget = { prompt: () => string; insert: (text: string) => void };
+export type DictationTarget = {
+  prompt: () => string;
+  /** Opens the text at the composer's cursor; `onEnd` runs when the composer drops it. */
+  open: (onEnd: () => void) => LiveText;
+};
+
+/** One recording and the text it is becoming. Kept after a failed last pass, for a retry. */
+type Session = { conversationId: string; transcript: LiveTranscript; text: LiveText };
 
 export type DictationState =
   | { kind: 'idle' }
@@ -41,21 +52,18 @@ function microphoneMessage(error: unknown): string {
 
 /**
  * One dictation at a time across the app: recording, turning the audio into text on this
- * computer, and handing the text to the chat that asked. The user's own word list lives
- * in the `dictation.words` memento.
+ * computer, and showing the text in the composer that asked while the user speaks. The
+ * user's own word list lives in the `dictation.words` memento.
  */
 class DictationStore {
   state: DictationState = { kind: 'idle' };
   now = Date.now();
-  private recorder: MediaRecorder | undefined = undefined;
   private stream: MediaStream | undefined = undefined;
-  private chunks: Blob[] = [];
-  private target: DictationTarget | undefined = undefined;
-  private lastWav: Uint8Array | undefined = undefined;
+  private capture: Capture | undefined = undefined;
+  private session: Session | undefined = undefined;
+  private livePass: ReturnType<typeof setTimeout> | undefined = undefined;
   private ticker: ReturnType<typeof setInterval> | undefined = undefined;
   private autoStop: ReturnType<typeof setTimeout> | undefined = undefined;
-  /** Settles when the recorder has stopped and its audio has been handled. */
-  private done: Promise<void> | undefined = undefined;
   /** Bumped by every start and by cancel, so work for an older press is dropped. */
   private generation = 0;
   private handle: MementoHandle<DictationWordsState> | undefined = undefined;
@@ -64,26 +72,22 @@ class DictationStore {
   constructor() {
     makeAutoObservable<
       DictationStore,
-      | 'recorder'
       | 'stream'
-      | 'chunks'
-      | 'target'
-      | 'lastWav'
+      | 'capture'
+      | 'session'
+      | 'livePass'
       | 'ticker'
       | 'autoStop'
-      | 'done'
       | 'generation'
       | 'handle'
       | 'memory'
     >(this, {
-      recorder: false,
       stream: false,
-      chunks: false,
-      target: false,
-      lastWav: false,
+      capture: false,
+      session: false,
+      livePass: false,
       ticker: false,
       autoStop: false,
-      done: false,
       generation: false,
       handle: observable.ref,
       memory: observable.ref,
@@ -125,9 +129,9 @@ class DictationStore {
       return;
     }
     if (state.kind === 'preparing' || state.kind === 'transcribing') return;
+    this.dismiss();
     const generation = ++this.generation;
     const live = () => generation === this.generation;
-    this.target = target;
     this.state = { kind: 'preparing', conversationId };
     try {
       let current = status;
@@ -177,39 +181,74 @@ class DictationStore {
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
-      this.record(conversationId, generation, stream);
+      this.stream = stream;
+      const prompt = target.prompt();
+      const transcript = new LiveTranscript({
+        transcribe: async (wav) => {
+          const client = await getDictationClient();
+          const result = await client.transcribe({ wavBase64: toBase64(wav), prompt });
+          return result.success ? ok(result.data.segments) : result;
+        },
+        show: (text) => this.session?.text.set(text) ?? true,
+      });
+      let capture: Capture;
+      try {
+        capture = await startCapture(stream, {
+          onSamples: (samples) => transcript.add(samples),
+          // The input device went away.
+          onEnded: () => void this.stop(),
+        });
+      } catch (error) {
+        if (live()) {
+          this.release();
+          this.fail(conversationId, microphoneMessage(error), false);
+        }
+        return;
+      }
+      if (!live()) {
+        capture.stop();
+        return;
+      }
+      this.capture = capture;
+      this.record({ conversationId, transcript, text: target.open(() => this.cancel()) });
     } catch (error) {
       if (live()) {
+        this.release();
         this.fail(conversationId, error instanceof Error ? error.message : String(error), false);
       }
     }
   }
 
+  /** Drops the recording and takes its text out of the composer. */
   cancel(): void {
     this.generation++;
-    const recorder = this.recorder;
     this.release();
-    // Its onstop sees the new generation and drops the audio.
-    if (recorder && recorder.state !== 'inactive') recorder.stop();
-    this.target = undefined;
+    this.close()?.text.discard();
     this.state = { kind: 'idle' };
   }
 
-  /** Sends the kept recording again, to `target` when given (the chat as it is now). */
-  async retry(target?: DictationTarget): Promise<void> {
+  /** The chat went off screen: its microphone stops and the text is finished in its draft. */
+  leave(conversationId: string): void {
     const state = this.state;
-    if (state.kind !== 'error' || !this.lastWav) return;
-    if (target) this.target = target;
-    await this.transcribe(state.conversationId, this.lastWav);
+    if (state.kind === 'idle' || state.conversationId !== conversationId) return;
+    if (state.kind === 'preparing') this.cancel();
+    else if (state.kind === 'recording') void this.stop();
   }
 
+  /** Transcribes the rest of a recording whose last pass failed. */
+  async retry(): Promise<void> {
+    if (this.state.kind === 'error' && this.session) await this.finish(this.session);
+  }
+
+  /** Closes the error; the text that was already shown stays. */
   dismiss(): void {
-    if (this.state.kind === 'error') this.state = { kind: 'idle' };
+    if (this.state.kind !== 'error') return;
+    this.close()?.text.finish();
+    this.state = { kind: 'idle' };
   }
 
   resetForTests(): void {
     this.cancel();
-    this.lastWav = undefined;
     this.handle = undefined;
     this.memory = dictationWordsMemento.default;
   }
@@ -227,91 +266,75 @@ class DictationStore {
     runInAction(() => (this.state = { kind: 'error', conversationId, message, canRetry }));
   }
 
-  private record(conversationId: string, generation: number, stream: MediaStream): void {
-    const recorder = new MediaRecorder(stream);
-    this.chunks = [];
-    recorder.ondataavailable = (event) => {
-      if (event.data.size > 0) this.chunks.push(event.data);
-    };
-    // Set before start: the recorder also stops by itself, when the input device goes away.
-    this.done = new Promise<void>((resolve) => {
-      recorder.onstop = () => resolve(this.finish(conversationId, generation, recorder));
-    });
-    this.stream = stream;
-    this.recorder = recorder;
-    recorder.start();
+  private record(session: Session): void {
+    this.session = session;
     this.now = Date.now();
-    this.state = { kind: 'recording', conversationId, startedAt: this.now };
+    this.state = {
+      kind: 'recording',
+      conversationId: session.conversationId,
+      startedAt: this.now,
+    };
     this.ticker = setInterval(() => runInAction(() => (this.now = Date.now())), 250);
     this.autoStop = setTimeout(() => void this.stop(), MAX_RECORDING_MS);
+    this.scheduleLivePass(session, LIVE_INTERVAL_MS);
+  }
+
+  private scheduleLivePass(session: Session, delayMs: number): void {
+    this.livePass = setTimeout(async () => {
+      const startedAt = Date.now();
+      // After a failure the last pass covers everything, and reports it if it fails too.
+      if ((await this.update(session)) !== undefined) return;
+      if (this.session !== session || this.state.kind !== 'recording') return;
+      this.scheduleLivePass(session, Math.max(0, startedAt + LIVE_INTERVAL_MS - Date.now()));
+    }, delayMs);
+  }
+
+  /** Gives the error message when the pass failed. */
+  private async update(session: Session): Promise<string | undefined> {
+    try {
+      const result = await session.transcript.update();
+      return result.success ? undefined : result.error.message;
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
   }
 
   private async stop(): Promise<void> {
-    const recorder = this.recorder;
-    if (this.state.kind !== 'recording' || !recorder) return;
-    if (recorder.state !== 'inactive') recorder.stop();
-    await this.done;
-  }
-
-  private async finish(
-    conversationId: string,
-    generation: number,
-    recorder: MediaRecorder
-  ): Promise<void> {
-    if (generation !== this.generation) return;
-    const blob = new Blob(this.chunks, { type: recorder.mimeType });
+    if (this.state.kind !== 'recording' || !this.session) return;
     this.release();
-    runInAction(() => (this.state = { kind: 'transcribing', conversationId }));
-    let audio: Awaited<ReturnType<typeof toWav16kMono>>;
-    try {
-      audio = await toWav16kMono(blob);
-    } catch (error) {
-      if (generation === this.generation) {
-        this.fail(conversationId, `The recording could not be read: ${String(error)}`, false);
-      }
-      return;
-    }
-    if (generation !== this.generation) return;
-    if (audio.seconds < MIN_SECONDS || audio.rms < SILENCE_RMS) {
-      runInAction(() => (this.state = { kind: 'idle' }));
-      return;
-    }
-    await this.transcribe(conversationId, audio.wav);
+    await this.finish(this.session);
   }
 
-  private async transcribe(conversationId: string, wav: Uint8Array): Promise<void> {
-    const generation = this.generation;
-    const target = this.target;
-    this.lastWav = wav;
-    runInAction(() => (this.state = { kind: 'transcribing', conversationId }));
-    try {
-      const client = await getDictationClient();
-      const result = await client.transcribe({
-        wavBase64: toBase64(wav),
-        prompt: target?.prompt() ?? '',
-      });
-      if (generation !== this.generation) return;
-      if (!result.success) {
-        this.fail(conversationId, result.error.message, true);
-        return;
-      }
-      this.lastWav = undefined;
-      runInAction(() => (this.state = { kind: 'idle' }));
-      const text = result.data.segments.map((segment) => segment.text).join('');
-      if (text.trim()) target?.insert(text.replace(/\s+/g, ' ').trim());
-    } catch (error) {
-      if (generation === this.generation) {
-        this.fail(conversationId, error instanceof Error ? error.message : String(error), true);
-      }
+  private async finish(session: Session): Promise<void> {
+    runInAction(
+      () => (this.state = { kind: 'transcribing', conversationId: session.conversationId })
+    );
+    const failure = await this.update(session);
+    if (this.session !== session) return;
+    if (failure !== undefined) {
+      this.fail(session.conversationId, failure, true);
+      return;
     }
+    this.close()?.text.finish();
+    runInAction(() => (this.state = { kind: 'idle' }));
+  }
+
+  /** Ends the session: nothing more is shown for it. */
+  private close(): Session | undefined {
+    const session = this.session;
+    this.session = undefined;
+    session?.transcript.close();
+    return session;
   }
 
   private release(): void {
     clearInterval(this.ticker);
     clearTimeout(this.autoStop);
+    clearTimeout(this.livePass);
+    this.capture?.stop();
+    this.capture = undefined;
     this.stream?.getTracks().forEach((track) => track.stop());
     this.stream = undefined;
-    this.recorder = undefined;
   }
 }
 

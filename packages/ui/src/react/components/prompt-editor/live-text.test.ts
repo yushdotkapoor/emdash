@@ -36,6 +36,21 @@ describe('live text', () => {
     expect(model.getText()).toBe('one two ');
   });
 
+  it('goes on when the draft leaves the screen and comes back', () => {
+    model = new PromptEditorModel({ text: 'Hi' });
+    const view = model.attach(document.createElement('div'));
+    view.editor.commands.setTextSelection(3);
+    const live = model.openLiveText(() => {});
+    live.set('one');
+    view.detach();
+    live.set('one two');
+    expect(model.getText()).toBe('Hi one two');
+    model.attach(document.createElement('div'));
+    live.set('one two three');
+    live.finish();
+    expect(model.getText()).toBe('Hi one two three ');
+  });
+
   it('puts a space after the word it follows, and only there', () => {
     open('Hello');
     const live = model.openLiveText(() => {});

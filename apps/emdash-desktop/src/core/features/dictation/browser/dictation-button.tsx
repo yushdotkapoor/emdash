@@ -18,7 +18,7 @@ function formatElapsed(ms: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-/** The mic in a chat's composer: click to talk, click again to put the text at the cursor. */
+/** The mic in a chat's composer: click to talk; the words appear at the cursor until the next click. */
 export const DictationButton = observer(function DictationButton({
   conversationId,
   target,
@@ -62,16 +62,7 @@ export const DictationButton = observer(function DictationButton({
     return () => window.removeEventListener('keydown', onKey, true);
   }, [recording]);
 
-  // A chat that goes away while it records or transcribes takes its dictation with it.
-  useEffect(
-    () => () => {
-      const current = dictationStore.state;
-      if (current.kind !== 'idle' && current.kind !== 'error') {
-        if (current.conversationId === conversationId) dictationStore.cancel();
-      }
-    },
-    [conversationId]
-  );
+  useEffect(() => () => dictationStore.leave(conversationId), [conversationId]);
 
   const label = recording ? 'Stop dictation' : `Dictate (${SHORTCUT})`;
   return (
@@ -119,7 +110,7 @@ export const DictationButton = observer(function DictationButton({
                 <Button
                   size="xs"
                   aria-label="Try again"
-                  onClick={() => void dictationStore.retry(target)}
+                  onClick={() => void dictationStore.retry()}
                 >
                   Try again
                 </Button>
