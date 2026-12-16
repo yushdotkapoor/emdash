@@ -914,3 +914,76 @@ it('trims, dedupes case-insensitively and drops blank or over-40-character entri
 - [ ] **Step 5:** Add a seams entry `['sidebar task rows show their agents', '${desktop}/core/features/workbench/browser/sidebar/task-item.tsx', '<StackedAgentLogos stats={taskConversationStats(task)} />']` and add "agent logo" to the `task-item.tsx` hook row's purpose in the README. Run `pnpm exec vitest run --project node src/core/features/project-agent/node/seams.test.ts`. Expected: PASS.
 - [ ] **Step 6:** Format, lint and both typechecks on the touched paths. Expected: clean apart from the known SSH TS2352 and sidebar lint warnings.
 - [ ] **Step 7:** Commit `feat(sidebar): show the agents of each task before its name`.
+
+# Live voice input (spec 5.21, added 2026-12-16)
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Words appear in the chat composer while the user talks and correct themselves in place.
+
+**Architecture:** The renderer captures raw 16 kHz samples with an AudioWorklet. `LiveTranscript` sends the unsettled audio to the existing `dictation.transcribe` call about once a second and joins the timed segments it returns. The text goes through a new `LiveText` range on `PromptEditorModel`, which survives edits, tab switches and undo.
+
+**Tech stack:** Web Audio, TipTap/ProseMirror, MobX, zod Wire contracts, whisper.cpp `verbose_json`, Vitest (`node`, `browser`; jsdom in `packages/ui`).
+
+**Spec:** `docs/superpowers/specs/2026-12-04-project-agent-design/README.md`, section 5.21 (and 5.19 where it does not differ). Paths are relative to `apps/emdash-desktop/` unless they start with `packages/` or `agents/`.
+
+## Global constraints (live voice)
+
+- Pass interval 1000 ms, start to start. Settle after 20 s of open audio, keeping at least the last 5 s open. Keep at most 1 s of quiet. Quiet: RMS under 0.005 per captured block. A pass needs one half second at RMS 0.01 or more.
+- Helper request: `response_format=verbose_json` and `no_language_probabilities=true`; everything else as in 5.19.
+- The recording limit (300 s), the shortcut, the labels and the error copy do not change. No audio on disk. No new dependencies.
+- Upstream edits: `prompt-editor-model.ts` (one method, three one-line calls), one type export, and the existing panel line.
+
+## Review Focus (live voice)
+
+1. The user types, deletes or presses Shift+Enter inside or at the end of the live text while it updates: nothing they typed is overwritten, and new words follow it. Tests in W1 and W3.
+2. The user presses Enter to send while recording: the sent text is what was shown, the microphone stops at once, and no late words land in the emptied composer. Tests in W1 and W4.
+3. A long recording with pauses: no repeated or missing sentences where text is settled, no invented words in the pauses. Tests in W3; checked with the real model in W5.
+4. The helper fails mid-recording or on the last pass: the shown text stays and Try again adds what is missing once. Tests in W3 and W4.
+5. Leaving the chat while recording: the microphone stops and the draft holds the finished text. Test in W4.
+
+---
+
+### Task W1: Live text in the composer
+
+**Files:** Create `packages/ui/src/react/components/prompt-editor/live-text.ts`, `live-text.test.ts`. Modify `prompt-editor-model.ts`, `packages/ui/src/react/components/index.ts`.
+
+**Interfaces:** Produces `PromptEditorModel.openLiveText(onEnd: () => void): LiveText` and `interface LiveText { set(text: string): boolean; finish(): void; discard(): void }`. `set` is false when the user changed the text since the last `set`: it is theirs, and the next `set` starts after it. `onEnd` runs when the model replaces its whole content or is disposed.
+
+- [ ] **Step 1:** Tests, all on a detached model and repeated on an attached one where focus or the caret matters: text replaced in place; typing before and after the range; a leading space after a word; an edit inside and at the end makes `set` return false and the next text follows it; a caret in the unchanged part stays; a selection is replaced and `discard` restores it; text that looks like HTML stays text; `finish` adds a space and one undo removes the dictation; `clear`, `setText` and `dispose` call `onEnd` once and later calls change nothing.
+- [ ] **Step 2:** `pnpm exec vitest run src/react/components/prompt-editor` in `packages/ui`. Expected: the new tests FAIL.
+- [ ] **Step 3:** Implement with the editor's `transaction` event and position mapping; replace only from the first character that differs, with `addToHistory: false`.
+- [ ] **Step 4:** Rerun. Expected: PASS. Commit `feat(ui): let text arrive live in the prompt editor`.
+
+### Task W2: Timed segments from the helper
+
+**Files:** Modify `src/core/features/dictation/api/contract.ts`, `node/whisper-helper.ts`, `node/dictation-service.ts`, `node/wire-controller.ts` and their tests.
+
+**Interfaces:** Produces `type DictationSegment = { text: string; end: number }` (`end` in seconds) and `transcribe` data `{ segments: DictationSegment[] }`.
+
+- [ ] **Step 1:** Helper test: the request fields above; `[{ text: ' was restart', end: 19.19 }, { text: 'ed, it', end: 21.12 }]` comes back unchanged; a body without `segments` is `transcribe-failed`. Run the node tests. Expected: FAIL.
+- [ ] **Step 2:** Implement. Rerun. Expected: PASS. Commit `feat(dictation): return timed segments`.
+
+### Task W3: Live transcript and capture
+
+**Files:** Create `src/core/features/dictation/browser/live-transcript.ts`, `live-transcript.test.ts`, `capture.ts`, `capture.browser.test.ts`. Modify `browser/audio.ts`.
+
+**Interfaces:** Consumes `DictationSegment`. Produces `new LiveTranscript({ transcribe(wav), show(text): boolean })` with `add(samples)`, `update(): Promise<Result<void, { message: string }>>` (calls queue) and `close()`; and `startCapture(stream, { onSamples, onEnded }): Promise<{ stop(): void }>`.
+
+- [ ] **Step 1:** Transcript tests: nothing sent for quiet or for no new audio; segments joined without splitting words; text settled at a sentence end with its audio dropped and never sent again; `show` returning false goes on with only the audio after the last shown pass; long quiet cut to 1 s; a failed update keeps the audio for the next; nothing shown after `close`. Capture test in the browser project: a 440 Hz tone from a 48 kHz context arrives as 16 kHz samples with the same pitch, and stops.
+- [ ] **Step 2:** Run. Expected: FAIL. Implement. Rerun. Expected: PASS. Commit `feat(dictation): transcribe recent audio while recording`.
+
+### Task W4: Live dictation in the chat
+
+**Files:** Modify `browser/dictation-store.ts`, `browser/dictation-button.tsx`, `contributions/browser/chat-dictation.tsx`, `src/core/features/conversations/browser/acp/acp-chat-panel.tsx`, `src/renderer/tests/browser/dictation-button.test.tsx`.
+
+**Interfaces:** `type DictationTarget = { prompt: () => string; open: (onEnd: () => void) => LiveText }`. The panel line becomes `<ChatDictation chat={store} />`.
+
+- [ ] **Step 1:** Rewrite the button tests on a real `PromptEditorModel` and a fake capture: text shows before stop; stop runs a last pass; Esc removes the text; `clear()` while recording stops the microphone and nothing arrives later; leaving the chat finishes the draft; a failed live pass then a good last pass; a failed last pass then Try again; the existing start, download, permission, shortcut and race tests still hold.
+- [ ] **Step 2:** Run. Expected: the live tests FAIL. Implement. Rerun. Expected: PASS. Commit `feat(dictation): show words while talking`.
+
+### Task W5: Docs, gate and real-model check
+
+- [ ] **Step 1:** Update the hook rows and the Voice input section of `agents/integrations/project-agent/README.md`, and `seams.test.ts` (panel line, `openLiveText`).
+- [ ] **Step 2:** Format, lint and typecheck the app and `packages/ui`; the node, main-db and browser tests of dictation, conversations and project-agent; `pnpm run test:project-agent`. Expected: clean apart from the known SSH TS2352 and sidebar lint warnings.
+- [ ] **Step 3:** With the model already on this Mac, feed 90 s of synthetic speech with pauses through `LiveTranscript` and `createWhisperHelper` at real speed steps. Expected: every sentence once, no split words, each pass under 1 s, no `whisper-server` left.

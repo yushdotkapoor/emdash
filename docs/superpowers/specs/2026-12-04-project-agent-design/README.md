@@ -751,8 +751,9 @@ service), and the user took the recommended approach below.
   editor's `insertMention` with `insertText`, which inserts plain text at the cursor. The
   hooks (the panel, the contract and controller manifests, the scope catalog, the
   bootstrap) go in the hook list of `agents/integrations/project-agent/README.md`.
-- Not covered: words appearing live while talking, voice commands, other languages,
-  terminal (PTY) chats, cloud models.
+- Not covered: voice commands, other languages, terminal (PTY) chats, cloud models. Words
+  appearing while talking were left out here and added on 2026-12-16: see 5.21, which
+  replaces this section where the two differ (recording, inserting, cancelling).
 
 ### 5.20 Agent logos in the sidebar and the Tasks panel (added 2026-12-12)
 
@@ -771,6 +772,39 @@ the left sidebar and the Tasks panel's worker list do not.
 - **Upstream hook.** The sidebar task row (`task-item.tsx`) gains one line; it goes in the
   hook list of `agents/integrations/project-agent/README.md` and the seams guard.
 - Not covered: logos in the command palette or other lists that already show them.
+
+### 5.21 Live voice input (added 2026-12-16)
+
+Why: the user does not want to stop the recording before seeing any text. Words must appear
+in the composer while they talk.
+
+- **Approaches.** (1) Picked by the user: keep the same model and helper and transcribe the
+  recent audio again about once a second, correcting the text in place. Measured on this Mac
+  with synthetic speech: 0.3 s per pass for a short clip, 0.5 s for 28 s of audio. (2) A
+  preview strip above the composer: reading in one place, editing in another. (3) A
+  streaming-only model: a new engine, probably without the word hints.
+- **Live text.** Words go in where the cursor was when recording started (a selection is
+  replaced) and the last ones may change as more is heard. The composer takes focus, so
+  Enter sends. Typing anywhere else leaves both alone. When the user changes the live text
+  itself it becomes theirs: it is not corrected again, and new words go on after it. The
+  whole dictation is one undo step.
+- **Long recordings.** Once the audio not yet settled passes 20 s, sentences that ended at
+  least 5 s ago are locked in and their audio is dropped, so a pass stays under 30 s of
+  audio, Whisper's window. Quiet longer than 1 s is cut out before the model hears it,
+  because Whisper invents words for silence; nothing is sent while nobody speaks.
+- **Stop** (mic, shortcut, the 5 minute limit, or the input device going away) runs one last
+  pass. If it fails, the text so far stays and "Try again" redoes the rest. A failed pass
+  during the recording ends live updates only; the last pass covers what is missing.
+- **Esc** removes the live text of that recording and brings back a replaced selection.
+- **Sending while recording** sends what is on screen and stops the microphone. So does
+  anything else that replaces the whole composer.
+- **Leaving the chat** stops the recording like the mic does: the text finishes in that
+  chat's draft (my call: 5.19 dropped it, but now the user has already seen it).
+- **Segments.** The helper returns timed segments, whose text carries its own leading space.
+  Joining them as they come also fixes words split in two ("restart ed").
+- **Upstream hooks.** `PromptEditorModel` in `packages/ui` gains `openLiveText`, and its
+  `clear`, `setText` and `dispose` end it; the range itself lives in a fork file beside it.
+- Not covered: marking unsettled words with a colour, other languages, voice commands.
 
 ## 6. Security
 
