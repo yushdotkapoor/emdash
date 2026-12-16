@@ -834,18 +834,21 @@ as much as `xhigh`. Work has to finish, so the saving goes to first tries, not t
 
 ### 5.23 The mic key (added 2026-12-16)
 
-Why: the user wants the mic key (F5) to start voice input in Emdash, not macOS dictation.
+Why: the user wants the mic key (F5) to start voice input in an Emdash chat, not macOS dictation.
+In a terminal there is no chat to type into, and macOS dictation works there, so it keeps the key.
 
-- **Approaches.** (1) Picked: while Emdash is in front, remap the key to F20 with macOS's
+- **Approaches.** (1) Picked: while a chat can use it, remap the key to F20 with macOS's
   `hidutil`. No permission, no dependency, and other apps keep the key. (2) An event tap: needs
   the Accessibility permission and a native module. (3) Ask the user to change the dictation
   shortcut in System Settings: macOS still keeps the key to itself.
-- **Use.** The key starts and stops dictation from anywhere in the window, in the chat on screen
-  that was used last. While recording it stops that recording. Behind a dialog, or with no chat
-  on screen, it does nothing.
+- **Use.** The key starts and stops dictation in the chat on screen that was used last, from
+  anywhere in the window but a terminal. While recording it stops that recording, wherever the
+  focus is.
+- **When macOS keeps it.** With the focus in a terminal, with no chat on screen, or with the chat
+  behind a dialog. The renderer tells the main process each time this changes (`setMicKey`).
 - **Other remaps** on the keyboard are kept. If the mic key already has another job, or two
   keyboards have different remaps, Emdash leaves them alone.
-- **Giving it back.** When another app comes to the front and on quit. After a crash the key
+- **Giving it back.** Also when another app comes to the front and on quit. After a crash the key
   stays F20 until Emdash starts again or the Mac restarts, as `hidutil` remaps do not survive a
   restart.
 

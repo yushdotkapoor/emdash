@@ -36,8 +36,12 @@ function fakeHidutil(keyboards: Record<string, Pair[] | null>) {
 let app: EventEmitter & { isActive: () => boolean };
 const front = () => app.emit('did-become-active');
 const back = () => app.emit('did-resign-active');
-const bind = (run: Parameters<typeof bindMicKey>[0]['run']) =>
-  bindMicKey({ app: app as unknown as MicKeyApp, run, logger: noopLogger });
+/** Bound, with a chat on screen that can use the key. */
+function bind(run: Parameters<typeof bindMicKey>[0]['run'], usable = true) {
+  const micKey = bindMicKey({ app: app as unknown as MicKeyApp, run, logger: noopLogger });
+  if (usable) micKey.setUsable(true);
+  return micKey;
+}
 
 beforeEach(() => {
   app = Object.assign(new EventEmitter(), { isActive: () => false });
@@ -47,33 +51,51 @@ describe('bindMicKey', () => {
   it('turns the mic key into F20 while the app is in front, and gives it back', async () => {
     const keyboards: Record<string, Pair[] | null> = { a: null };
     const { run } = fakeHidutil(keyboards);
-    const release = bind(run);
+    const micKey = bind(run);
     front();
     await vi.waitFor(() => expect(keyboards.a).toEqual([[MIC, F20]]));
     back();
     await vi.waitFor(() => expect(keyboards.a).toEqual([]));
-    await release();
+    await micKey.dispose();
   });
 
   it('takes the key at once when the app is already in front, and gives it back on quit', async () => {
     app.isActive = () => true;
     const keyboards: Record<string, Pair[] | null> = { a: [] };
-    const release = bind(fakeHidutil(keyboards).run);
+    const micKey = bind(fakeHidutil(keyboards).run);
     await vi.waitFor(() => expect(keyboards.a).toEqual([[MIC, F20]]));
-    await release();
+    await micKey.dispose();
     expect(keyboards.a).toEqual([]);
     front();
     await Promise.resolve();
     expect(keyboards.a).toEqual([]);
   });
 
+  it('leaves the key to macOS while no chat can use it', async () => {
+    app.isActive = () => true;
+    const keyboards: Record<string, Pair[] | null> = { a: [] };
+    const { run, writes } = fakeHidutil(keyboards);
+    const micKey = bind(run, false);
+    await vi.waitFor(() => expect(run).toHaveBeenCalled());
+    front();
+    micKey.setUsable(true);
+    await vi.waitFor(() => expect(keyboards.a).toEqual([[MIC, F20]]));
+    expect(writes()).toBe(1);
+    micKey.setUsable(false);
+    await vi.waitFor(() => expect(keyboards.a).toEqual([]));
+    back();
+    micKey.setUsable(true);
+    await micKey.dispose();
+    expect(writes()).toBe(2);
+  });
+
   it('keeps the remaps the user has', async () => {
     const capsToEscape: Pair = [0x700000039, 0x700000029];
     const keyboards: Record<string, Pair[] | null> = { a: [capsToEscape] };
-    const release = bind(fakeHidutil(keyboards).run);
+    const micKey = bind(fakeHidutil(keyboards).run);
     front();
     await vi.waitFor(() => expect(keyboards.a).toEqual([capsToEscape, [MIC, F20]]));
-    await release();
+    await micKey.dispose();
     expect(keyboards.a).toEqual([capsToEscape]);
   });
 
@@ -83,30 +105,30 @@ describe('bindMicKey', () => {
   ])('leaves the keyboard alone when %s', async (_why, keyboards) => {
     const before = structuredClone(keyboards);
     const { run, writes } = fakeHidutil(keyboards);
-    const release = bind(run);
+    const micKey = bind(run);
     front();
-    await release();
+    await micKey.dispose();
     expect(writes()).toBe(0);
     expect(keyboards).toEqual(before);
   });
 
   it('frees a key that a crash left taken', async () => {
     const keyboards: Record<string, Pair[] | null> = { a: [[MIC, F20]] };
-    const release = bind(fakeHidutil(keyboards).run);
+    const micKey = bind(fakeHidutil(keyboards).run);
     await vi.waitFor(() => expect(keyboards.a).toEqual([]));
-    await release();
+    await micKey.dispose();
   });
 
   it('ends in the last state after quick switches, and survives a failing hidutil', async () => {
     const keyboards: Record<string, Pair[] | null> = { a: [] };
     const { run } = fakeHidutil(keyboards);
     run.mockRejectedValueOnce(new Error('hidutil: not permitted'));
-    const release = bind(run);
+    const micKey = bind(run);
     front();
     back();
     front();
     await vi.waitFor(() => expect(keyboards.a).toEqual([[MIC, F20]]));
-    await release();
+    await micKey.dispose();
     expect(keyboards.a).toEqual([]);
   });
 });

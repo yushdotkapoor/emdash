@@ -343,10 +343,11 @@ checked. Each recording carries a hint of at most 600 characters: the user's own
 file names from the chat's recent tool calls. `Mod+Shift+Space` toggles it while the composer
 has focus.
 
-On a Mac the mic key (F5) toggles it from anywhere in the window. macOS keeps that key for its own
-dictation, so `node/mic-key.ts` turns it into F20 with `hidutil` while Emdash is in front and gives
-it back when another app is, and on quit. `browser/mic-key.ts` picks the chat. After a crash the
-key can stay F20; starting Emdash or restarting the Mac frees it.
+On a Mac the mic key (F5) toggles it from anywhere in the window but a terminal. macOS keeps that
+key for its own dictation, so `node/mic-key.ts` turns it into F20 with `hidutil` while Emdash is in
+front and a chat can use it. In a terminal, with no chat on screen, in other apps and on quit, macOS
+has it back. `browser/mic-key.ts` picks the chat and tells the main process when one can use the
+key. After a crash the key can stay F20; starting Emdash or restarting the Mac frees it.
 
 `browser/mic-tones.ts` plays two notes up when the mic is listening and down when it has let go.
 

@@ -235,7 +235,7 @@ const hooks: Array<[what: string, file: string, needle: string | RegExp]> = [
   [
     'the dictation controller is registered',
     `${desktop}/core/manifests/node/controllers.ts`,
-    'createDictationWireController({ service: dictation }),',
+    'createDictationWireController({ service: dictation, micKey })',
   ],
   [
     'the dictation service boots',
@@ -243,9 +243,14 @@ const hooks: Array<[what: string, file: string, needle: string | RegExp]> = [
     'const dictationService = createDictationService({',
   ],
   [
-    'the mic key is taken while the app is in front',
+    'the mic key is bound on macOS',
     `${desktop}/main/bootstrap/boot/phases/services.ts`,
-    'appScope.add(bindMicKey({ app, run: runLocalCommand, logger: log }));',
+    'bindMicKey({ app, run: runLocalCommand, logger: log })',
+  ],
+  [
+    'the mic key reaches the controllers',
+    `${desktop}/main/bootstrap/boot/wiring.ts`,
+    'micKey: services.micKey',
   ],
   [
     'the dictation service reaches the controllers',

@@ -113,6 +113,7 @@ export function createDesktopWireOptions(
     projectDeletion: services.projectDeletion,
     promptLibrary: services.promptLibrary,
     dictation: services.dictation,
+    micKey: services.micKey,
     projectAgent: services.projectAgent,
     projects: services.projects,
     projectSettings: services.projectSettings,

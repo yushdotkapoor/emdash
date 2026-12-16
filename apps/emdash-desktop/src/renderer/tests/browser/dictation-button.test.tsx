@@ -20,6 +20,7 @@ const client = vi.hoisted(() => ({
   check: vi.fn(),
   transcribe: vi.fn(),
   downloadModel: vi.fn(),
+  setMicKey: vi.fn(),
 }));
 const status = vi.hoisted(() => ({
   current: undefined as DictationStatus | undefined,
@@ -90,6 +91,7 @@ beforeEach(() => {
   client.check
     .mockReset()
     .mockImplementation(async () => ({ success: true, data: status.current }));
+  client.setMicKey.mockReset().mockResolvedValue({ success: true, data: {} });
   openModal.mockReset().mockResolvedValue({ success: true, data: undefined });
   tracks = [{ stop: vi.fn() }];
   getUserMedia = vi.fn(async () => ({ getTracks: () => tracks }));
@@ -699,6 +701,9 @@ describe('the mic key', () => {
         {chat('c1')}
         {chat('c2')}
         <input id="elsewhere" />
+        <div className="xterm">
+          <textarea id="terminal" />
+        </div>
       </>
     );
   }
@@ -746,5 +751,54 @@ describe('the mic key', () => {
     container.inert = true;
     await pressMicKey();
     expect(dictationStore.state.kind).toBe('idle');
+  });
+
+  /** What the main process was told last: whether Emdash wants the key. */
+  const takes = () => client.setMicKey.mock.lastCall?.[0];
+
+  it('is left to macOS in a terminal, and taken again back in the chat', async () => {
+    renderChats();
+    await pass(0);
+    expect(takes()).toEqual({ usable: true });
+    focus('terminal');
+    await pass(0);
+    expect(takes()).toEqual({ usable: false });
+    await pressMicKey();
+    expect(dictationStore.state.kind).toBe('idle');
+    focus('c1');
+    await pass(0);
+    expect(takes()).toEqual({ usable: true });
+    focus('c2');
+    await pass(0);
+    expect(client.setMicKey).toHaveBeenCalledTimes(3);
+  });
+
+  it('is left to macOS when the chat is in a hidden tab or gone', async () => {
+    renderChats();
+    await pass(0);
+    container.inert = true;
+    await act(async () => {});
+    await pass(0);
+    expect(takes()).toEqual({ usable: false });
+    container.inert = false;
+    await act(async () => {});
+    await pass(0);
+    expect(takes()).toEqual({ usable: true });
+    render(<div />);
+    await pass(0);
+    expect(takes()).toEqual({ usable: false });
+  });
+
+  it('stops a recording that was started with the mouse from a terminal', async () => {
+    renderChats();
+    focus('terminal');
+    await pass(0);
+    await click('Dictate (⌘⇧Space)');
+    expect(recordingIn()).toBe('c1');
+    expect(takes()).toEqual({ usable: true });
+    await pressMicKey();
+    expect(dictationStore.state.kind).toBe('idle');
+    await pass(0);
+    expect(takes()).toEqual({ usable: false });
   });
 });

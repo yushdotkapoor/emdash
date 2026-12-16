@@ -6,7 +6,7 @@ import { enabled, type ViewScopeImpl } from '@core/primitives/view-scopes/api';
 import { useViewScope } from '@core/primitives/view-scopes/react/use-view-scope';
 import { dictationScope } from '../contributions/scopes';
 import { dictationStore, type DictationTarget } from './dictation-store';
-import { registerMic } from './mic-key';
+import { registerMic, syncMicKey } from './mic-key';
 import { useDictationStatus } from './use-dictation-status';
 
 const SHORTCUT =
@@ -57,7 +57,7 @@ export const DictationButton = observer(function DictationButton({
     'dictation.toggle': () => ({ availability: () => enabled, execute: toggle }),
   } satisfies ViewScopeImpl<typeof dictationScope>);
   // The shortcut works while focus is in this chat's composer: the nearest ancestor of the
-  // mic that holds the prompt editor. The mic key works from anywhere in the window.
+  // mic that holds the prompt editor. The mic key works from anywhere but a terminal.
   useLayoutEffect(() => {
     let node = micRef.current?.parentElement ?? null;
     while (node && !node.querySelector('[data-testid="prompt-editor"]')) node = node.parentElement;
@@ -83,6 +83,9 @@ export const DictationButton = observer(function DictationButton({
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [recording]);
+
+  // A recording keeps the mic key wherever the focus is, so a press can stop it.
+  useEffect(() => syncMicKey(), [recording]);
 
   useEffect(() => () => dictationStore.leave(conversationId), [conversationId]);
 

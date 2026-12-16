@@ -30,7 +30,7 @@ import {
   createDictationService,
   type DictationService,
 } from '@core/features/dictation/node/dictation-service';
-import { bindMicKey } from '@core/features/dictation/node/mic-key';
+import { bindMicKey, type MicKey } from '@core/features/dictation/node/mic-key';
 import {
   createGitCredentialsService,
   type GitCredentialsService,
@@ -209,6 +209,7 @@ export type ServicesBundle = {
   readonly previewServerAccess: PreviewServerAccessService;
   readonly promptLibrary: ReturnType<typeof createPromptLibraryService>;
   readonly dictation: DictationService;
+  readonly micKey: MicKey | undefined;
   readonly projectAgent: ProjectAgentService;
   readonly projectAgentOrchestrator: ProjectAgentOrchestrator;
   readonly projectDeletion: ProjectDeletionDependencies;
@@ -412,9 +413,11 @@ export async function bootServices(
     fetch: globalThis.fetch,
     logger: log,
   });
-  if (process.platform === 'darwin') {
-    appScope.add(bindMicKey({ app, run: runLocalCommand, logger: log }));
-  }
+  const micKey =
+    process.platform === 'darwin'
+      ? bindMicKey({ app, run: runLocalCommand, logger: log })
+      : undefined;
+  appScope.add(() => micKey?.dispose());
   appScope.add(
     projectEvents.on('project:deleted', (projectId) => {
       projectAgentService.onProjectDeleted(projectId);
@@ -997,6 +1000,7 @@ export async function bootServices(
     previewServerAccess,
     promptLibrary: promptLibraryService,
     dictation: dictationService,
+    micKey,
     projectAgent: projectAgentService,
     projectAgentOrchestrator,
     projectDeletion,

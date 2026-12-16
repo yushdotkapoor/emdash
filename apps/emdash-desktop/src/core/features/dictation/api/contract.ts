@@ -63,6 +63,12 @@ export const dictationContract = defineContract({
     data: z.object({ segments: z.array(dictationSegmentSchema) }),
     error: dictationErrorSchema,
   }),
+  /** Whether a chat can use the Mac's mic key now; otherwise macOS keeps it for its dictation. */
+  setMicKey: fallible({
+    input: z.object({ usable: z.boolean() }),
+    data: z.object({}),
+    error: dictationErrorSchema,
+  }),
 });
 
 export type DictationContract = typeof dictationContract;
