@@ -308,6 +308,28 @@ it('changes one tier and sends the settings with only that tier changed', async 
   });
 });
 
+it('shows the efforts and saves a changed one, also for settings stored without any', async () => {
+  const { effortMap: _, ...older } = settings;
+  settings = older;
+  mount();
+  const effort = (who: string) => page.getByRole('combobox', { name: `${who} effort` });
+  await expect.element(effort('Claude Code standard')).toHaveTextContent('Medium');
+  await expect.element(effort('Claude Code reviewer')).toHaveTextContent('High');
+  await expect.element(effort('Claude Code Project Agent')).toHaveTextContent('High');
+  await expect.element(effort('Codex standard')).toHaveTextContent('Provider default');
+  await effort('Claude Code standard').click();
+  await page.getByRole('option', { name: 'Extra high' }).click();
+
+  await vi.waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1));
+  expect((firstArg(updateSettings) as { settings: ProjectAgentSettings }).settings).toEqual({
+    ...DEFAULT_SETTINGS,
+    effortMap: {
+      ...DEFAULT_SETTINGS.effortMap,
+      claude: { ...DEFAULT_SETTINGS.effortMap?.claude, standard: 'xhigh' },
+    },
+  });
+});
+
 it('never preselects a Haiku model for an unmapped tier', async () => {
   h.catalogs.codex = [
     [

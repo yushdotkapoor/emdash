@@ -6,6 +6,9 @@ export type WorkerRole = z.infer<typeof workerRoleSchema>;
 export const modelTierSchema = z.enum(['light', 'standard', 'max']);
 export type ModelTier = z.infer<typeof modelTierSchema>;
 
+/** Who an effort setting is for: a tier's workers, or a role that has its own. */
+export type EffortSlot = ModelTier | 'reviewer' | 'projectAgent';
+
 export const workerStatusSchema = z.enum([
   'spawning',
   'running',
@@ -146,6 +149,22 @@ export const projectAgentSettingsSchema = z.object({
   defaultProvider: z.string().min(1),
   /** Reviewers run on the provider other than their implementer's. Absent (older rows) = on. */
   crossProviderReviews: z.boolean().optional(),
+  /**
+   * Per provider: how hard each tier thinks, and the reviewers and the Project Agent whatever
+   * their tier. A missing entry = the provider's own setting. Absent (older rows) = the defaults.
+   */
+  effortMap: z
+    .record(
+      z.string(),
+      z.object({
+        light: z.string().optional(),
+        standard: z.string().optional(),
+        max: z.string().optional(),
+        reviewer: z.string().optional(),
+        projectAgent: z.string().optional(),
+      })
+    )
+    .optional(),
 });
 export type ProjectAgentSettings = {
   version: '1';
@@ -154,6 +173,7 @@ export type ProjectAgentSettings = {
   maxConcurrentWorkers: number;
   defaultProvider: string;
   crossProviderReviews?: boolean;
+  effortMap?: Record<string, Partial<Record<EffortSlot, string>>>;
 };
 
 // ---------------------------------------------------------------------------

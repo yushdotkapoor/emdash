@@ -13,7 +13,7 @@ import {
   type ProjectAgentError,
 } from '@core/primitives/project-agent/api/errors';
 import { MANAGER_BRIEF } from '@core/primitives/project-agent/api/prompts';
-import { permissionModeFor, resolveModel } from '@core/primitives/project-agent/api/tiers';
+import { permissionModeFor, teamOptions } from '@core/primitives/project-agent/api/tiers';
 import type { ProjectAgent, Worker } from '@core/primitives/project-agent/api/types';
 import { buildWorkspaceConfigFromPreset } from '@core/primitives/workspaces/api';
 import type { CreateProjectAgentInput, HostSupport, TeamProviderSwitch } from '../../api/contract';
@@ -698,14 +698,6 @@ export class ProjectAgentOrchestrator {
         projectAgentError('invalid', 'The project is not ready yet. Open it and try again.')
       );
     }
-    // The Project Agent plans and delegates; it runs on the standard tier's model, not the
-    // provider default, which can be the most expensive model. The user can switch it in the chat.
-    const managerModel = resolveModel(
-      deps.service.getSettings(project.id),
-      input.provider,
-      'standard'
-    );
-
     const agent: ProjectAgent = {
       id: deps.newId(),
       projectId: project.id,
@@ -731,10 +723,12 @@ export class ProjectAgentOrchestrator {
               provider: input.provider,
               title: name,
               type: 'acp',
-              options: {
-                mode: input.mode,
-                ...(managerModel !== null ? { model: managerModel } : {}),
-              },
+              options: teamOptions(
+                deps.service.getSettings(project.id),
+                input.provider,
+                input.mode,
+                'project-agent'
+              ),
               // The brief rides the conversation's at-most-once initial queue, so the session
               // opens with it in context before the user's first message.
               initialQueue: [

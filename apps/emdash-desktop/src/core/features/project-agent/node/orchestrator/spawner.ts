@@ -7,6 +7,7 @@ import {
   otherProvider,
   permissionModeFor,
   resolveModel,
+  teamOptions,
 } from '@core/primitives/project-agent/api/tiers';
 import type { ProjectAgent, Worker } from '@core/primitives/project-agent/api/types';
 import { resolveTaskBranchName } from '@core/primitives/tasks/api';
@@ -249,8 +250,7 @@ export function createSpawner(runtime: TeamRuntime, hooks: SpawnHooks) {
             }
           : {}),
       });
-      const options: Record<string, string> = { mode };
-      if (requestedModel !== null) options.model = requestedModel;
+      const options = teamOptions(settings, provider, mode, input);
       const initialQueue = [
         {
           text: withEventLabel(

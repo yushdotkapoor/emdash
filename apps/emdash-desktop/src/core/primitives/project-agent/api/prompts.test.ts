@@ -193,7 +193,13 @@ describe('composeFindingNotice', () => {
 });
 
 describe('MANAGER_BRIEF', () => {
-  it('is version 3', () => expect(MANAGER_BRIEF_VERSION).toBe(3));
+  it('is version 4', () => expect(MANAGER_BRIEF_VERSION).toBe(4));
+
+  it('says what every worker brief holds and how failed work is redone', () => {
+    for (const part of ['goal', 'already known', 'hand back', 'out of scope', 'Done when'])
+      expect(MANAGER_BRIEF).toContain(part);
+    expect(MANAGER_BRIEF).toContain('effort high');
+  });
 
   it('tells the agent to plan first and to keep the plan current', () => {
     expect(MANAGER_BRIEF).toContain('plan_set');

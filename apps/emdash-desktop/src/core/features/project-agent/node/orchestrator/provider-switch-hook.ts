@@ -7,6 +7,7 @@ import {
   autonomyForMode,
   permissionModeFor,
   resolveModel,
+  teamOptions,
 } from '@core/primitives/project-agent/api/tiers';
 import type { ProjectAgent, Worker } from '@core/primitives/project-agent/api/types';
 import { getAgent, moveAgentConversation } from '../repo/agents-repo';
@@ -22,7 +23,7 @@ const LIVE_STATUSES: ReadonlySet<Worker['status']> = new Set(['running', 'awaiti
 
 /**
  * Keeps a team member's record with its chat when the user moves the chat to another
- * provider: the new chat gets the team's mode and tier model, and the worker or Project
+ * provider: the new chat gets the team's mode, tier model and effort, and the worker or Project
  * Agent points at it from then on.
  */
 export function createProviderSwitchHook(ctx: {
@@ -32,10 +33,6 @@ export function createProviderSwitchHook(ctx: {
 }): ProviderSwitchHook {
   const { runtime, observer, identify } = ctx;
   const { deps } = runtime;
-
-  function options(mode: string | null, model: string | null): Record<string, string> {
-    return { ...(mode !== null ? { mode } : {}), ...(model !== null ? { model } : {}) };
-  }
 
   async function startSession(conversationId: string, client: HostClient): Promise<void> {
     // Resolving the start registers the new chat on the agent channel, as at spawn.
@@ -58,9 +55,11 @@ export function createProviderSwitchHook(ctx: {
       const to = switch_.toProvider;
       if (identity.worker) {
         return {
-          options: options(
+          options: teamOptions(
+            settings,
+            to,
             permissionModeFor(settings.autonomy, to),
-            resolveModel(settings, to, identity.worker.tier)
+            identity.worker
           ),
         };
       }
@@ -68,7 +67,7 @@ export function createProviderSwitchHook(ctx: {
       const autonomy =
         autonomyForMode(switch_.fromProvider, switch_.fromOptions.mode) ?? settings.autonomy;
       return {
-        options: options(permissionModeFor(autonomy, to), resolveModel(settings, to, 'standard')),
+        options: teamOptions(settings, to, permissionModeFor(autonomy, to), 'project-agent'),
         hiddenContext: MANAGER_BRIEF,
       };
     },

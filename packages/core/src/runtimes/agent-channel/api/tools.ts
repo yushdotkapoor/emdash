@@ -109,6 +109,7 @@ export const workerRefInputSchema = z.object({ workerId: z.string().min(1) });
 export const escalateWorkerInputSchema = z.object({
   workerId: z.string().min(1),
   tier: tierSchema,
+  effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
   reason: z.string().min(1),
 });
 
@@ -158,7 +159,7 @@ export const TOOLSETS: Record<ToolsetId, ChannelToolDef[]> = {
     {
       name: 'spawn_worker',
       description:
-        'Start a new worker agent. A new worker reads everything from scratch, so first check list_workers: a follow-up on what a worker already read or did goes to that worker with send_message instead (a reviewer is always new). Choose its role, a short title, a complete brief, the lowest model tier that fits with the reason for it (light runs the cheapest model and suits lookups, reading and narrow investigations), and the ids of the project rules it will need. A reviewer needs `targetWorkerId` (the implementer to review); unless you name a `provider`, it runs on the other provider than the implementer, for an independent view, and the result says when it could not. `baseRef` starts an implementer from another branch. Pass `planItemId` when the worker does the work of one item of your plan: the worker is assigned to that item, and an item that was `planned` becomes `in-progress`. Returns once the worker session has started.',
+        'Start a new worker agent. A new worker reads everything from scratch, so first check list_workers: a follow-up on what a worker already read or did goes to that worker with send_message instead (a reviewer is always new). Choose its role, a short title, a complete brief (the goal and why it matters, what is already known, what to hand back and in what form, the files, tools or sources to use, what is out of scope, and a "Done when" check that proves it), the lowest model tier that fits with the reason for it (light runs the cheapest model and suits lookups, reading and narrow investigations), and the ids of the project rules it will need. A reviewer needs `targetWorkerId` (the implementer to review); unless you name a `provider`, it runs on the other provider than the implementer, for an independent view, and the result says when it could not. `baseRef` starts an implementer from another branch. Pass `planItemId` when the worker does the work of one item of your plan: the worker is assigned to that item, and an item that was `planned` becomes `in-progress`. Returns once the worker session has started.',
       input: spawnWorkerInputSchema,
       delivery: 'wait',
     },
@@ -186,7 +187,7 @@ export const TOOLSETS: Record<ToolsetId, ChannelToolDef[]> = {
     {
       name: 'escalate_worker',
       description:
-        'Move a struggling worker to a different model tier and tell it why. It continues in the same session.',
+        'Give a struggling worker more to work with and tell it why; it continues in the same session. When its work fails its tests or its review, first pass its current tier with `effort` high. Move it to a higher tier only when that fails too.',
       input: escalateWorkerInputSchema,
       delivery: 'wait',
     },

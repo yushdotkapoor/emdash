@@ -356,7 +356,7 @@ describe('spawn_worker', () => {
   it('maps the tier to the provider model and the autonomy to the permission mode', async () => {
     const claude = await spawn({ role: 'investigator' });
     const claudeStart = startedFor(getWorker(host.store.db, claude.workerId)?.conversationId ?? '');
-    expect(claudeStart?.options).toEqual({ mode: 'auto', model: 'opus' });
+    expect(claudeStart?.options).toEqual({ mode: 'auto', model: 'opus', effort: 'medium' });
     expect(claude.requestedModel).toBe('opus');
 
     const codex = await spawn({ role: 'investigator', provider: 'codex' });

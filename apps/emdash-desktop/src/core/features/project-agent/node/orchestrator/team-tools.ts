@@ -10,7 +10,11 @@ import type {
 } from '@emdash/core/runtimes/agent-channel/api';
 import { err, ok } from '@emdash/shared';
 import { wrapAgentMessage } from '@core/primitives/project-agent/api/prompts';
-import { resolveModel } from '@core/primitives/project-agent/api/tiers';
+import {
+  effortOptionId,
+  resolveEffort,
+  resolveModel,
+} from '@core/primitives/project-agent/api/tiers';
 import type { AgentRef, ProjectAgent, Worker } from '@core/primitives/project-agent/api/types';
 import { isTerminalWorkerStatus } from '@core/primitives/project-agent/api/worker-state';
 import { listAgents } from '../repo/agents-repo';
@@ -193,8 +197,14 @@ export function createTeamTools(parts: TeamToolParts): ToolHandlers {
         );
       }
       const settings = deps.service.getSettings(worker.projectId);
-      const model = resolveModel(settings, worker.provider, input.tier);
-      if (model === null) {
+      const { conversationId, provider } = worker;
+      const effort =
+        input.effort ?? resolveEffort(settings, provider, { role: worker.role, tier: input.tier });
+      const effortOnly = input.effort !== undefined && input.tier === worker.tier;
+      const model = effortOnly
+        ? worker.requestedModel
+        : resolveModel(settings, provider, input.tier);
+      if (model === null && !effortOnly) {
         return err(
           toolFailure(
             'no-model-for-tier',
@@ -204,26 +214,43 @@ export function createTeamTools(parts: TeamToolParts): ToolHandlers {
       }
       const access = await runtime.access(worker.projectId);
       if (!access.success) return err(access.error);
-      const changed = await access.data.client.acp.setOption({
-        conversationId: worker.conversationId,
-        configId: observer.modelOptionId(worker.id) ?? 'model',
-        value: model,
-      });
-      if (!changed.success) {
-        return err(
-          toolFailure(
-            'escalation-failed',
-            `The model could not be changed: ${describeAcpError(changed.error)}`
-          )
-        );
+      const { acp } = access.data.client;
+      if (model !== null && !effortOnly) {
+        const changed = await acp.setOption({
+          conversationId,
+          configId: observer.modelOptionId(worker.id) ?? 'model',
+          value: model,
+        });
+        if (!changed.success) {
+          return err(
+            toolFailure(
+              'escalation-failed',
+              `The model could not be changed: ${describeAcpError(changed.error)}`
+            )
+          );
+        }
+        updateWorker(db, worker.id, { tier: input.tier, requestedModel: model });
       }
-      updateWorker(db, worker.id, { tier: input.tier, requestedModel: model });
+      let effortSet: string | null = null;
+      const effortId = effortOptionId(provider);
+      if (effort !== null && effortId !== null) {
+        const changed = await acp.setOption({ conversationId, configId: effortId, value: effort });
+        if (changed.success) effortSet = effort;
+        else if (effortOnly) {
+          return err(
+            toolFailure(
+              'escalation-failed',
+              `The effort could not be changed: ${describeAcpError(changed.error)}`
+            )
+          );
+        }
+      }
       deps.service.pokeTeam(worker.projectId);
       const told = await observer.sendAssigned(
         { ...worker, tier: input.tier, requestedModel: model },
         { kind: 'notice', workerId: worker.id },
         [
-          `emdash notice: your Project Agent moved you to the ${input.tier} model tier (${model}). Its reason follows. Carry on with your assignment and report with report_findings.`,
+          `emdash notice: your Project Agent ${effortOnly ? `set your effort to ${effort}` : `moved you to the ${input.tier} model tier (${model})`}. Its reason follows. Carry on with your assignment and report with report_findings.`,
           wrapAgentMessage({
             fromName: ctx.projectAgent.name,
             fromRole: 'Project Agent',
@@ -235,6 +262,8 @@ export function createTeamTools(parts: TeamToolParts): ToolHandlers {
         workerId: worker.id,
         tier: input.tier,
         requestedModel: model,
+        // Null when the model has no such level: it then runs at the provider's own setting.
+        effort: effortSet,
         workerTold: told.success,
       });
     }),

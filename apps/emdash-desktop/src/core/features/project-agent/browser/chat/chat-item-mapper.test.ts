@@ -618,7 +618,7 @@ describe('emdash tool calls', () => {
   it.each([
     ['spawn_worker', 'info', 'worker', 'Worker created'],
     ['stop_worker', 'warning', 'worker', 'Worker stopped'],
-    ['escalate_worker', 'neutral', 'worker', 'Worker moved to another model tier'],
+    ['escalate_worker', 'neutral', 'worker', 'Worker’s model or effort changed'],
     ['request_review', 'neutral', 'report', 'Review requested'],
   ] as const)('%s, once done, is a %s card', (tool, tone, icon, title) => {
     const card = expectCard(map(unknownTool(`mcp__emdash__${tool}`), agentChat));

@@ -4,7 +4,9 @@ import {
   DEFAULT_SETTINGS,
   otherProvider,
   permissionModeFor,
+  resolveEffort,
   resolveModel,
+  teamOptions,
 } from './tiers';
 import { projectAgentSettingsSchema } from './types';
 
@@ -23,6 +25,16 @@ describe('tiers', () => {
       maxConcurrentWorkers: 4,
       defaultProvider: 'claude',
       crossProviderReviews: true,
+      effortMap: {
+        claude: {
+          light: 'medium',
+          standard: 'medium',
+          max: 'high',
+          reviewer: 'high',
+          projectAgent: 'high',
+        },
+        codex: {},
+      },
     });
     expect(projectAgentSettingsSchema.safeParse(DEFAULT_SETTINGS).success).toBe(true);
   });
@@ -62,5 +74,37 @@ describe('tiers', () => {
     expect(resolveModel(DEFAULT_SETTINGS, 'claude', 'max')).toBe('fable');
     const blank = { ...DEFAULT_SETTINGS, tierMap: { claude: { light: '  ' } } };
     expect(resolveModel(blank, 'claude', 'light')).toBeNull();
+  });
+
+  it('takes the effort from the tier, but from the role for reviewers and the Project Agent', () => {
+    const effort = (member: Parameters<typeof resolveEffort>[2]) =>
+      resolveEffort(DEFAULT_SETTINGS, 'claude', member);
+    expect(effort({ role: 'implementer', tier: 'standard' })).toBe('medium');
+    expect(effort({ role: 'implementer', tier: 'max' })).toBe('high');
+    expect(effort({ role: 'reviewer', tier: 'standard' })).toBe('high');
+    expect(effort('project-agent')).toBe('high');
+  });
+
+  it('gives settings stored before efforts existed the default efforts, and keeps cleared ones', () => {
+    const { effortMap: _, ...older } = DEFAULT_SETTINGS;
+    expect(resolveEffort(older, 'claude', 'project-agent')).toBe('high');
+    const cleared = { ...DEFAULT_SETTINGS, effortMap: { claude: {} } };
+    expect(resolveEffort(cleared, 'claude', 'project-agent')).toBeNull();
+  });
+
+  it('builds the options a session starts with, under the name each provider uses', () => {
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      effortMap: { ...DEFAULT_SETTINGS.effortMap, codex: { standard: 'high' } },
+    };
+    const worker = { role: 'implementer', tier: 'standard' } as const;
+    expect(teamOptions(settings, 'claude', 'auto', worker)).toEqual({
+      mode: 'auto',
+      model: 'opus',
+      effort: 'medium',
+    });
+    expect(teamOptions(settings, 'codex', null, worker)).toEqual({ reasoning_effort: 'high' });
+    expect(teamOptions(settings, 'codex', 'agent', 'project-agent')).toEqual({ mode: 'agent' });
+    expect(teamOptions(settings, 'pi', null, worker)).toEqual({});
   });
 });

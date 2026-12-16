@@ -318,7 +318,9 @@ describe('team tools', () => {
         configId: 'model-select',
         value: 'fable',
       },
+      { conversationId: worker.conversationId, configId: 'effort', value: 'high' },
     ]);
+    expect(result).toMatchObject({ effort: 'high' });
     expect(fresh(worker.id)).toMatchObject({
       tier: 'max',
       requestedModel: 'fable',
@@ -327,6 +329,25 @@ describe('team tools', () => {
     expect(promptsTo(worker.conversationId)[0]?.text).toContain(
       'It keeps missing the race condition.'
     );
+  });
+
+  it('escalate_worker raises only the effort when the tier stays the same', async () => {
+    const worker = await spawn(agent, { provider: 'codex' });
+    const result = await manager('escalate_worker', {
+      workerId: worker.id,
+      tier: worker.tier,
+      effort: 'high',
+      reason: 'The tests still fail.',
+    });
+    expect(result).toMatchObject({ tier: worker.tier, effort: 'high' });
+    expect(host.acp.optionsSet).toEqual([
+      { conversationId: worker.conversationId, configId: 'reasoning_effort', value: 'high' },
+    ]);
+    await waitFor(() => promptsTo(worker.conversationId).length === 1);
+    const told = promptsTo(worker.conversationId)[0]?.text;
+    expect(told).toContain('set your effort to high');
+    expect(told).not.toContain('model tier');
+    expect(told).toContain('The tests still fail.');
   });
 
   it('escalate_worker says so when the tier has no model for the provider', async () => {

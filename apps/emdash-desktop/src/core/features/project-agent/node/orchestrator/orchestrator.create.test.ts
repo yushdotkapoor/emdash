@@ -46,7 +46,7 @@ describe('ProjectAgentOrchestrator.createProjectAgent', () => {
       provider: 'claude',
       title: 'Release manager',
       // The Project Agent runs on the standard tier's model, not the provider default.
-      options: { mode: 'auto', model: 'opus' },
+      options: { mode: 'auto', model: 'opus', effort: 'high' },
     });
     expect(conversation?.initialQueue).toHaveLength(1);
     expect(conversation?.initialQueue[0]?.hiddenContext).toBe(MANAGER_BRIEF);

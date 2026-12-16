@@ -1,10 +1,12 @@
 import type { HostRef } from '@emdash/core/primitives/host/api';
 import { Alert, Checkbox, Input, Select } from '@emdash/ui/react/primitives';
 import { useEffect, useState } from 'react';
+import { effortMapOf } from '@core/primitives/project-agent/api/tiers';
 import {
   MAX_CONCURRENT_WORKERS,
   MIN_CONCURRENT_WORKERS,
   type Autonomy,
+  type EffortSlot,
   type ProjectAgentSettings,
 } from '@core/primitives/project-agent/api/types';
 import { useProjectAgentTeam } from '../../api/browser/use-project-agent-team';
@@ -34,8 +36,8 @@ const AUTONOMY: Array<{ value: Autonomy; label: string; description: string }> =
 ];
 
 /**
- * The per-project Project Agent settings: rules, proposed rule changes, the model behind
- * each tier, worker autonomy, the worker limit and cross-provider reviews. Absent while the "Project Agents" app
+ * The per-project Project Agent settings: rules, proposed rule changes, the model and effort
+ * behind each tier, worker autonomy, the worker limit and cross-provider reviews. Absent while the "Project Agents" app
  * setting is off (spec 5.15).
  */
 export function ProjectAgentSettingsSection({
@@ -80,6 +82,9 @@ export function ProjectAgentSettingsSection({
             settings={settings}
             onChange={(provider, tier, model) =>
               void save((current) => withTier(current, provider, tier, model))
+            }
+            onEffortChange={(provider, slot, effort) =>
+              void save((current) => withEffort(current, provider, slot, effort))
             }
           />
           <section aria-label="Workers" className="flex flex-col gap-3">
@@ -151,6 +156,19 @@ function withTier(
   if (model === null) delete mapping[tier];
   else mapping[tier] = model;
   return { ...settings, tierMap: { ...settings.tierMap, [provider]: mapping } };
+}
+
+function withEffort(
+  settings: ProjectAgentSettings,
+  provider: string,
+  slot: EffortSlot,
+  effort: string | null
+): ProjectAgentSettings {
+  const efforts = effortMapOf(settings);
+  const mapping = { ...efforts[provider] };
+  if (effort === null) delete mapping[slot];
+  else mapping[slot] = effort;
+  return { ...settings, effortMap: { ...efforts, [provider]: mapping } };
 }
 
 /** A number field that saves on blur or Enter, clamped to the allowed range. */

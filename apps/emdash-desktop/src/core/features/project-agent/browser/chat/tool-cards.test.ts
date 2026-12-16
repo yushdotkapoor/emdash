@@ -177,7 +177,7 @@ describe('an emdash tool call with a record', () => {
 
   it.each([
     ['stop_worker', 'warning', 'Worker stopped: Fix retry logic'],
-    ['escalate_worker', 'neutral', 'Worker moved to another model tier: Fix retry logic'],
+    ['escalate_worker', 'neutral', 'Worker’s model or effort changed: Fix retry logic'],
   ] as const)('%s names the worker and opens it', (tool, tone, title) => {
     const map = setup([record({ tool })]);
     expect(card(map(call(tool)))).toEqual({
@@ -293,7 +293,7 @@ describe('an emdash tool call with a record', () => {
     ]);
     expect(card(map(call('escalate_worker', 'error')))).toMatchObject({
       tone: 'danger',
-      title: 'Changing a worker’s model tier failed: Fix retry logic',
+      title: 'Changing a worker’s model or effort failed: Fix retry logic',
       subtitle: 'worker-not-running',
       body: 'That worker is stopped.',
       actions: OPEN_WORKER,

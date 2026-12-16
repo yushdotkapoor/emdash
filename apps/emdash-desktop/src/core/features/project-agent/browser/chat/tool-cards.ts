@@ -62,7 +62,7 @@ export const EMDASH_READ_ONLY_TOOLS = Object.keys(READ_ONLY_SUMMARIES) as Array<
 const ACTIVITIES: Record<string, string> = {
   spawn_worker: 'Creating a worker',
   stop_worker: 'Stopping a worker',
-  escalate_worker: 'Changing a worker’s model tier',
+  escalate_worker: 'Changing a worker’s model or effort',
   request_review: 'Requesting a review',
   plan_set: 'Updating the tasks',
   plan_update: 'Updating a task',
@@ -124,7 +124,7 @@ const DONE_CARDS: Record<CardTool, Pick<ChatEventCard, 'tone' | 'icon' | 'title'
   escalate_worker: {
     tone: 'neutral',
     icon: 'worker',
-    title: 'Worker moved to another model tier',
+    title: 'Worker’s model or effort changed',
   },
   request_review: { tone: 'neutral', icon: 'report', title: 'Review requested' },
   plan_set: { tone: 'info', icon: 'plan', title: 'Tasks updated' },

@@ -172,8 +172,8 @@ describe('an emdash tool call in a turn that is still running', () => {
     [
       'escalate_worker',
       { workerId: 'w-fix', label: 'Fix retry logic' },
-      'Worker moved to another model tier',
-      'Worker moved to another model tier: Fix retry logic',
+      'Worker’s model or effort changed',
+      'Worker’s model or effort changed: Fix retry logic',
     ],
     [
       'request_review',

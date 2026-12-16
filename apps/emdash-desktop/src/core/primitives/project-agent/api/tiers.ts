@@ -1,4 +1,4 @@
-import type { Autonomy, ModelTier, ProjectAgentSettings } from './types';
+import type { Autonomy, EffortSlot, ModelTier, ProjectAgentSettings, Worker } from './types';
 
 /**
  * Settings a project starts with. Codex tiers are unmapped (the provider default) until the
@@ -14,6 +14,18 @@ export const DEFAULT_SETTINGS: ProjectAgentSettings = {
   maxConcurrentWorkers: 4,
   defaultProvider: 'claude',
   crossProviderReviews: true,
+  // Opus at medium solves nearly as much as at its top levels for a fraction of the cost, and
+  // work that fails is redone at high (spec 5.22). Plans and reviews decide what gets redone.
+  effortMap: {
+    claude: {
+      light: 'medium',
+      standard: 'medium',
+      max: 'high',
+      reviewer: 'high',
+      projectAgent: 'high',
+    },
+    codex: {},
+  },
 };
 
 /** The provider's model option value for a tier; `null` means the provider's own default. */
@@ -24,6 +36,57 @@ export function resolveModel(
 ): string | null {
   const model = settings.tierMap[provider]?.[tier]?.trim();
   return model ? model : null;
+}
+
+/** The session option each provider calls its effort. */
+const EFFORT_OPTION_IDS: Record<string, string> = { claude: 'effort', codex: 'reasoning_effort' };
+
+export function effortOptionId(provider: string): string | null {
+  return EFFORT_OPTION_IDS[provider] ?? null;
+}
+
+export function effortMapOf(
+  settings: ProjectAgentSettings
+): NonNullable<ProjectAgentSettings['effortMap']> {
+  return settings.effortMap ?? DEFAULT_SETTINGS.effortMap ?? {};
+}
+
+type Member = Pick<Worker, 'role' | 'tier'> | 'project-agent';
+
+/** The effort a team member runs at; `null` leaves the provider's own setting. */
+export function resolveEffort(
+  settings: ProjectAgentSettings,
+  provider: string,
+  member: Member
+): string | null {
+  let slot: EffortSlot;
+  if (member === 'project-agent') slot = 'projectAgent';
+  else slot = member.role === 'reviewer' ? 'reviewer' : member.tier;
+  return effortMapOf(settings)[provider]?.[slot] ?? null;
+}
+
+/**
+ * The options a team member's session starts with. The Project Agent plans and delegates; it
+ * runs on the standard tier's model, not the provider default, which can be the most expensive.
+ */
+export function teamOptions(
+  settings: ProjectAgentSettings,
+  provider: string,
+  mode: string | null,
+  member: Member
+): Record<string, string> {
+  const model = resolveModel(
+    settings,
+    provider,
+    member === 'project-agent' ? 'standard' : member.tier
+  );
+  const effort = resolveEffort(settings, provider, member);
+  const effortId = effortOptionId(provider);
+  return {
+    ...(mode !== null ? { mode } : {}),
+    ...(model !== null ? { model } : {}),
+    ...(effort !== null && effortId !== null ? { [effortId]: effort } : {}),
+  };
 }
 
 const PERMISSION_MODES: Record<string, Record<Autonomy, string>> = {
