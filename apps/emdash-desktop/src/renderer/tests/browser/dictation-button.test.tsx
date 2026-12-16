@@ -26,6 +26,7 @@ const status = vi.hoisted(() => ({
 }));
 const openModal = vi.hoisted(() => vi.fn());
 const startCapture = vi.hoisted(() => vi.fn());
+const playMicTone = vi.hoisted(() => vi.fn());
 
 vi.mock('@core/features/dictation/browser/client', () => ({
   getDictationClient: async () => client,
@@ -35,6 +36,7 @@ vi.mock('@core/features/dictation/browser/use-dictation-status', () => ({
 }));
 vi.mock('@core/manifests/browser/modal-api', () => ({ openModal }));
 vi.mock('@core/features/dictation/browser/capture', () => ({ startCapture }));
+vi.mock('@core/features/dictation/browser/mic-tones', () => ({ playMicTone }));
 
 const ready: DictationStatus = { helper: 'found', model: { kind: 'ready' } };
 let tracks: Array<{ stop: ReturnType<typeof vi.fn> }>;
@@ -96,6 +98,7 @@ beforeEach(() => {
     value: { getUserMedia },
   });
   dictationStore.resetForTests();
+  playMicTone.mockReset();
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -628,6 +631,44 @@ it('shows the error and frees the mics when the download call throws', async () 
   await click('Dictate (⌘⇧Space)');
   expect(document.body.textContent).toContain('connection lost');
   expect(dictationStore.state.kind).toBe('error');
+});
+
+describe('the tones', () => {
+  const tones = () => playMicTone.mock.calls.map(([kind]) => kind);
+
+  it('sounds when the mic is listening, and again once it has let go', async () => {
+    render(<DictationButton conversationId="c1" target={target} />);
+    playMicTone.mockImplementation((kind) => {
+      // The tone must not end up in the recording's own last words.
+      expect(tracks[0]!.stop).toHaveBeenCalledTimes(kind === 'on' ? 0 : 1);
+      expect(captures).toHaveLength(1);
+    });
+    await click('Dictate (⌘⇧Space)');
+    expect(tones()).toEqual(['on']);
+    say();
+    await click('Stop dictation');
+    expect(tones()).toEqual(['on', 'off']);
+    expect(dictationStore.state.kind).toBe('idle');
+  });
+
+  it('sounds when Escape or a lost input device ends the recording', async () => {
+    render(<DictationButton conversationId="c1" target={target} />);
+    await click('Dictate (⌘⇧Space)');
+    act(() => dictationStore.cancel());
+    expect(tones()).toEqual(['on', 'off']);
+    await click('Dictate (⌘⇧Space)');
+    await act(async () => captures.at(-1)!.onEnded());
+    expect(tones()).toEqual(['on', 'off', 'on', 'off']);
+  });
+
+  it('stays silent when the mic never started', async () => {
+    getUserMedia.mockRejectedValue(new DOMException('denied', 'NotAllowedError'));
+    render(<DictationButton conversationId="c1" target={target} />);
+    await click('Dictate (⌘⇧Space)');
+    expect(dictationStore.state.kind).toBe('error');
+    act(() => dictationStore.cancel());
+    expect(tones()).toEqual([]);
+  });
 });
 
 describe('the mic key', () => {

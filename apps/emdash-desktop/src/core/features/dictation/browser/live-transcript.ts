@@ -11,6 +11,8 @@ const KEPT_QUIET_BEFORE = 0.25 * SAMPLE_RATE;
 /** Audio is sent once half a second of it is at least this loud. */
 const SPEECH_RMS = 0.01;
 const HALF_SECOND = SAMPLE_RATE / 2;
+/** The mic can hear the start tone in this first bit. Whisper makes a word of a lone tone. */
+const START_TONE = 0.4 * SAMPLE_RATE;
 /** Open audio past this length is settled, which keeps a pass within Whisper's 30 s window. */
 const SETTLE_AFTER = 20 * SAMPLE_RATE;
 /** The latest audio stays open: later words still change how it is heard. */
@@ -52,6 +54,8 @@ export class LiveTranscript {
   private settled = '';
   /** How much of the open audio the shown text covers. */
   private covered = 0;
+  /** How much of the open audio can hold the start tone; that part is no sign of speech. */
+  private tone = START_TONE;
   /** The user took over the text before the open audio. */
   private continues = false;
   private closed = false;
@@ -90,9 +94,8 @@ export class LiveTranscript {
   private async pass(last: boolean): Promise<Result<void, { message: string }>> {
     const samples = this.open();
     const orShorter = last && this.continues;
-    if (this.closed || samples.length === this.covered || !hasSpeech(samples, orShorter)) {
-      return ok<void>(undefined);
-    }
+    if (this.closed || samples.length === this.covered) return ok<void>(undefined);
+    if (!hasSpeech(samples.subarray(this.tone), orShorter)) return ok<void>(undefined);
     const result = await this.deps.transcribe(encodeWav(samples, SAMPLE_RATE));
     if (this.closed) return ok<void>(undefined);
     if (!result.success) return result;
@@ -132,5 +135,6 @@ export class LiveTranscript {
   private drop(samples: number): void {
     this.blocks = [this.open().slice(samples)];
     this.covered -= samples;
+    this.tone = Math.max(0, this.tone - samples);
   }
 }

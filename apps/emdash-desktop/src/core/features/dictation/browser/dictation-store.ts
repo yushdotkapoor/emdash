@@ -10,6 +10,7 @@ import { toBase64 } from './audio';
 import { startCapture, type Capture } from './capture';
 import { getDictationClient } from './client';
 import { LiveTranscript } from './live-transcript';
+import { playMicTone } from './mic-tones';
 
 export const MAX_RECORDING_MS = 300_000;
 /** From the start of one live pass to the start of the next. */
@@ -277,6 +278,7 @@ class DictationStore {
     this.ticker = setInterval(() => runInAction(() => (this.now = Date.now())), 250);
     this.autoStop = setTimeout(() => void this.stop(), MAX_RECORDING_MS);
     this.scheduleLivePass(session, LIVE_INTERVAL_MS);
+    playMicTone('on');
   }
 
   private scheduleLivePass(session: Session, delayMs: number): void {
@@ -337,6 +339,8 @@ class DictationStore {
     this.capture = undefined;
     this.stream?.getTracks().forEach((track) => track.stop());
     this.stream = undefined;
+    // Every way a recording ends comes through here, with the mic closed by now.
+    if (this.state.kind === 'recording') playMicTone('off');
   }
 }
 

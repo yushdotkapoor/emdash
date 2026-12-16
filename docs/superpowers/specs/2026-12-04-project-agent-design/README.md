@@ -849,6 +849,17 @@ Why: the user wants the mic key (F5) to start voice input in Emdash, not macOS d
   stays F20 until Emdash starts again or the Mac restarts, as `hidutil` remaps do not survive a
   restart.
 
+### 5.24 Tones when the mic turns on and off (added 2026-12-16)
+
+Why: the user wants to hear that the mic is on or off without looking, as macOS dictation does.
+
+- Two soft notes of a quarter second, made by the app: up once the mic is listening, down once it
+  has let go. They sound however the recording started or ended (button, shortcut, mic key, Escape,
+  the five-minute limit, a lost input device). A mic that never opened makes no sound.
+- The mic can hear the start tone, and Whisper makes a word of a lone tone. So the first 0.4 s
+  does not count as a sign of speech. It is still transcribed when speech follows.
+- The Sound setting does not cover them: it is for agent events. There is no switch for them.
+
 ## 6. Security
 
 - The agent channel binds to `127.0.0.1` on the host with per-conversation

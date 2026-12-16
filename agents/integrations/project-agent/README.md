@@ -348,6 +348,8 @@ dictation, so `node/mic-key.ts` turns it into F20 with `hidutil` while Emdash is
 it back when another app is, and on quit. `browser/mic-key.ts` picks the chat. After a crash the
 key can stay F20; starting Emdash or restarting the Mac frees it.
 
+`browser/mic-tones.ts` plays two notes up when the mic is listening and down when it has let go.
+
 The words appear at the composer's cursor while the user talks, and nothing is sent.
 `browser/live-transcript.ts` transcribes the open audio again on every pass, so the last words
 can still change. Past 20 s of open audio it settles finished sentences: their text stays and

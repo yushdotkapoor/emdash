@@ -69,6 +69,21 @@ describe('LiveTranscript', () => {
     expect(shown).toEqual(['w0', 'w0 w1']);
   });
 
+  it('does not take the start tone for speech, but keeps what is said over it', async () => {
+    const tone = new Float32Array(0.3 * SAMPLE_RATE).fill(0.1);
+    const silent = setup();
+    silent.add(tone);
+    silent.add(quiet(1));
+    await silent.transcript.update(true);
+    expect(silent.sent).toEqual([]);
+
+    const talking = setup();
+    talking.add(tone);
+    talking.add(spoken(0));
+    await talking.transcript.update();
+    expect(talking.sent).toEqual([1.3]);
+  });
+
   it('joins segments by their own spaces, so no word is split', async () => {
     const { transcript, add, shown } = setup(() =>
       ok([
