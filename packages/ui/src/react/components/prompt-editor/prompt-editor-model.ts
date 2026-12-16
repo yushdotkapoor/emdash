@@ -7,6 +7,7 @@ import { exitSuggestion, type SuggestionOptions } from '@tiptap/suggestion';
 import { buildMentionExtension } from './extensions/mention';
 import { buildSlashCommandExtension, slashCommandPluginKey } from './extensions/slash-command';
 import { buildSubmitKeymap } from './extensions/submit-keymap';
+import { LiveTextRange, type LiveText } from './live-text';
 import { serializeDoc, serializeNode } from './serialize';
 import type { MentionItem, PromptEditorProps, PromptEditorRef } from './types';
 import * as styles from './prompt-editor.css';
@@ -50,6 +51,7 @@ export class PromptEditorModel implements PromptEditorRef {
   private scrollTop = 0;
   private scrollLeft = 0;
   private focusRequested = false;
+  private liveText: LiveTextRange | null = null;
   /** @internal The current view adapter; never the owner of draft state. */
   view: PromptEditorView | null = null;
 
@@ -201,6 +203,7 @@ export class PromptEditorModel implements PromptEditorRef {
 
   setText(text: string): void {
     if (text === this.getText()) return;
+    this.liveText?.end();
     if (this.editor) {
       this.editor.commands.setContent(plainTextDoc(text), { emitUpdate: true });
     } else {
@@ -216,6 +219,7 @@ export class PromptEditorModel implements PromptEditorRef {
   }
 
   clear(): void {
+    this.liveText?.end();
     if (this.editor) this.editor.commands.clearContent(true);
     else this.setText('');
   }
@@ -234,6 +238,15 @@ export class PromptEditorModel implements PromptEditorRef {
     const { editor } = this.view;
     const result = editor.view.posAtCoords(coordinates);
     return result ? serializedOffsetAtPosition(editor.state.doc, result.pos) : null;
+  }
+
+  /**
+   * Opens text at the selection that its caller keeps replacing while the user goes on
+   * editing. `onEnd` runs when the whole content is replaced, cleared or disposed under it.
+   */
+  openLiveText(onEnd: () => void): LiveText {
+    this.liveText?.end();
+    return (this.liveText = new LiveTextRange(this.ensureEditor(), onEnd));
   }
 
   insertMention(item: MentionItem): void {
@@ -281,6 +294,7 @@ export class PromptEditorModel implements PromptEditorRef {
   }
 
   dispose(): void {
+    this.liveText?.end();
     if (this.view) this.detach(this.view);
     this.editor?.destroy();
     this.editor = null;

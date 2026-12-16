@@ -1,5 +1,6 @@
 export { ChatComposer, stopReasonNotice } from './chat-composer';
 export { PromptEditorModel } from './prompt-editor/prompt-editor-model';
+export type { LiveText } from './prompt-editor/live-text';
 export type {
   ChatComposerProps,
   ComposerAttachment,
