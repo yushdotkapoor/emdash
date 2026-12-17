@@ -802,6 +802,10 @@ in the composer while they talk.
   Esc first and the recording goes on.
 - **Sending while recording** sends what is on screen and stops the microphone. So does
   anything else that replaces the whole composer.
+- **Annotations** (fixed 2026-12-16). With the cursor in an annotation's text box, in its card or
+  in the list above the composer, the words go there, by the same rules. Esc takes them out and
+  leaves the card open. Adding, removing or sending the annotation stops the microphone. Undo does
+  not cover words dictated there.
 - **Leaving the chat** stops the recording like the mic does: the text finishes in that
   chat's draft (my call: 5.19 dropped it, but now the user has already seen it).
 - **Segments.** The helper returns timed segments, whose text carries its own leading space.

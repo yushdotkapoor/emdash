@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { enabled, type ViewScopeImpl } from '@core/primitives/view-scopes/api';
 import { useViewScope } from '@core/primitives/view-scopes/react/use-view-scope';
 import { dictationScope } from '../contributions/scopes';
+import { CommentBoxLiveText, focusedCommentBox } from './comment-box';
 import { dictationStore, type DictationTarget } from './dictation-store';
 import { registerMic, syncMicKey } from './mic-key';
 import { useDictationStatus } from './use-dictation-status';
@@ -18,12 +19,12 @@ const OPEN_POPUP = ['dialog', 'alertdialog', 'menu', 'listbox']
   .flatMap((role) => [`[data-open][role="${role}"]`, `[data-open] [role="${role}"]`])
   .join();
 
-/** Whether Escape is for something else: an open popup, or another field the user types in. */
+/** Whether Escape is for something else: an open popup, or a field the words do not go to. */
 function escapeIsTaken(target: EventTarget | null): boolean {
   if (document.querySelector(OPEN_POPUP)) return true;
   if (!(target instanceof Element)) return false;
   const field = target.closest('input, textarea, [contenteditable="true"]');
-  return field !== null && !field.matches('[data-testid="prompt-editor"]');
+  return field !== null && !field.matches('[data-testid="prompt-editor"], [data-dictating]');
 }
 
 function formatElapsed(ms: number): string {
@@ -48,7 +49,13 @@ export const DictationButton = observer(function DictationButton({
   const error = mine && state.kind === 'error' ? state : undefined;
   const downloading = status?.model.kind === 'downloading' ? status.model : undefined;
 
-  const toggle = () => void dictationStore.toggle(conversationId, target, status);
+  const toggle = () => {
+    // The words go where the cursor is: an annotation being written, or else the composer.
+    const box = focusedCommentBox();
+    const open: DictationTarget['open'] = (onEnd) =>
+      box?.isConnected ? new CommentBoxLiveText(box, onEnd) : target.open(onEnd);
+    void dictationStore.toggle(conversationId, { ...target, open }, status);
+  };
   const toggleRef = useRef(toggle);
   useLayoutEffect(() => {
     toggleRef.current = toggle;

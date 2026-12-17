@@ -3,7 +3,12 @@ import '@emdash/ui/style.css';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
+import { ChatAnnotationsStore } from '@core/features/conversations/browser/acp/chat-annotations';
+import {
+  ChatAnnotationTray,
+  ChatSelectionAnnotator,
+} from '@core/features/conversations/browser/acp/chat-annotations-ui';
 import type { DictationStatus } from '@core/features/dictation/api/contract';
 import { MIC_KEY_CODE } from '@core/features/dictation/api/mic-key';
 import { SAMPLE_RATE } from '@core/features/dictation/browser/audio';
@@ -633,6 +638,128 @@ it('shows the error and frees the mics when the download call throws', async () 
   await click('Dictate (⌘⇧Space)');
   expect(document.body.textContent).toContain('connection lost');
   expect(dictationStore.state.kind).toBe('error');
+});
+
+describe('with the cursor in an annotation', () => {
+  let annotations: ChatAnnotationsStore;
+
+  function Transcript() {
+    const [root, setRoot] = React.useState<HTMLElement | null>(null);
+    return (
+      <div ref={setRoot}>
+        <p data-chat-scroll>A cache and a queue.</p>
+        <ChatAnnotationTray annotations={annotations} canSend onSend={() => annotations.take()} />
+        <ChatSelectionAnnotator root={root} exclude={null} annotations={annotations} />
+      </div>
+    );
+  }
+  /** The text box of the open card, or of the drafted annotation. */
+  const box = () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label*="omment"]');
+  const held = () => box()!.value;
+  const press = (name: string) =>
+    real(() => userEvent.click(page.getByRole('button', { name, exact: true })));
+
+  async function dictateInto(typed = '') {
+    annotations = new ChatAnnotationsStore();
+    composer(<Transcript />);
+    window.getSelection()!.selectAllChildren(document.querySelector('[data-chat-scroll]')!);
+    await act(async () => void document.dispatchEvent(new MouseEvent('mouseup')));
+    await pass(0);
+    await press('Comment');
+    if (typed) await real(() => userEvent.keyboard(typed));
+    await real(() => userEvent.click(button('Dictate (⌘⇧Space)')));
+  }
+
+  it('puts the words there, corrects them in place and leaves the composer alone', async () => {
+    await dictateInto('See');
+    client.transcribe.mockResolvedValue(heard(' look at the office'));
+    say();
+    await pass();
+    expect(held()).toBe('See look at the office');
+    client.transcribe.mockResolvedValue(heard(' look at the archive', ' first.'));
+    say();
+    await real(() => userEvent.click(button('Stop dictation')));
+    expect(held()).toBe('See look at the archive first. ');
+    expect(model.getText()).toBe('');
+    expect(document.activeElement).toBe(box());
+    await real(() => userEvent.keyboard('Thanks'));
+    expect(held()).toBe('See look at the archive first. Thanks');
+  });
+
+  it('starts at the cursor, and replaces what is selected', async () => {
+    await dictateInto('fix the bug');
+    await click('Stop dictation');
+    box()!.setSelectionRange(4, 7);
+    await click('Dictate (⌘⇧Space)');
+    client.transcribe.mockResolvedValue(heard(' that'));
+    say();
+    await pass();
+    expect(held()).toBe('fix that bug');
+    expect([box()!.selectionStart, box()!.selectionEnd]).toEqual([8, 8]);
+  });
+
+  it('goes on after words the user changed, and around typing before them', async () => {
+    await dictateInto('A');
+    say();
+    await pass();
+    expect(held()).toBe('A hello there');
+    box()!.setSelectionRange(0, 0);
+    await real(() => userEvent.keyboard('Oh '));
+    client.transcribe.mockResolvedValue(heard(' hello', ' where'));
+    say();
+    await pass();
+    expect(held()).toBe('Oh A hello where');
+    expect(box()!.selectionStart).toBe(3);
+    box()!.setSelectionRange(16, 16);
+    await real(() => userEvent.keyboard('?'));
+    client.transcribe.mockResolvedValue(heard(' Here.'));
+    say();
+    await pass();
+    say();
+    await real(() => userEvent.click(button('Stop dictation')));
+    expect(held()).toBe('Oh A hello where? Here. ');
+  });
+
+  it('keeps a word whole that the user is typing while new words arrive', async () => {
+    await dictateInto();
+    await real(() => userEvent.keyboard('wo'));
+    say();
+    await pass();
+    await real(() => userEvent.keyboard('rd'));
+    expect(held()).toBe('word hello there');
+  });
+
+  it('takes the words out on Escape and keeps the card', async () => {
+    await dictateInto('keep this');
+    say();
+    await pass();
+    await real(() => userEvent.keyboard('{Escape}'));
+    expect(held()).toBe('keep this');
+    expect(dictationStore.state.kind).toBe('idle');
+    await real(() => userEvent.keyboard('{Escape}'));
+    expect(box()).toBeNull();
+  });
+
+  it('stops the microphone when the comment is added, and goes on in the draft', async () => {
+    await dictateInto();
+    say();
+    await pass();
+    await press('Add');
+    expect(annotations.annotations[0]!.comment).toBe('hello there');
+    expect(tracks[0]!.stop).toHaveBeenCalled();
+    expect(dictationStore.state.kind).toBe('idle');
+
+    await act(async () => box()!.focus());
+    box()!.setSelectionRange(11, 11);
+    await click('Dictate (⌘⇧Space)');
+    client.transcribe.mockResolvedValue(heard(' and more'));
+    say();
+    await pass();
+    expect(annotations.annotations[0]!.comment).toBe('hello there and more');
+    await press('Send');
+    expect(dictationStore.state.kind).toBe('idle');
+    expect(model.getText()).toBe('');
+  });
 });
 
 describe('the tones', () => {
