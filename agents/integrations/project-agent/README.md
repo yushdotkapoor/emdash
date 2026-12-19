@@ -209,6 +209,7 @@ Paths under "Desktop" are relative to `apps/emdash-desktop/src/`.
 | `packages/core/src/runtimes/acp/node/runtime/conversation-handle.ts`, `conversation-types.ts` | carry the injected list and trusted names |
 | `packages/core/src/services/runtime-broker/api/contract.ts` | mounts `agentChannel` on the host runtimes |
 | `packages/core/package.json`, `tsdown.config.ts` | exports and the MCP SDK dependency |
+| `packages/core/src/runtimes/conversations/node/runtime.ts` | publishes `records` as diffs; upstream resends the whole map, briefs included, on each change (`runtime.test.ts` fails without it) |
 | **Workspace server** `src/gateway/workspace-workers.ts`, `worker-manifest.ts`, `src/api/controller.ts`, `src/runtime/paths.ts`, `scripts/package.ts` | run and bundle the optional `agent-channel` worker |
 | **Desktop** `main/gateway/desktop-workers.ts`, `runtime-broker.ts`, `core/manifests/node/workers.ts` | run the `agent-channel` worker locally |
 | `main/bootstrap/boot/phases/services.ts`, `gateway.ts`, `infrastructure.ts`, `boot/wiring.ts` | boot the service and orchestrator, follow host attach and detach, run the install URL upgrade |
