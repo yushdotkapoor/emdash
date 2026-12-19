@@ -1,17 +1,17 @@
-import { err, ok, type Result } from "@emdash/shared";
-import { noopLogger, type Logger } from "@emdash/shared/logger";
-import { systemClock, type Clock } from "@emdash/shared/scheduling";
-import { type LeasedLiveModelProvider } from "@emdash/wire/rpc";
-import { cell, expose, type Cell } from "@emdash/wire/state";
-import type { StoreHandle } from "#primitives/sqlite-store/api";
-import type { AttachmentStore } from "#services/attachments/node/attachment-store";
-import { OwnedAttachments } from "#services/attachments/node/owned-attachments";
-import { conversationsContract } from "../api/contract";
+import { err, ok, type Result } from '@emdash/shared';
+import { noopLogger, type Logger } from '@emdash/shared/logger';
+import { systemClock, type Clock } from '@emdash/shared/scheduling';
+import { type LeasedLiveModelProvider } from '@emdash/wire/rpc';
+import { cell, expose, type Cell } from '@emdash/wire/state';
+import type { StoreHandle } from '#primitives/sqlite-store/api';
+import type { AttachmentStore } from '#services/attachments/node/attachment-store';
+import { OwnedAttachments } from '#services/attachments/node/owned-attachments';
+import { conversationsContract } from '../api/contract';
 import type {
   ConversationMutationError,
   CreateConversationError,
   DeleteConversationError,
-} from "../api/errors";
+} from '../api/errors';
 import type {
   ConversationRecord,
   ConversationRecords,
@@ -24,9 +24,9 @@ import type {
   ReportSessionActivityInput,
   ReportSessionEndedInput,
   ReportSessionStartedInput,
-} from "../api/schemas";
-import { ConversationRecordStore } from "./persistence/record-store";
-import type { ConversationsDb } from "./persistence/store";
+} from '../api/schemas';
+import { ConversationRecordStore } from './persistence/record-store';
+import type { ConversationsDb } from './persistence/store';
 
 export type ConversationsRuntimeOptions = {
   handle: StoreHandle<ConversationsDb>;
@@ -36,12 +36,12 @@ export type ConversationsRuntimeOptions = {
 };
 
 const IMMUTABLE_CREATE_FIELDS = [
-  "provider",
-  "type",
-  "cwd",
-  "workspacePath",
-  "idRegime",
-  "createdAt",
+  'provider',
+  'type',
+  'cwd',
+  'workspacePath',
+  'idRegime',
+  'createdAt',
 ] as const;
 
 /**
@@ -55,16 +55,14 @@ export class ConversationsRuntime {
   private readonly clock: Clock;
   private readonly logger: Logger;
   private readonly recordsCell: Cell<ConversationRecords>;
-  readonly recordsHost: LeasedLiveModelProvider<
-    typeof conversationsContract.records
-  >;
+  readonly recordsHost: LeasedLiveModelProvider<typeof conversationsContract.records>;
 
   constructor(options: ConversationsRuntimeOptions) {
     this.clock = options.clock ?? systemClock;
     this.logger = options.logger ?? noopLogger;
     this.store = new ConversationRecordStore(options.handle);
     this.attachments = new OwnedAttachments({
-      kind: "conversation",
+      kind: 'conversation',
       store: options.attachments,
       exists: (id) => Boolean(this.store.get(id)),
       logger: this.logger,
@@ -74,14 +72,12 @@ export class ConversationsRuntime {
     for (const record of this.store.list()) {
       initial[record.conversationId] = record;
     }
-    this.recordsCell = cell<ConversationRecords>(initial, {
-      name: "conversation-records",
-    });
+    this.recordsCell = cell<ConversationRecords>(initial, { name: 'conversation-records' });
     // Diffs, not the whole map: records carry briefs, and activity reports change one every 15 s.
     this.recordsHost = expose(
       conversationsContract.records,
       { list: () => this.recordsCell },
-      { publish: { list: "diff" } },
+      { publish: { list: 'diff' } }
     );
   }
 
@@ -89,20 +85,18 @@ export class ConversationsRuntime {
     this.recordsHost.dispose();
   }
 
-  create(
-    input: CreateConversationInput,
-  ): Result<ConversationRecord, CreateConversationError> {
+  create(input: CreateConversationInput): Result<ConversationRecord, CreateConversationError> {
     const existing = this.store.get(input.conversationId);
     if (existing) {
       const mismatched = IMMUTABLE_CREATE_FIELDS.filter(
-        (field) => existing[field] !== input[field],
+        (field) => existing[field] !== input[field]
       );
       if (mismatched.length > 0) {
         return err({
-          type: "immutable-field-mismatch",
+          type: 'immutable-field-mismatch',
           conversationId: input.conversationId,
           fields: [...mismatched],
-          message: `Conversation '${input.conversationId}' already exists with different immutable fields: ${mismatched.join(", ")}`,
+          message: `Conversation '${input.conversationId}' already exists with different immutable fields: ${mismatched.join(', ')}`,
         });
       }
       // Idempotent replay: same id, identical immutable fields — no-op success (spec §4.2).
@@ -123,7 +117,7 @@ export class ConversationsRuntime {
       providerSessionIdObservedAt: null,
       lastSessionActivityAt: null,
       lastSpawnedAt: null,
-      lastResumeOutcome: "never-resumed",
+      lastResumeOutcome: 'never-resumed',
       updatedAt: this.clock.now(),
     };
     this.store.insert(record);
@@ -131,17 +125,12 @@ export class ConversationsRuntime {
     return ok(record);
   }
 
-  rename(
-    input: RenameConversationInput,
-  ): Result<ConversationRecord, ConversationMutationError> {
-    return this.mutate(input.conversationId, (record) => ({
-      ...record,
-      title: input.title,
-    }));
+  rename(input: RenameConversationInput): Result<ConversationRecord, ConversationMutationError> {
+    return this.mutate(input.conversationId, (record) => ({ ...record, title: input.title }));
   }
 
   patchConfig(
-    input: PatchConversationConfigInput,
+    input: PatchConversationConfigInput
   ): Result<PatchConversationConfigResult, ConversationMutationError> {
     const skippedKeys: string[] = [];
     const result = this.mutate(input.conversationId, (record) => {
@@ -150,7 +139,7 @@ export class ConversationsRuntime {
         const { field, entries, expected } = input.mapPatch;
         const existing = config[field];
         const map: Record<string, unknown> =
-          existing && typeof existing === "object" && !Array.isArray(existing)
+          existing && typeof existing === 'object' && !Array.isArray(existing)
             ? { ...existing }
             : {};
         for (const [key, value] of Object.entries(entries)) {
@@ -168,9 +157,7 @@ export class ConversationsRuntime {
     return result.success ? ok({ record: result.data, skippedKeys }) : result;
   }
 
-  async delete(
-    input: DeleteConversationInput,
-  ): Promise<Result<void, DeleteConversationError>> {
+  async delete(input: DeleteConversationInput): Promise<Result<void, DeleteConversationError>> {
     await this.attachments.deleteOwner(input.conversationId, () => {
       if (this.store.delete(input.conversationId)) {
         this.recordsCell.update((previous) => {
@@ -183,9 +170,7 @@ export class ConversationsRuntime {
     return ok(undefined);
   }
 
-  reportSessionStarted(
-    input: ReportSessionStartedInput,
-  ): Result<void, ConversationMutationError> {
+  reportSessionStarted(input: ReportSessionStartedInput): Result<void, ConversationMutationError> {
     const now = this.clock.now();
     return dropData(
       this.mutate(input.conversationId, (record) => ({
@@ -193,19 +178,14 @@ export class ConversationsRuntime {
         lastSpawnedAt: now,
         ...(input.providerSessionId === null
           ? {}
-          : {
-              providerSessionId: input.providerSessionId,
-              providerSessionIdObservedAt: now,
-            }),
-        ...(input.resumeOutcome === null
-          ? {}
-          : { lastResumeOutcome: input.resumeOutcome }),
-      })),
+          : { providerSessionId: input.providerSessionId, providerSessionIdObservedAt: now }),
+        ...(input.resumeOutcome === null ? {} : { lastResumeOutcome: input.resumeOutcome }),
+      }))
     );
   }
 
   reportProviderSessionId(
-    input: ReportProviderSessionIdInput,
+    input: ReportProviderSessionIdInput
   ): Result<void, ConversationMutationError> {
     const now = this.clock.now();
     return dropData(
@@ -213,42 +193,34 @@ export class ConversationsRuntime {
         ...record,
         providerSessionId: input.providerSessionId,
         providerSessionIdObservedAt: now,
-      })),
+      }))
     );
   }
 
   reportSessionActivity(
-    input: ReportSessionActivityInput,
+    input: ReportSessionActivityInput
   ): Result<void, ConversationMutationError> {
     const now = this.clock.now();
     return dropData(
-      this.mutate(input.conversationId, (record) => ({
-        ...record,
-        lastSessionActivityAt: now,
-      })),
+      this.mutate(input.conversationId, (record) => ({ ...record, lastSessionActivityAt: now }))
     );
   }
 
-  reportSessionEnded(
-    input: ReportSessionEndedInput,
-  ): Result<void, ConversationMutationError> {
+  reportSessionEnded(input: ReportSessionEndedInput): Result<void, ConversationMutationError> {
     const now = this.clock.now();
     return dropData(
-      this.mutate(input.conversationId, (record) => ({
-        ...record,
-        lastSessionActivityAt: now,
-      })),
+      this.mutate(input.conversationId, (record) => ({ ...record, lastSessionActivityAt: now }))
     );
   }
 
   private mutate(
     id: string,
-    change: (record: ConversationRecord) => ConversationRecord,
+    change: (record: ConversationRecord) => ConversationRecord
   ): Result<ConversationRecord, ConversationMutationError> {
     const existing = this.store.get(id);
     if (!existing) {
       return err({
-        type: "conversation-not-found",
+        type: 'conversation-not-found',
         conversationId: id,
         message: `Conversation '${id}' does not exist in the index`,
       });
@@ -260,10 +232,7 @@ export class ConversationsRuntime {
   }
 
   private publish(record: ConversationRecord): void {
-    this.recordsCell.update((previous) => ({
-      ...previous,
-      [record.conversationId]: record,
-    }));
+    this.recordsCell.update((previous) => ({ ...previous, [record.conversationId]: record }));
   }
 }
 
