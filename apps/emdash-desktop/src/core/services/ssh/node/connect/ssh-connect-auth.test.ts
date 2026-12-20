@@ -27,6 +27,8 @@ function deps() {
     spawnProxyJump: vi.fn(),
     createAgent: vi.fn(),
     env: {},
+    knownHosts: { read: async () => null, append: async () => {} },
+    homeDir: () => '/home/test',
   } as SshConnectDeps;
 }
 
