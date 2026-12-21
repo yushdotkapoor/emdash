@@ -249,6 +249,7 @@ export async function prepareCreateTask(
       path: workspacePath,
       preservePatterns: compiled.preservePatterns,
       ...(gitPlan.publish !== undefined && { publish: gitPlan.publish }),
+      ...(gitPlan.untrusted !== undefined && { untrusted: gitPlan.untrusted }),
       ...(gitPlan.gitSetup !== undefined && { gitSetup: gitPlan.gitSetup }),
     };
   }

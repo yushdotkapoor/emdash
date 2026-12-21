@@ -441,6 +441,8 @@ export class SessionMaterializer {
     env: AcpStartInput['env'],
     connection: AcpConnectionEntry
   ) {
+    const mcp = this.deps.agentHost.get(providerId)?.capabilities.mcp;
+    if (mcp?.kind === 'supported' && mcp.agentLoadsConfig) return [];
     try {
       const result = await this.deps.agentHost.readMcpServers(providerId, env);
       if (!result.success) {
