@@ -177,6 +177,23 @@
         "emdash/no-dynamic-imports": "off",
         "emdash/no-tooling-imports": "off"
       }
+    },
+    {
+      "files": [
+        "apps/emdash-desktop/src/**/browser/**/*.{ts,tsx}",
+        "apps/emdash-desktop/src/renderer/**/*.{ts,tsx}"
+      ],
+      "rules": {
+        "emdash/no-static-model-catalog": "error"
+      }
+    },
+    {
+      "files": [
+        "apps/emdash-desktop/src/core/features/conversations/api/browser/provider-models.ts"
+      ],
+      "rules": {
+        "emdash/no-static-model-catalog": "off"
+      }
     }
   ]
 }

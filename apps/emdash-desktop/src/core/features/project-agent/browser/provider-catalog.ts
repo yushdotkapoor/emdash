@@ -24,16 +24,16 @@ const FALLBACK_PERMISSION_MODES: Record<string, ProviderChoice[]> = {
   ],
 };
 
-/** Every choice the provider has reported for an option category, first report first. */
-export function reportedChoices(
-  catalogs: readonly ProviderConfigOption[][],
-  category: 'mode' | 'model'
-): ProviderChoice[] {
+/**
+ * Every permission mode the provider has reported, first report first. Model lists come from
+ * `conversations/api/browser/provider-models` instead: they change between reports.
+ */
+function reportedModes(catalogs: readonly ProviderConfigOption[][]): ProviderChoice[] {
   const seen = new Set<string>();
   const choices: ProviderChoice[] = [];
   for (const options of catalogs) {
     for (const option of options) {
-      if (option.category !== category) continue;
+      if (option.category !== 'mode') continue;
       for (const choice of providerChoices(option)) {
         if (seen.has(choice.value)) continue;
         seen.add(choice.value);
@@ -49,6 +49,6 @@ export function permissionModeChoices(
   provider: string,
   catalogs: readonly ProviderConfigOption[][]
 ): ProviderChoice[] {
-  const reported = reportedChoices(catalogs, 'mode');
+  const reported = reportedModes(catalogs);
   return reported.length > 0 ? reported : (FALLBACK_PERMISSION_MODES[provider] ?? []);
 }

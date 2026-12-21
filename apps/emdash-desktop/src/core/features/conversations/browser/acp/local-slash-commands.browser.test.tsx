@@ -28,7 +28,7 @@ vi.mock('@core/features/conversations/api/browser/client', () => ({
   getConversationsClient: async () => undefined,
 }));
 vi.mock('@core/features/conversations/api/browser/provider-preferences', () => ({
-  useProviderSettings: () => ({ settings: { catalogs: {} }, ready: true }),
+  useProviderSettings: () => ({ settings: { catalogs: [] }, ready: true }),
 }));
 vi.mock('@core/features/conversations/api/browser/chat/shared-chat-context', () => ({
   getSharedChatContext: () => fixture.context,

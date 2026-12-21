@@ -272,6 +272,26 @@ const hooks: Array<[what: string, file: string, needle: string | RegExp]> = [
     `${desktop}/core/manifests/browser/scope-catalog.ts`,
     '  dictationScope,',
   ],
+  [
+    'the provider switch offers the models the other provider reported',
+    `${desktop}/core/features/conversations/browser/acp/acp-chat-panel.tsx`,
+    'useChatModels(targetProvider, host)',
+  ],
+  [
+    'the terminal model picker reads the shared model list',
+    `${desktop}/core/features/tasks/contributions/browser/task-config/initial-conversation-section.tsx`,
+    'useTerminalModels(',
+  ],
+  [
+    'the built-in model list lint rule is registered',
+    'tooling/oxlint/index.js',
+    "'no-static-model-catalog': noStaticModelCatalogRule,",
+  ],
+  [
+    'the built-in model list lint rule is on for renderer code',
+    '.oxlintrc.json',
+    '"emdash/no-static-model-catalog": "error"',
+  ],
 ];
 
 describe('project agent seams', () => {

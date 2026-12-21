@@ -27,6 +27,7 @@ import {
   diffCommentsMention,
   hasDiffCommentsMention,
 } from '@core/features/conversations/api/browser/chat/diff-comments-mention';
+import { useChatModels } from '@core/features/conversations/api/browser/provider-models';
 import { useProviderSettings } from '@core/features/conversations/api/browser/provider-preferences';
 import { switchTarget } from '@core/features/conversations/api/browser/provider-switch';
 import { conversationRegistry } from '@core/features/conversations/api/browser/stores/conversation-registry';
@@ -780,23 +781,13 @@ export const AcpChatPanel = observer(function AcpChatPanel() {
   const { data: metadata } = useAgentMetadata();
   const providerId = conversationStore?.data.providerId ?? null;
   const agent = agents?.find((candidate) => candidate.id === providerId) ?? null;
+  const targetProvider = switchTarget(providerId)?.provider ?? null;
+  const targetModels = useChatModels(targetProvider, host);
   const otherProviders = useMemo((): OtherProviderModels[] => {
-    const target = switchTarget(providerId);
-    const other = target && agents?.find((candidate) => candidate.id === target.provider);
-    const models = other?.capabilities.models;
-    if (!other || models?.kind !== 'selectable') return [];
-    return [
-      {
-        provider: other.id,
-        name: other.name,
-        models: Object.entries(models.modelOptions).map(([value, model]) => ({
-          value,
-          name: model.name,
-          ...(model.description ? { description: model.description } : {}),
-        })),
-      },
-    ];
-  }, [agents, providerId]);
+    const other = agents?.find((candidate) => candidate.id === targetProvider);
+    if (!other || targetModels.length === 0) return [];
+    return [{ provider: other.id, name: other.name, models: targetModels }];
+  }, [agents, targetProvider, targetModels]);
   const cliAuthMethod =
     agent?.capabilities.auth.kind === 'supported'
       ? agent.capabilities.auth.methods.find((method) => method.kind === 'cli-login')

@@ -1,5 +1,6 @@
 import { formatHostRef, type HostRef } from '@emdash/core/primitives/host/api';
 import { Select } from '@emdash/ui/react/primitives';
+import { reportedModels } from '@core/features/conversations/api/browser/provider-models';
 import { useProviderSettings } from '@core/features/conversations/api/browser/provider-preferences';
 import { effortMapOf } from '@core/primitives/project-agent/api/tiers';
 import type {
@@ -8,7 +9,7 @@ import type {
   ProjectAgentSettings,
 } from '@core/primitives/project-agent/api/types';
 import { TIER_LABELS } from '../../api/browser/worker-display';
-import { PROJECT_AGENT_PROVIDER_IDS, reportedChoices } from '../provider-catalog';
+import { PROJECT_AGENT_PROVIDER_IDS } from '../provider-catalog';
 
 const TIERS: ModelTier[] = ['light', 'standard', 'max'];
 const PROVIDER_DEFAULT = '__provider-default__';
@@ -84,7 +85,10 @@ function ProviderTiers({
   onEffortChange: (slot: EffortSlot, effort: string | null) => void;
 }) {
   const { settings } = useProviderSettings({ host: formatHostRef(host), providerId: provider });
-  const reported = reportedChoices(settings.catalogs, 'model');
+  const reported = reportedModels(settings.catalogs).map(({ value, name: label }) => ({
+    value,
+    label,
+  }));
   const name = PROVIDER_NAMES[provider] ?? provider;
 
   return (

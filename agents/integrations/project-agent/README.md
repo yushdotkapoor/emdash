@@ -223,7 +223,7 @@ Paths under "Desktop" are relative to `apps/emdash-desktop/src/`.
 | `core/features/conversations/browser/acp/acp-chat-store.ts` | chat items pass through the registered mappers: the `createChatItemMapping` import, the `_itemMapping` field, `this._itemMapping = createChatItemMapping(this);` in the constructor, `this._itemMapping.dispose();` in `dispose`, `this._itemMapping.page(this._withEarlierTurns(history.data))` around both `applyPage` arguments, and `this._itemMapping.source(...)` around the session state handed to `connectSession` |
 | `core/features/conversations/browser/acp/acp-chat-store.ts` (provider switch) | `lastAssistantText` (field, `observable` entry, set at the end of `_syncMessageCount`) for the usage-limit banner; `modelPickerOpen` and `setModelPickerOpen`; `_earlierTurns`, `_loadEarlierTurns()` (called in the constructor) and `_withEarlierTurns(...)` around `history.data` at both `applyPage` sites |
 | `core/features/conversations/browser/acp/acp-model-picker.tsx` | other providers' models: `OtherProviderModels`, the `providerName`/`otherProviders`/`onSwitchProvider` props of `ModelChoices` and the `switches` map in it, and the `otherProviders`/`onSwitchProvider`/`open`/`onOpenChange` props of `AcpModelPicker` |
-| `core/features/conversations/browser/acp/acp-chat-panel.tsx` (provider switch) | `otherProviders` in `AcpChatPanel` (from `useAgents`) passed through `ComposerForStore`, `confirmProviderSwitch(...)` in the picker's `onSwitchProvider`, and the picker props that use them |
+| `core/features/conversations/browser/acp/acp-chat-panel.tsx` (provider switch) | `otherProviders` in `AcpChatPanel` (from `useChatModels(targetProvider, host)`) passed through `ComposerForStore`, `confirmProviderSwitch(...)` in the picker's `onSwitchProvider`, and the picker props that use them |
 | `core/features/conversations/browser/acp/acp-chat-store.ts` (again) | prompts the app sent stay out of the queue list: the `chatItemMappers` import, `_isHostPrompt`, its filter in `queuedPrompts`, and the order built in `reorderQueuedPrompts` so hidden prompts keep their places |
 | **Chat UI** `packages/chat-ui/src/model.ts`, `src/state/transcript.ts` | `ephemeral` on `ChatEventCard`; `withoutEphemeral` drops such cards when the active turn is committed or replaced |
 | `core/features/conversations/browser/acp/acp-chat-panel.tsx` (again) | event card buttons: `onEventAction: (arg) => runChatEventAction(store, arg),` in the transcript commands, and its import |
@@ -242,6 +242,8 @@ Paths under "Desktop" are relative to `apps/emdash-desktop/src/`.
 | `main/bootstrap/boot/phases/services.ts`, `boot/wiring.ts` (voice input) | create the dictation service (model folder `userData/models/whisper`) and pass it to the controllers; `bindMicKey` on macOS |
 | `packages/ui/src/react/components/prompt-editor/prompt-editor-model.ts`, `components/index.ts` (voice input) | `openLiveText`, the `liveText` field, `this.liveText?.end();` in `setText`, `clear` and `dispose`, and the `LiveText` type export. The logic is in `live-text.ts` beside it |
 | `main/core/utils/exec.ts` | `findExecutableOnPath` is exported, to find `whisper-server` |
+| `core/features/tasks/contributions/browser/task-config/initial-conversation-section.tsx` (model lists) | the terminal model picker calls `useTerminalModels(...)` from `conversations/api/browser/provider-models.ts` instead of reading `capabilities.models` itself |
+| **Repo** `tooling/oxlint/index.js`, `.oxlintrc.json` (model lists) | the `emdash/no-static-model-catalog` rule (`tooling/oxlint/rules/no-static-model-catalog.js`), on for `src/**/browser/**` and `src/renderer/**`, off for `provider-models.ts` |
 | `renderer/tests/browser/acp-chat-startup-layout.test.tsx`, `core/features/conversations/browser/acp/local-slash-commands.browser.test.tsx` | mock `useDictationStatus` and `useProjectAgentTeam`, like every other hook the panel uses |
 
 ### Switching a chat's provider
@@ -256,6 +258,14 @@ The conversations slice holds the switch in files of its own: `api/node/provider
 `orchestrator.start()` (`node/orchestrator/provider-switch-hook.ts`) so a moved worker or
 Project Agent points at its new chat, and its team switch from `contributions/browser.ts`
 (`browser/team-switch.ts`).
+
+The models the switch offers come from `api/browser/provider-models.ts`: what the other provider
+last reported on the chat's host (the same cached catalogs the new-task picker uses), and the
+plugin's built-in list only until it has reported. The built-in list is written when the app is
+built, so it lacks any model a provider ships later. Renderer code reads model lists only through
+that file; the `emdash/no-static-model-catalog` lint rule fails on any other read of
+`capabilities.models`. Terminal sessions still use the built-in list (`useTerminalModels`),
+because their ids are the CLI's own model flag values, which a chat's report does not give.
 
 ### Chat cards
 
