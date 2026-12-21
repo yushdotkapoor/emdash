@@ -93,9 +93,10 @@ export function createSpawner(runtime: TeamRuntime, hooks: SpawnHooks) {
   const inFlight = new Set<string>();
 
   /**
-   * Spawns a worker. A reviewer with no provider named runs on the provider other than its
-   * implementer's, for an independent view, unless the project turned that off; when that
-   * provider cannot start it, it runs on the implementer's provider and the result says so.
+   * Spawns a worker, on the Project Agent's own provider when none is named. A reviewer of
+   * Claude or Codex work runs on the other of the two instead, for an independent view, unless
+   * the project turned that off; when that provider cannot start it, it runs on the
+   * implementer's provider and the result says so.
    */
   async function spawn(
     agent: ProjectAgent,
@@ -157,7 +158,7 @@ export function createSpawner(runtime: TeamRuntime, hooks: SpawnHooks) {
     const rules = selectRules(deps.service.listRules(agent.projectId), input.role, input.ruleIds);
     if (!rules.success) return err(toolFailure('unknown-rule', rules.error.message));
 
-    const provider = input.provider ?? settings.defaultProvider;
+    const provider = input.provider ?? agent.provider;
     const mode = permissionModeFor(settings.autonomy, provider);
     if (mode === null) {
       return err(

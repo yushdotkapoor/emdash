@@ -19,7 +19,6 @@ export const DEFAULT_SETTINGS: ProjectAgentSettings = {
   },
   autonomy: 'balanced',
   maxConcurrentWorkers: 4,
-  defaultProvider: 'claude',
   crossProviderReviews: true,
   // Opus at medium solves nearly as much as at its top levels for a fraction of the cost, and
   // work that fails is redone at high (spec 5.22). Plans and reviews decide what gets redone.
@@ -128,6 +127,6 @@ export function autonomyForMode(provider: string, mode: unknown): Autonomy | nul
 /** The provider a reviewer runs on to check a worker of `provider`; null when there is none. */
 export function otherProvider(provider: string): string | null {
   if (provider === 'claude') return 'codex';
-  if (provider === 'codex' || provider === 'pi') return 'claude';
+  if (provider === 'codex') return 'claude';
   return null;
 }

@@ -351,11 +351,6 @@ describe('settings', () => {
         service.updateSettings({ projectId: 'p1', settings: { ...next, maxConcurrentWorkers: 0 } })
       )
     ).toBe('invalid');
-    expect(
-      errorType(
-        service.updateSettings({ projectId: 'p1', settings: { ...next, defaultProvider: '' } })
-      )
-    ).toBe('invalid');
     expect(service.getSettings('p1')).toEqual(next);
   });
 });

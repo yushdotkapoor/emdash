@@ -370,7 +370,32 @@ describe('spawn_worker', () => {
     expect(light.requestedModel).toBe('haiku');
   });
 
-  it('runs a worker on pi, and has claude review it', async () => {
+  it.each(['claude', 'codex', 'pi'])(
+    'runs the workers of a %s Project Agent on its own provider',
+    async (provider) => {
+      const created = await orchestrator.createProjectAgent({
+        projectId: 'p1',
+        name: 'Lead',
+        provider,
+        mode: 'auto',
+      });
+      if (!created.success) throw new Error(created.error.message);
+      const lead = created.data.conversationId;
+      const started = await callToolOk<SpawnResult>(host, lead, 'spawn_worker', {
+        ...BASE,
+        role: 'investigator',
+      });
+      expect(getWorker(host.store.db, started.workerId)?.provider).toBe(provider);
+      const named = await callToolOk<SpawnResult>(host, lead, 'spawn_worker', {
+        ...BASE,
+        role: 'investigator',
+        provider: 'codex',
+      });
+      expect(getWorker(host.store.db, named.workerId)?.provider).toBe('codex');
+    }
+  );
+
+  it('runs a worker on pi, and leaves its review to the provider of the Project Agent', async () => {
     const pi = await spawn({ role: 'implementer', provider: 'pi' });
     const piStart = startedFor(getWorker(host.store.db, pi.workerId)?.conversationId ?? '');
     expect(piStart?.providerId).toBe('pi');

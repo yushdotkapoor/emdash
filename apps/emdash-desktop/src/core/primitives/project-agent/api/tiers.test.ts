@@ -23,7 +23,6 @@ describe('tiers', () => {
       tierMap: { claude: { light: 'haiku', standard: 'opus', max: 'fable' }, codex: {} },
       autonomy: 'balanced',
       maxConcurrentWorkers: 4,
-      defaultProvider: 'claude',
       crossProviderReviews: true,
       effortMap: {
         claude: {
@@ -56,11 +55,11 @@ describe('tiers', () => {
     expect(permissionModeFor('balanced', 'codex')).toBe('agent');
   });
 
-  it('asks on supervised pi only, and has claude review its work', () => {
+  it('asks on supervised pi only, and pairs it with no other provider', () => {
     expect(permissionModeFor('supervised', 'pi')).toBe('ask');
     expect(permissionModeFor('balanced', 'pi')).toBe('full');
     expect(permissionModeFor('autonomous', 'pi')).toBe('full');
-    expect(otherProvider('pi')).toBe('claude');
+    expect(otherProvider('pi')).toBeNull();
   });
 
   it('maps the other autonomy levels and returns null for an unknown provider', () => {
