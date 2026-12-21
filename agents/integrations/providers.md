@@ -11,9 +11,9 @@
 
 codex, claude, grok, devin, qwen, qoder, droid, antigravity, cursor, copilot, amp, commandcode, opencode, hermes, charm, auggie, goose, kimi, kilocode, kiro, rovo, cline, codebuddy, continue, codebuff, freebuff, mistral, muse, jules, junie, oh-my-pi, pi, prime-agent, autohand, letta, mimocode, zero, bob
 
-## Current ACP-Capable Providers (24)
+## Current ACP-Capable Providers (25)
 
-codex, claude, opencode, grok, devin, qwen, qoder, droid, cursor, copilot, hermes, auggie, goose, kimi, kilocode, kiro, cline, mistral, junie, mimocode, oh-my-pi, prime-agent, codebuddy, bob
+codex, claude, opencode, grok, devin, qwen, qoder, droid, cursor, copilot, hermes, auggie, goose, kimi, kilocode, kiro, cline, mistral, junie, mimocode, oh-my-pi, pi, prime-agent, codebuddy, bob
 
 ## Provider Metadata Includes
 
@@ -177,6 +177,13 @@ you select an OrcaRouter model from the OpenCode model picker.
   synchronizes standard stdio and HTTP MCP definitions in `~/.prime/agent/settings.json`. ACP
   sessions receive those definitions through `session/new`, and Prime exposes them to the model
   through its pre-imported `mcp` Python program.
+- Pi has no ACP mode. Its chat mode runs the bundled `pi-acp` adapter, which drives
+  `pi --mode rpc` with the host's `pi` (`PI_ACP_PI_COMMAND`). `pi-acp` is a third-party package
+  written for Zed, so its version is pinned exactly: read the diff before raising it.
+  `impl/pi/acp-updates.ts` turns its Zed-only messages into plain ACP (command output, file edits,
+  the startup banner, extension notices). It does not pass MCP servers on to Pi, so a Pi chat has
+  only the tools Pi's own packages add, and Pi cannot be a Project Agent worker. Extension
+  dialogs show as permission requests; text inputs and custom terminal UI are cancelled.
 - IBM Bob runs `bob chat` in terminal mode and its native ACP server (`bob acp`) in chat mode.
   The initial prompt follows `--` because Bob rejects a positional that looks like an option.
   Emdash never passes `--accept-license` or `--trust`; auto-trusted worktrees are recorded in

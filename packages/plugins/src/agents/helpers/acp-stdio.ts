@@ -47,7 +47,12 @@ function normalizeConfigUpdate(message: AnyMessage) {
   }
 }
 
-export function connectStdioAcp(io: AcpProcessIo, toClient: AcpClientFactory): AcpAgentApi {
+/** `rewrite` adapts each message from the agent before SDK validation; `null` drops it. */
+export function connectStdioAcp(
+  io: AcpProcessIo,
+  toClient: AcpClientFactory,
+  rewrite: (message: AnyMessage) => AnyMessage | null = (message) => message
+): AcpAgentApi {
   const stream = ndJsonStream(
     Writable.toWeb(io.stdin) as WritableStream<Uint8Array>,
     Readable.toWeb(io.stdout) as unknown as ReadableStream<Uint8Array>
@@ -56,7 +61,9 @@ export function connectStdioAcp(io: AcpProcessIo, toClient: AcpClientFactory): A
     writable: stream.writable,
     readable: stream.readable.pipeThrough(
       new TransformStream<AnyMessage, AnyMessage>({
-        transform(message, controller) {
+        transform(received, controller) {
+          const message = rewrite(received);
+          if (!message) return;
           normalizeConfigUpdate(message);
           controller.enqueue(message);
         },

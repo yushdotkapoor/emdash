@@ -292,6 +292,21 @@ const hooks: Array<[what: string, file: string, needle: string | RegExp]> = [
     '.oxlintrc.json',
     '"emdash/no-static-model-catalog": "error"',
   ],
+  [
+    'agent messages can be rewritten before they are validated',
+    'packages/plugins/src/agents/helpers/acp-stdio.ts',
+    'const message = rewrite(received);',
+  ],
+  [
+    'the Pi chat adapter is bundled',
+    'packages/plugins/src/agents/adapter-manifest.ts',
+    'piAdapter]',
+  ],
+  [
+    'Pi has a chat mode',
+    'packages/plugins/src/agents/impl/pi/index.ts',
+    'connectStdioAcp(io, toClient, createPiAcpRewriter())',
+  ],
 ];
 
 describe('project agent seams', () => {

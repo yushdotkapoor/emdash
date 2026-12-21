@@ -8,6 +8,10 @@ import {
   envConfigRoot,
   npmDependency,
 } from '@emdash/core/services/agent-plugins/api/plugins/helpers';
+import { connectStdioAcp } from '../../helpers/acp-stdio';
+import { resolveAdapterAsset } from '../../helpers/adapter-assets';
+import { createPiAcpRewriter, enrichPiUpdate, isPiSessionNotFound } from './acp-updates';
+import { piAdapter } from './adapter';
 import { PI_EXTENSION_CONTENT } from './plugin-file';
 
 const PI_EXTENSION_PATH = 'extensions/emdash-hook.ts';
@@ -22,6 +26,9 @@ export const plugin = definePlugin(
     websiteUrl: 'https://github.com/earendil-works/pi/tree/main/packages/coding-agent',
   },
   {
+    acp: {
+      kind: 'supported',
+    },
     hooks: {
       kind: 'plugin',
       scope: 'global',
@@ -48,6 +55,21 @@ export const plugin = definePlugin(
 );
 
 export const provider = registerPluginBehavior(plugin, {
+  acp: {
+    buildSpawn: (ctx) => ({
+      command: process.execPath,
+      args: [resolveAdapterAsset(piAdapter)],
+      env: {
+        ELECTRON_RUN_AS_NODE: '1',
+        PI_ACP_PI_COMMAND: ctx.cli,
+        // The check runs `npm view` before every new chat opens; Emdash reports CLI updates itself.
+        PI_SKIP_VERSION_CHECK: '1',
+      },
+    }),
+    connect: (io, toClient) => connectStdioAcp(io, toClient, createPiAcpRewriter()),
+    enrich: enrichPiUpdate,
+    isSessionNotFound: isPiSessionNotFound,
+  },
   prompt: {
     buildCommand: (ctx) =>
       buildStandardCommand(ctx, {
