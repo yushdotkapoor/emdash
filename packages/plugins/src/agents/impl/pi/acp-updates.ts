@@ -1,5 +1,5 @@
 import type { AnyMessage } from '@agentclientprotocol/sdk';
-import type { EnrichHook } from '@emdash/core/runtimes/acp/api';
+import { withoutHiddenContext, type EnrichHook } from '@emdash/core/runtimes/acp/api';
 
 type PiAcpUpdate = {
   sessionUpdate?: string;
@@ -64,6 +64,8 @@ function hasDiff(content: unknown): boolean {
  *   becomes the tool call's text content;
  * - updates of a file edit say that they are one, so that only its diff is shown, or the failed
  *   call; an edit in replayed history gets its diff back;
+ * - hidden context, which Pi stores as part of the user's message, is cut from replayed messages
+ *   and from the title Pi makes of the first one;
  * - the startup banner (Pi's version, skills and extensions) is dropped: it would open an
  *   agent turn in every new chat.
  */
@@ -86,6 +88,17 @@ export function createPiAcpRewriter(): (message: AnyMessage) => AnyMessage | nul
       if (text === undefined || text !== banners.get(params.sessionId)) return message;
       banners.delete(params.sessionId);
       return null;
+    }
+
+    if (update.sessionUpdate === 'user_message_chunk') {
+      const content = update.content as { text?: unknown } | undefined;
+      if (typeof content?.text === 'string') content.text = withoutHiddenContext(content.text);
+      return message;
+    }
+    if (update.sessionUpdate === 'session_info_update') {
+      // The title is cut at 80 characters, perhaps inside the marker.
+      if (update.title) update.title = update.title.replace(/\s*<emdash-hid.*$/s, '');
+      return message;
     }
 
     const key = JSON.stringify([params.sessionId, update.toolCallId]);

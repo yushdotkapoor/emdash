@@ -246,6 +246,9 @@ Paths under "Desktop" are relative to `apps/emdash-desktop/src/`.
 | **Repo** `tooling/oxlint/index.js`, `.oxlintrc.json` (model lists) | the `emdash/no-static-model-catalog` rule (`tooling/oxlint/rules/no-static-model-catalog.js`), on for `src/**/browser/**` and `src/renderer/**`, off for `provider-models.ts` |
 | `packages/plugins/src/agents/helpers/acp-stdio.ts` (Pi chat) | the optional `rewrite` parameter of `connectStdioAcp`, applied to each message before `normalizeConfigUpdate` |
 | `packages/plugins/src/agents/adapter-manifest.ts`, `impl/pi/index.ts`, `packages/plugins/package.json` (Pi chat) | `piAdapter` and `piSessionExtension` in the manifest; Pi's `acp` capability and behavior; `pi-acp`, pinned; the `./package.json` export, through which the extension's source is found. The logic is in `impl/pi/acp-updates.ts`, `acp-session.ts` and `session-extension.ts` |
+| `main/core/acp/session-title-action.ts` (provider titles) | the `[emdash-event ` check in `deriveAcpSessionTitleAction`: providers that name a chat after its first message would use the brief |
+| `packages/core/src/primitives/agent-env/api/index.ts` | `NODE_EXTRA_CA_CERTS` in `AGENT_ENV_VARS`, for providers behind a private certificate |
+| `packages/core/src/runtimes/acp/api/models/prompt.ts` (Pi chat) | `withoutHiddenContext`, used by `impl/pi/acp-updates.ts` |
 | **Repo** `package.json`, `pnpm-lock.yaml`, `patches/` (Pi workers) | the `pi-acp` entry of `pnpm.patchedDependencies` and its patch: `pi-acp` reports HTTP MCP support and passes the session's servers and `PI_ACP_EXTENSION` to `pi` |
 | `renderer/tests/browser/acp-chat-startup-layout.test.tsx`, `core/features/conversations/browser/acp/local-slash-commands.browser.test.tsx` | mock `useDictationStatus` and `useProjectAgentTeam`, like every other hook the panel uses |
 

@@ -181,7 +181,8 @@ you select an OrcaRouter model from the OpenCode model picker.
   `pi --mode rpc` with the host's `pi` (`PI_ACP_PI_COMMAND`). `pi-acp` is a third-party package
   written for Zed, so its version is pinned exactly: read the diff before raising it.
   `impl/pi/acp-updates.ts` turns its Zed-only messages into plain ACP (command output, file edits,
-  the startup banner, extension notices). Extension dialogs show as permission requests; text
+  the startup banner, extension notices, and hidden context, which Pi stores as part of the user's
+  message). Extension dialogs show as permission requests; text
   inputs and custom terminal UI are cancelled.
 - Every Pi chat loads Emdash's own Pi extension, `impl/pi/session-extension.ts`, bundled beside the
   adapters as `pi-session.mjs`. `patches/pi-acp@<version>.patch` makes `pi-acp` pass it, and the

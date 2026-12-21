@@ -3,6 +3,7 @@ import type { ChannelCall } from '@emdash/core/runtimes/agent-channel/api';
 import { err, ok, type Result } from '@emdash/shared';
 import { createScope, KeyedMutex, type Scope } from '@emdash/shared/concurrency';
 import {
+  isSwitchableProvider,
   conversationProviderSwitch,
   providerSwitchHooks,
 } from '@core/features/conversations/api/node/provider-switch';
@@ -32,7 +33,7 @@ import {
 } from '../repo/workers-repo';
 import { createCascade, type Cascade } from './cascade';
 import { ChannelLink } from './channel-link';
-import { probeChannelSupport } from './channel-support';
+import { hostGivesTools, probeChannelSupport } from './channel-support';
 import { withEventLabel } from './event-labels';
 import { rehomeLegacyWorkers } from './legacy-workers';
 import { createMessageRouter, type MessageRouter } from './message-router';
@@ -546,15 +547,15 @@ export class ProjectAgentOrchestrator {
     const { db } = this.deps.service;
     const agent = getAgent(db, projectAgentId);
     if (!agent) return err(projectAgentError('not-found', 'That Project Agent no longer exists.'));
-    if (!isProjectAgentProvider(provider)) {
-      return err(projectAgentError('invalid', 'Project Agents run on Claude or Codex.'));
+    if (!isSwitchableProvider(provider)) {
+      return err(projectAgentError('invalid', 'Teams can move only to Claude or Codex.'));
     }
     const failures: string[] = [];
     let moved = 0;
     const workers = listWorkers(db, agent.id).filter(
       (worker) =>
         worker.provider !== provider &&
-        isProjectAgentProvider(worker.provider) &&
+        isSwitchableProvider(worker.provider) &&
         (worker.status === 'running' || worker.status === 'awaiting-input')
     );
     for (const worker of workers) {
@@ -675,7 +676,7 @@ export class ProjectAgentOrchestrator {
     if (!name) return err(projectAgentError('invalid', 'A Project Agent needs a name.'));
     if (!isProjectAgentProvider(input.provider)) {
       return err(
-        projectAgentError('invalid', 'Project Agents run on Claude or Codex in chat mode.')
+        projectAgentError('invalid', 'Project Agents run on Claude, Codex or Pi in chat mode.')
       );
     }
     const access = await this.access(input.projectId);
@@ -689,6 +690,14 @@ export class ProjectAgentOrchestrator {
       );
     }
     const { project, client, link } = access.data;
+    if (!(await hostGivesTools(client, input.provider))) {
+      return err(
+        projectAgentError(
+          'host-unsupported',
+          'The workspace server on this host is too old for a Project Agent on this provider. Update it, or pick another provider.'
+        )
+      );
+    }
     if (!project.repositoryWorkspaceId) {
       return err(
         projectAgentError('invalid', 'The project is not ready yet. Open it and try again.')

@@ -19,6 +19,10 @@ const FALLBACK_PERMISSION_MODES: Record<string, ProviderChoice[]> = {
     { value: 'agent', label: 'Agent' },
     { value: 'agent-full-access', label: 'Agent (full access)' },
   ],
+  pi: [
+    { value: 'full', label: 'Act without asking' },
+    { value: 'ask', label: 'Ask before acting' },
+  ],
 };
 
 /**

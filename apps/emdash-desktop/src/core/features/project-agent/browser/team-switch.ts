@@ -1,5 +1,6 @@
 import { toast } from '@emdash/ui/react/primitives';
 import {
+  switchTarget,
   waitForConversation,
   type TeamSwitchProvider,
 } from '@core/features/conversations/api/browser/provider-switch';
@@ -17,7 +18,8 @@ export const projectAgentTeamSwitch: TeamSwitchProvider = (target) => {
   if (!membership || membership.worker) return null;
   const { agent } = membership;
   const count = agent.workers.filter(
-    (worker) => AT_WORK.has(worker.status) && worker.provider !== target.toProvider
+    (worker) =>
+      AT_WORK.has(worker.status) && switchTarget(worker.provider)?.provider === target.toProvider
   ).length;
   if (count === 0) return null;
   return {

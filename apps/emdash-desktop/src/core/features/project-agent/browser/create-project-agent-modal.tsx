@@ -144,7 +144,8 @@ export function CreateProjectAgentModal({ projectId }: { projectId: string }) {
             </Select.Root>
             {agents && providers.length === 0 ? (
               <Field.Description>
-                Project Agents run on Claude Code or Codex in chat mode. Install one on this host.
+                Project Agents run on Claude Code, Codex or Pi in chat mode. Install one on this
+                host.
               </Field.Description>
             ) : null}
           </Field.Root>

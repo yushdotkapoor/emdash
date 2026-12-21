@@ -1,5 +1,13 @@
 import type { Result } from '@emdash/shared';
 
+/** The providers a chat can move between. */
+export const SWITCHABLE_PROVIDERS = ['claude', 'codex'] as const;
+export type SwitchableProvider = (typeof SWITCHABLE_PROVIDERS)[number];
+
+export function isSwitchableProvider(provider: string | null): provider is SwitchableProvider {
+  return (SWITCHABLE_PROVIDERS as readonly (string | null)[]).includes(provider);
+}
+
 /** A chat about to be continued on another provider. */
 export type ProviderSwitchContext = {
   conversationId: string;

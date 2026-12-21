@@ -4,12 +4,11 @@ import type { GitBranchRef } from '@core/primitives/git/api';
 import { composeWorkerPrompt } from '@core/primitives/project-agent/api/prompts';
 import { selectRules } from '@core/primitives/project-agent/api/rules';
 import {
-  isProjectAgentProvider,
   otherProvider,
   permissionModeFor,
+  PROJECT_AGENT_PROVIDER_IDS,
   resolveModel,
   teamOptions,
-  WORKER_PROVIDER_IDS,
 } from '@core/primitives/project-agent/api/tiers';
 import type { ProjectAgent, Worker } from '@core/primitives/project-agent/api/types';
 import { resolveTaskBranchName } from '@core/primitives/tasks/api';
@@ -18,6 +17,7 @@ import {
   type WorkspaceConfig,
 } from '@core/primitives/workspaces/api';
 import { deleteWorker, getWorker, insertWorker, listWorkers } from '../repo/workers-repo';
+import { hostGivesTools } from './channel-support';
 import { withEventLabel } from './event-labels';
 import {
   errorMessage,
@@ -163,7 +163,7 @@ export function createSpawner(runtime: TeamRuntime, hooks: SpawnHooks) {
       return err(
         toolFailure(
           'unsupported-provider',
-          `Workers run on ${WORKER_PROVIDER_IDS.join(', ')}, not on ${provider}.`
+          `Workers run on ${PROJECT_AGENT_PROVIDER_IDS.join(', ')}, not on ${provider}.`
         )
       );
     }
@@ -177,17 +177,13 @@ export function createSpawner(runtime: TeamRuntime, hooks: SpawnHooks) {
     const access = await runtime.access(agent.projectId);
     if (!access.success) return err(access.error);
     const { project, client, link } = access.data;
-    // An older workspace server would start the worker, but without its tools and never asking.
-    if (!isProjectAgentProvider(provider)) {
-      const { providers = [] } = await client.agentChannel.describe();
-      if (!providers.includes(provider)) {
-        return err(
-          toolFailure(
-            'host-unsupported',
-            `The workspace server on this host is too old to run workers on ${provider}. Ask the user to update it, or pick another provider.`
-          )
-        );
-      }
+    if (!(await hostGivesTools(client, provider))) {
+      return err(
+        toolFailure(
+          'host-unsupported',
+          `The workspace server on this host is too old to run workers on ${provider}. Ask the user to update it, or pick another provider.`
+        )
+      );
     }
 
     const fromBranch: GitBranchRef | null = input.baseRef

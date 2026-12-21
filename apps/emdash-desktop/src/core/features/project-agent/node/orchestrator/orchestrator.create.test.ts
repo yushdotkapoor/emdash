@@ -148,7 +148,28 @@ describe('ProjectAgentOrchestrator.createProjectAgent', () => {
     expect(result.success).toBe(true);
   });
 
-  it('rejects a provider other than claude and codex', async () => {
+  it('creates a Project Agent on pi, but not on a host that cannot give it the tools', async () => {
+    await orchestrator.attachHost(LOCAL_HOST_REF);
+    host.channel.providers = undefined;
+    const refused = await orchestrator.createProjectAgent({ ...INPUT, provider: 'pi' });
+    expect(refused).toMatchObject({ success: false, error: { type: 'host-unsupported' } });
+    expect(host.tasks.size).toBe(0);
+    expect(listAgents(host.store.db)).toEqual([]);
+
+    host.channel.providers = ['claude', 'codex', 'pi'];
+    const created = await orchestrator.createProjectAgent({
+      ...INPUT,
+      provider: 'pi',
+      mode: 'full',
+    });
+    if (!created.success) throw new Error(created.error.message);
+    expect(host.conversations.get(created.data.conversationId)).toMatchObject({
+      provider: 'pi',
+      options: { mode: 'full' },
+    });
+  });
+
+  it('rejects a provider that has no team support', async () => {
     await orchestrator.attachHost(LOCAL_HOST_REF);
     const result = await orchestrator.createProjectAgent({ ...INPUT, provider: 'gemini' });
     expect(result).toMatchObject({ success: false, error: { type: 'invalid' } });

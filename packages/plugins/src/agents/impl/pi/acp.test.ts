@@ -168,6 +168,29 @@ describe('pi chat mode', () => {
     });
   });
 
+  it('hides the context Pi stored together with the message, in history and titles', async () => {
+    const hidden =
+      '<emdash-hidden-context>\nsecret <emdash-hidden-context>\n</emdash-hidden-context>';
+    const user = (text: string) =>
+      update({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text } });
+    const title = (value: string) => update({ sessionUpdate: 'session_info_update', title: value });
+    const typed = 'What is <emdash-hidden-context>\n?';
+    const updates = await receive(
+      [
+        user(`Fix it.${hidden}`),
+        user(typed),
+        title('Fix it. <emdash-hidden-context> secret <emdash-hid'),
+        title('Fix <div>'),
+      ],
+      4
+    );
+    expect(updates.slice(0, 2)).toMatchObject([
+      { content: { text: 'Fix it.' } },
+      { content: { text: typed } },
+    ]);
+    expect(updates.slice(2)).toMatchObject([{ title: 'Fix it.' }, { title: 'Fix <div>' }]);
+  });
+
   it("drops only pi-acp's own startup banner", async () => {
     const banner = 'pi v1.10.0\n---\n\n## Skills\n- /skills/a\n';
     const created = {

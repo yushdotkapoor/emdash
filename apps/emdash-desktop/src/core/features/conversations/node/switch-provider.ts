@@ -9,7 +9,10 @@ import { err, ok, type Result } from '@emdash/shared';
 import type { Logger } from '@emdash/shared/logger';
 import { z } from 'zod';
 import {
+  isSwitchableProvider,
   providerSwitchHooks,
+  SWITCHABLE_PROVIDERS,
+  type SwitchableProvider,
   type ProviderSwitchContext,
   type ProviderSwitchResult,
 } from '@core/features/conversations/api/node/provider-switch';
@@ -23,15 +26,7 @@ import type {
   ConversationsHostRuntimesClient,
 } from '../api/runtime-adapter';
 
-/** The providers a chat can move between. */
-export const SWITCHABLE_PROVIDERS = ['claude', 'codex'] as const;
-export type SwitchableProvider = (typeof SWITCHABLE_PROVIDERS)[number];
-
 const PROVIDER_NAMES: Record<SwitchableProvider, string> = { claude: 'Claude', codex: 'Codex' };
-
-export function isSwitchableProvider(provider: string | null): provider is SwitchableProvider {
-  return (SWITCHABLE_PROVIDERS as readonly (string | null)[]).includes(provider);
-}
 
 export function providerName(provider: string): string {
   return isSwitchableProvider(provider) ? PROVIDER_NAMES[provider] : provider;

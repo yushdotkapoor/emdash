@@ -302,6 +302,16 @@ const hooks: Array<[what: string, file: string, needle: string | RegExp]> = [
     'packages/plugins/src/agents/adapter-manifest.ts',
     'piAdapter, piSessionExtension]',
   ],
+  [
+    'chats are not named after the brief',
+    `${desktop}/main/core/acp/session-title-action.ts`,
+    "startsWith('[emdash-event ')",
+  ],
+  [
+    'agents get the extra certificates of the login shell',
+    'packages/core/src/primitives/agent-env/api/index.ts',
+    "'NODE_EXTRA_CA_CERTS'",
+  ],
   ['Pi has a chat mode', 'packages/plugins/src/agents/impl/pi/index.ts', 'connect: connectPi,'],
   [
     'pi-acp is patched to give Pi the worker tools',

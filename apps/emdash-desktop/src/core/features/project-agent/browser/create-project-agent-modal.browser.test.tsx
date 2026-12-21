@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   agents: [
     { id: 'claude', name: 'Claude Code', capabilities: { acp: { kind: 'supported' } } },
     { id: 'codex', name: 'Codex', capabilities: { acp: { kind: 'supported' } } },
+    { id: 'pi', name: 'Pi', capabilities: { acp: { kind: 'supported' } } },
     { id: 'gemini', name: 'Gemini', capabilities: { acp: { kind: 'supported' } } },
     { id: 'legacy', name: 'Legacy', capabilities: { acp: { kind: 'none' } } },
   ],
@@ -136,6 +137,25 @@ it('defaults to Claude with the balanced permission mode', async () => {
   await vi.waitFor(() =>
     expect(createCalls).toEqual([
       { projectId: PROJECT_ID, name: 'Lead', provider: 'claude', mode: 'auto' },
+    ])
+  );
+});
+
+it('creates a Project Agent on Pi, which asks only when told to', async () => {
+  seed();
+  renderModal();
+  await page.getByLabelText('Name', { exact: true }).fill('Lead');
+  await page.getByRole('combobox', { name: 'Provider', exact: true }).click();
+  await page.getByRole('option', { name: 'Pi', exact: true }).click();
+  const mode = page.getByRole('combobox', { name: 'Permission mode', exact: true });
+  await expect.element(mode).toHaveTextContent('Act without asking');
+  await mode.click();
+  await expect.element(page.getByRole('option', { name: 'Ask before acting' })).toBeVisible();
+  await page.getByRole('option', { name: 'Act without asking' }).click();
+  await submitButton().click();
+  await vi.waitFor(() =>
+    expect(createCalls).toEqual([
+      { projectId: PROJECT_ID, name: 'Lead', provider: 'pi', mode: 'full' },
     ])
   );
 });

@@ -2,11 +2,7 @@ import { formatHostRef, type HostRef } from '@emdash/core/primitives/host/api';
 import { Select } from '@emdash/ui/react/primitives';
 import { reportedModels } from '@core/features/conversations/api/browser/provider-models';
 import { useProviderSettings } from '@core/features/conversations/api/browser/provider-preferences';
-import {
-  effortMapOf,
-  isProjectAgentProvider,
-  WORKER_PROVIDER_IDS,
-} from '@core/primitives/project-agent/api/tiers';
+import { effortMapOf, PROJECT_AGENT_PROVIDER_IDS } from '@core/primitives/project-agent/api/tiers';
 import type {
   EffortSlot,
   ModelTier,
@@ -61,7 +57,7 @@ export function TierMapping({
           how hard it thinks. New chats use a change; running ones keep what they have.
         </p>
       </div>
-      {WORKER_PROVIDER_IDS.map((provider) => (
+      {PROJECT_AGENT_PROVIDER_IDS.map((provider) => (
         <ProviderTiers
           key={provider}
           host={host}
@@ -136,9 +132,7 @@ function ProviderTiers({
         })}
       </div>
       <div className="grid grid-cols-3 gap-2">
-        {EFFORT_SLOTS.filter(
-          ({ slot }) => slot !== 'projectAgent' || isProjectAgentProvider(provider)
-        ).map(({ slot, who, label }) => {
+        {EFFORT_SLOTS.map(({ slot, who, label }) => {
           const stored = efforts[slot] ?? null;
           return (
             <label key={slot} className="flex min-w-0 flex-col gap-1 text-xs text-foreground-muted">

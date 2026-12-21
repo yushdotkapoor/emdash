@@ -1,9 +1,7 @@
 import type { Autonomy, EffortSlot, ModelTier, ProjectAgentSettings, Worker } from './types';
 
-/** The providers a Project Agent may run on. */
-export const PROJECT_AGENT_PROVIDER_IDS = ['claude', 'codex'] as const;
-/** The providers a worker may run on. */
-export const WORKER_PROVIDER_IDS = [...PROJECT_AGENT_PROVIDER_IDS, 'pi'] as const;
+/** The providers a Project Agent and its workers may run on. */
+export const PROJECT_AGENT_PROVIDER_IDS = ['claude', 'codex', 'pi'] as const;
 
 export function isProjectAgentProvider(provider: string): boolean {
   return (PROJECT_AGENT_PROVIDER_IDS as readonly string[]).includes(provider);

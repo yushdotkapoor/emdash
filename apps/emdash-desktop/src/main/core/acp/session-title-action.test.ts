@@ -27,6 +27,11 @@ describe('deriveAcpSessionTitleAction', () => {
     });
   });
 
+  it('ignores a title made of a message emdash itself sent, such as the brief', () => {
+    const title = '[emdash-event kind=brief id=e1 worker=w1] You are a worker agent in emdash';
+    expect(deriveAcpSessionTitleAction(undefined, summary({ title }))).toBeNull();
+  });
+
   it('ignores unchanged titles', () => {
     expect(
       deriveAcpSessionTitleAction(

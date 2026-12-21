@@ -36,6 +36,15 @@ export function isHiddenContextBlock(text: string): boolean {
 }
 
 /**
+ * What the user typed, from a provider that stores all blocks of a prompt as one text. Emdash
+ * sends hidden context last, so it is only cut when the text ends with it.
+ */
+export function withoutHiddenContext(text: string): string {
+  const start = text.endsWith(HIDDEN_CONTEXT_CLOSE) ? text.indexOf(HIDDEN_CONTEXT_OPEN) : -1;
+  return start > 0 ? text.slice(0, start) : text;
+}
+
+/**
  * Appends returned prompts (`SessionState.returnedPrompts`) after a composer draft, blank-line
  * separated, and lists their attachments the draft lacks (by id, whatever the text). After a
  * reload between saving the draft and removing them from the runtime, the same list arrives
