@@ -58,8 +58,8 @@ export const plugin = definePlugin(
       kind: 'selectable',
       modelOptions: {
         'opus[1m]': {
-          name: 'Opus 5.5',
-          description: 'Opus 5.5 with 1M context · Best for everyday, complex tasks',
+          name: 'Opus 5.6',
+          description: 'Opus 5.6 with 1M context · Best for everyday, complex tasks',
           modelFeatures: { intelligence: 5, speed: 2 },
         },
         'claude-fable-5-1[1m]': {
@@ -68,7 +68,7 @@ export const plugin = definePlugin(
           modelFeatures: { intelligence: 4, speed: 3 },
         },
         sonnet: {
-          name: 'Sonnet 5',
+          name: 'Sonnet 5.6',
           description: 'Efficient for routine tasks',
           modelFeatures: { intelligence: 4, speed: 4 },
         },

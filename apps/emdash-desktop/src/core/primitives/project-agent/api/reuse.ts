@@ -1,7 +1,7 @@
 import { resolveModel } from './tiers';
 import type { ModelTier, ProjectAgentSettings, Worker } from './types';
 
-/** US dollars per million tokens, from Anthropic's price list of 2026-12-16. */
+/** US dollars per million tokens, from Anthropic's price list of 2026-12-21. */
 type Price = {
   /** Reading history that is in the cache, and reading it anew into the one-hour cache. */
   cached: number;
@@ -21,9 +21,11 @@ function priceOf(model: string, contextTokens: number): Price | null {
   switch (model.replace(/\[1m\]$/, '')) {
     case 'opus':
     case 'claude-opus-5-5':
+    case 'claude-opus-5-6':
       return OPUS;
     case 'sonnet':
     case 'claude-sonnet-5-5':
+    case 'claude-sonnet-5-6':
       return SONNET;
     case 'fable':
     case 'claude-fable-5-2':

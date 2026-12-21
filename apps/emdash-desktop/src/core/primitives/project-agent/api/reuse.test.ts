@@ -20,6 +20,8 @@ describe('cheaperToSwitch', () => {
     // The same model by another name, and models without a known price.
     ['opus[1m]', 'opus', cold, false],
     ['claude-opus-5-5', 'claude-sonnet-5-5', cold, true],
+    ['claude-opus-5-6', 'claude-sonnet-5-6', cold, true],
+    ['claude-opus-5-6[1m]', 'haiku', warm, true],
     ['opus', 'claude-haiku-4-5', cold, false],
     ['gpt-6.2-sol', 'gpt-6.1-terra', cold, false],
   ])('from %s to %s', (from, to, session, expected) => {
