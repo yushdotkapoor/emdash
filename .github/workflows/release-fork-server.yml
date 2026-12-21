@@ -1,0 +1,174 @@
+name: Release Fork Workspace Server
+
+# Publishes the next fork build of the workspace server (X.Y.Z-fork.N) to this fork's GitHub
+# Releases and moves the stable channel pointer, whenever code the server is built from changes
+# on main. Upstream's own release workflow publishes to R2 and is not used by the fork.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/workspace-server/**'
+      - 'packages/core/**'
+      - 'packages/plugins/**'
+      - 'packages/shared/**'
+      - 'packages/wire/**'
+      - '.nvmrc'
+      - 'pnpm-lock.yaml'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the release (off = build and verify only)
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to release
+        type: string
+        required: true
+      publish:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-fork-workspace-server
+  cancel-in-progress: false
+
+jobs:
+  version:
+    if: github.repository == 'yushdotkapoor/emdash'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      ref: ${{ steps.version.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Pick the next fork version
+        id: version
+        working-directory: apps/workspace-server
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tags=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName -q '.[].tagName')
+          version=$(TAGS="$tags" UPSTREAM="$(node -p "require('./package.json').version")" \
+            pnpm exec tsx --eval "import { forkVersionsFromTags, nextForkVersion } from './scripts/fork-version.ts'; console.log(nextForkVersion(process.env.UPSTREAM, forkVersionsFromTags(process.env.TAGS.split('\n'))));")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "Workspace server $version from $(git rev-parse --short HEAD)" >> "$GITHUB_STEP_SUMMARY"
+
+  package:
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - target: linux-x64
+            runner: ubuntu-latest
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.ref }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Cache packaged Node distribution
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/emdash/workspace-server
+          key: workspace-server-node-${{ matrix.target }}-${{ hashFiles('.nvmrc') }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Build and verify ${{ matrix.target }} package
+        working-directory: apps/workspace-server
+        run: >-
+          pnpm run package --target ${{ matrix.target }} --verify
+          --version ${{ needs.version.outputs.version }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: workspace-server-${{ matrix.target }}
+          path: apps/workspace-server/dist-artifacts/emdash-workspace-server-${{ needs.version.outputs.version }}-*
+          if-no-files-found: error
+
+  publish:
+    needs: [version, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.ref }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: workspace-server-*
+          path: apps/workspace-server/dist-artifacts
+          merge-multiple: true
+
+      - name: Publish to the fork's releases
+        working-directory: apps/workspace-server
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+          PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+        run: |
+          flag=""
+          if [ "$PUBLISH" = "true" ]; then flag="--publish"; fi
+          pnpm run publish:fork $flag --skip-package --version "$VERSION" \
+            --target linux-x64 --target linux-arm64
+
+      - name: Check the stable pointer
+        if: github.event_name == 'push' || inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          pointer=$(ls apps/workspace-server/dist-artifacts/fork-layout/channels/stable)
+          gh release download channels/stable --repo "$GITHUB_REPOSITORY" --pattern "$pointer" --output - \
+            | grep -q "\"$VERSION\""
+          echo "The stable pointer $pointer names $VERSION." >> "$GITHUB_STEP_SUMMARY"
