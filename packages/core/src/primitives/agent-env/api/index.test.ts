@@ -220,6 +220,11 @@ describe('buildAllowlistedAgentEnv', () => {
     expect(env.META_API_KEY).toBe('meta-secret');
   });
 
+  it('forwards the extra certificates Node programs should trust', () => {
+    const env = buildAllowlistedAgentEnv({ NODE_EXTRA_CA_CERTS: '/home/u/ca.crt' });
+    expect(env.NODE_EXTRA_CA_CERTS).toBe('/home/u/ca.crt');
+  });
+
   it('forwards all persistent XDG base-directory variables', () => {
     const env = buildAllowlistedAgentEnv({
       XDG_CACHE_HOME: '/home/ada/.cache',
