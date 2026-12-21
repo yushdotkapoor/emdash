@@ -66,6 +66,8 @@ jobs:
         working-directory: apps/workspace-server
         env:
           GH_TOKEN: ${{ github.token }}
+          # Only the package step builds the workspace packages; read their sources here.
+          NODE_OPTIONS: --conditions=development
         run: |
           tags=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName -q '.[].tagName')
           version=$(TAGS="$tags" UPSTREAM="$(node -p "require('./package.json').version")" \
@@ -154,6 +156,7 @@ jobs:
         working-directory: apps/workspace-server
         env:
           GH_TOKEN: ${{ github.token }}
+          NODE_OPTIONS: --conditions=development
           VERSION: ${{ needs.version.outputs.version }}
           PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
         run: |
