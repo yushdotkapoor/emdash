@@ -1,7 +1,7 @@
 import { Alert } from '@emdash/ui/react/primitives';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useProjectAgentTeam } from '../api/browser/use-project-agent-team';
 import { useProjectAgentsEnabled } from '../api/browser/use-project-agents-enabled';
 import { isWorkerArchived } from '../api/browser/worker-archive';
@@ -40,6 +40,8 @@ export const TeamPanel = observer(function TeamPanel({
   const enabled = useProjectAgentsEnabled();
   // Finished workers are put away under one line; this opens it.
   const [showFinished, setShowFinished] = useState(false);
+  // Starts the clock that puts idle workers away, when the sidebar has not.
+  useEffect(() => workerArchiveStore.attach(), []);
   const team = useProjectAgentTeam(projectId, { enabled });
   const agent = team?.agents.find((candidate) => candidate.taskId === taskId);
 
@@ -56,7 +58,7 @@ export const TeamPanel = observer(function TeamPanel({
   );
   const overrides = workerArchiveStore.overrides;
   const isPutAway = (worker: (typeof workers)[number]) =>
-    isWorkerArchived(worker, agent.plan ?? [], overrides);
+    isWorkerArchived(worker, agent.plan ?? [], overrides, workerArchiveStore.now);
   const current = workers.filter((worker) => !isPutAway(worker));
   const finished = workers.filter(isPutAway);
 

@@ -9,6 +9,8 @@ import type { WorkerArchiveOverrides } from './worker-archive';
 
 type State = ProjectAgentWorkerArchiveState;
 
+const CLOCK_TICK_MS = 5 * 60 * 1000;
+
 function without(ids: string[], id: string): string[] {
   return ids.filter((entry) => entry !== id);
 }
@@ -20,13 +22,20 @@ function without(ids: string[], id: string): string[] {
  * lives in memory.
  */
 class WorkerArchiveStore {
+  /**
+   * The time the lists judge idle workers at. It moves on every few minutes once attached, so
+   * a worker that passes its follow-up window is put away even when nothing else changes.
+   */
+  now = Date.now();
   private handle: MementoHandle<State> | undefined = undefined;
   private memory: State = projectAgentWorkerArchiveMemento.default;
+  private clock: ReturnType<typeof setInterval> | undefined = undefined;
 
   constructor() {
-    makeAutoObservable<WorkerArchiveStore, 'handle' | 'memory'>(this, {
+    makeAutoObservable<WorkerArchiveStore, 'handle' | 'memory' | 'clock'>(this, {
       handle: observable.ref,
       memory: observable.ref,
+      clock: false,
     });
   }
 
@@ -73,8 +82,9 @@ class WorkerArchiveStore {
     }));
   }
 
-  /** Binds the memento once the client exists. Safe to call on every read. */
+  /** Binds the memento once the client exists and starts the clock. Safe to call on every read. */
   attach(): void {
+    this.clock ??= setInterval(() => this.tick(), CLOCK_TICK_MS);
     if (this.handle) return;
     try {
       this.handle = getMementoClient()
@@ -85,8 +95,15 @@ class WorkerArchiveStore {
     }
   }
 
-  /** Drops the binding and the in-memory state. */
+  tick(): void {
+    this.now = Date.now();
+  }
+
+  /** Drops the binding, the clock and the in-memory state. */
   resetForTests(): void {
+    clearInterval(this.clock);
+    this.clock = undefined;
+    this.now = Date.now();
     this.handle = undefined;
     this.memory = projectAgentWorkerArchiveMemento.default;
   }

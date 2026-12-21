@@ -28,6 +28,8 @@ export type SidebarWorkerArchive = {
   overrides: WorkerArchiveOverrides;
   /** Project Agents whose put-away workers are listed. */
   shownAgentIds: ReadonlySet<string>;
+  /** The time idle workers are judged at; the current time when absent. */
+  now?: number;
 };
 
 type TeamAgent = TeamView['agents'][number];
@@ -87,7 +89,9 @@ export function nestAgentRows<R extends { kind: string }>(
       (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)
     );
     const putAway = archive
-      ? workers.filter((worker) => isWorkerArchived(worker, agent.plan ?? [], archive.overrides))
+      ? workers.filter((worker) =>
+          isWorkerArchived(worker, agent.plan ?? [], archive.overrides, archive.now)
+        )
       : [];
     const hidden = new Set(putAway.map((worker) => worker.id));
     const rowOf = (worker: (typeof workers)[number]): AgentSidebarRow => ({

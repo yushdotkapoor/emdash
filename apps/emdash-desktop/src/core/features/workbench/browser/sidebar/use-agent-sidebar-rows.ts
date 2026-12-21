@@ -48,6 +48,7 @@ export function useAgentSidebarRows(rows: SidebarRow[]): AgentSidebarRows {
   const teams = useProjectAgentTeams(agentProjectIds, { enabled });
   const collapsedKey = [...projectAgentCollapseStore.collapsedIds].sort().join('\n');
   const archiveKey = workerArchiveStore.key;
+  const now = workerArchiveStore.now;
 
   return useMemo(() => {
     const agentTasks = new Set(agentTaskKey ? agentTaskKey.split('\n') : []);
@@ -74,11 +75,12 @@ export function useAgentSidebarRows(rows: SidebarRow[]): AgentSidebarRows {
       rows: nestAgentRows<SidebarRow>(rows, { agents: [...agents.values()] }, collapsed, {
         overrides: workerArchiveStore.overrides,
         shownAgentIds: workerArchiveStore.shownAgentIds,
+        now,
       }),
       agents,
       workers,
     };
     // `archiveKey` stands for the archive store's state, read inside.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, teams, enabled, agentTaskKey, collapsedKey, archiveKey]);
+  }, [rows, teams, enabled, agentTaskKey, collapsedKey, archiveKey, now]);
 }
