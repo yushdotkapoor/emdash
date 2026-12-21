@@ -41,11 +41,12 @@ async function agent(server: Parameters<typeof connectAgent>[0]) {
 }
 
 describe('agent channel runtime', () => {
-  it('describes its version and toolsets', async () => {
+  it('describes its version, toolsets and the providers that get them', async () => {
     const h = await channel({ stateFile: stateFile() });
     await expect(h.client.describe()).resolves.toEqual({
       version: 1,
       toolsets: ['manager', 'worker'],
+      providers: ['claude', 'codex', 'pi'],
     });
   });
 

@@ -43,16 +43,24 @@ describe('tiers', () => {
     expect(autonomyForMode('claude', 'bypassPermissions')).toBe('autonomous');
     expect(autonomyForMode('codex', 'read-only')).toBe('supervised');
     expect(autonomyForMode('claude', 'agent')).toBeNull();
-    expect(autonomyForMode('pi', 'auto')).toBeNull();
+    expect(autonomyForMode('pi', 'ask')).toBe('supervised');
+    expect(autonomyForMode('gemini', 'auto')).toBeNull();
     expect(autonomyForMode('claude', undefined)).toBeNull();
     expect(otherProvider('claude')).toBe('codex');
     expect(otherProvider('codex')).toBe('claude');
-    expect(otherProvider('pi')).toBeNull();
+    expect(otherProvider('gemini')).toBeNull();
   });
 
   it('balanced claude is auto, codex is agent', () => {
     expect(permissionModeFor('balanced', 'claude')).toBe('auto');
     expect(permissionModeFor('balanced', 'codex')).toBe('agent');
+  });
+
+  it('asks on supervised pi only, and has claude review its work', () => {
+    expect(permissionModeFor('supervised', 'pi')).toBe('ask');
+    expect(permissionModeFor('balanced', 'pi')).toBe('full');
+    expect(permissionModeFor('autonomous', 'pi')).toBe('full');
+    expect(otherProvider('pi')).toBe('claude');
   });
 
   it('maps the other autonomy levels and returns null for an unknown provider', () => {
@@ -105,6 +113,16 @@ describe('tiers', () => {
     });
     expect(teamOptions(settings, 'codex', null, worker)).toEqual({ reasoning_effort: 'high' });
     expect(teamOptions(settings, 'codex', 'agent', 'project-agent')).toEqual({ mode: 'agent' });
-    expect(teamOptions(settings, 'pi', null, worker)).toEqual({});
+    const pi = {
+      ...settings,
+      tierMap: { pi: { standard: 'local/qwen' } },
+      effortMap: { pi: { standard: 'low' } },
+    };
+    expect(teamOptions(pi, 'pi', 'full', worker)).toEqual({
+      mode: 'full',
+      model: 'local/qwen',
+      thought_level: 'low',
+    });
+    expect(teamOptions(settings, 'gemini', null, worker)).toEqual({});
   });
 });

@@ -50,6 +50,9 @@ overrides:
   zod: ^4.6.7
 
 patchedDependencies:
+  pi-acp@0.0.36:
+    hash: 5eda0201861ea826312214ec80fdb4e110d210406f15e97f5d45e6375eeca887
+    path: patches/pi-acp@0.0.36.patch
   ssh2@1.17.0:
     hash: 7d283671fb93073e2c74fd830fad75df3bf657ded2f1262061f5f94e6e3693ed
     path: patches/ssh2@1.17.0.patch
@@ -719,7 +722,7 @@ importers:
         version: 1.69.0(oxlint-tsgolint@0.23.0)
       pi-acp:
         specifier: 0.0.36
-        version: 0.0.36
+        version: 0.0.36(patch_hash=5eda0201861ea826312214ec80fdb4e110d210406f15e97f5d45e6375eeca887)
       rolldown:
         specifier: ~1.1.0
         version: 1.1.0
@@ -14116,7 +14119,7 @@ snapshots:
 
   pe-library@0.4.1: {}
 
-  pi-acp@0.0.36:
+  pi-acp@0.0.36(patch_hash=5eda0201861ea826312214ec80fdb4e110d210406f15e97f5d45e6375eeca887):
     dependencies:
       '@agentclientprotocol/sdk': 0.26.0(zod@4.6.7)
       cross-spawn: 7.1.2

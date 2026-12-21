@@ -317,6 +317,8 @@ it('shows the efforts and saves a changed one, also for settings stored without 
   await expect.element(effort('Claude Code reviewer')).toHaveTextContent('High');
   await expect.element(effort('Claude Code Project Agent')).toHaveTextContent('High');
   await expect.element(effort('Codex standard')).toHaveTextContent('Provider default');
+  await expect.element(effort('Pi standard')).toHaveTextContent('Provider default');
+  expect(effort('Pi Project Agent').query()).toBeNull();
   await effort('Claude Code standard').click();
   await page.getByRole('option', { name: 'Extra high' }).click();
 

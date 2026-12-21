@@ -245,7 +245,8 @@ Paths under "Desktop" are relative to `apps/emdash-desktop/src/`.
 | `core/features/tasks/contributions/browser/task-config/initial-conversation-section.tsx` (model lists) | the terminal model picker calls `useTerminalModels(...)` from `conversations/api/browser/provider-models.ts` instead of reading `capabilities.models` itself |
 | **Repo** `tooling/oxlint/index.js`, `.oxlintrc.json` (model lists) | the `emdash/no-static-model-catalog` rule (`tooling/oxlint/rules/no-static-model-catalog.js`), on for `src/**/browser/**` and `src/renderer/**`, off for `provider-models.ts` |
 | `packages/plugins/src/agents/helpers/acp-stdio.ts` (Pi chat) | the optional `rewrite` parameter of `connectStdioAcp`, applied to each message before `normalizeConfigUpdate` |
-| `packages/plugins/src/agents/adapter-manifest.ts`, `impl/pi/index.ts`, `packages/plugins/package.json` (Pi chat) | `piAdapter` in the manifest; Pi's `acp` capability and behavior; `pi-acp`, pinned. The logic is in `impl/pi/acp-updates.ts` |
+| `packages/plugins/src/agents/adapter-manifest.ts`, `impl/pi/index.ts`, `packages/plugins/package.json` (Pi chat) | `piAdapter` and `piSessionExtension` in the manifest; Pi's `acp` capability and behavior; `pi-acp`, pinned; the `./package.json` export, through which the extension's source is found. The logic is in `impl/pi/acp-updates.ts`, `acp-session.ts` and `session-extension.ts` |
+| **Repo** `package.json`, `pnpm-lock.yaml`, `patches/` (Pi workers) | the `pi-acp` entry of `pnpm.patchedDependencies` and its patch: `pi-acp` reports HTTP MCP support and passes the session's servers and `PI_ACP_EXTENSION` to `pi` |
 | `renderer/tests/browser/acp-chat-startup-layout.test.tsx`, `core/features/conversations/browser/acp/local-slash-commands.browser.test.tsx` | mock `useDictationStatus` and `useProjectAgentTeam`, like every other hook the panel uses |
 
 ### Switching a chat's provider

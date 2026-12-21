@@ -336,6 +336,8 @@ export function createFakeChannel() {
     responses: [] as Array<{ callId: string; outcome: RespondOutcome }>,
     /** False makes `describe` fail as it does on a workspace server without the runtime. */
     supported: true,
+    /** Undefined, as from a workspace server that predates pi workers. */
+    providers: ['claude', 'codex', 'pi'] as string[] | undefined,
     /** When true, `respond` fails and the call stays pending, as when the answer is lost. */
     failRespond: false,
     pending,
@@ -378,6 +380,7 @@ export function createFakeChannel() {
       return {
         version: 1 as const,
         toolsets: ['manager' as const, 'worker' as const],
+        ...(fake.providers ? { providers: fake.providers } : {}),
       };
     },
     registerSession: async ({ conversationId, toolset, displayName }) => {

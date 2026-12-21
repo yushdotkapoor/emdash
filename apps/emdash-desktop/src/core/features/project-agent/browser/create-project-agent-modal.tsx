@@ -15,9 +15,12 @@ import { ConfirmButton } from '@core/primitives/keybindings/browser/confirm-butt
 import { defineModal } from '@core/primitives/modals/react';
 import { useCloseGuard } from '@core/primitives/modals/react/use-close-guard';
 import { useNavigate } from '@core/primitives/navigation/browser/navigation-hooks';
-import { permissionModeFor } from '@core/primitives/project-agent/api/tiers';
+import {
+  permissionModeFor,
+  PROJECT_AGENT_PROVIDER_IDS,
+} from '@core/primitives/project-agent/api/tiers';
 import type { ProjectAgent } from '@core/primitives/project-agent/api/types';
-import { permissionModeChoices, PROJECT_AGENT_PROVIDER_IDS } from './provider-catalog';
+import { permissionModeChoices } from './provider-catalog';
 
 const HOST_BLOCKED_REASON: Partial<Record<HostSupport, string>> = {
   'needs-update': 'Update the workspace server on this host to use Project Agents',

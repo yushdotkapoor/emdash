@@ -20,13 +20,13 @@ const AUTONOMY: Array<{ value: Autonomy; label: string; description: string }> =
   {
     value: 'supervised',
     label: 'Supervised',
-    description: 'Workers ask before acting (Claude default, Codex read-only)',
+    description: 'Workers ask before acting (Claude default, Codex read-only, Pi asks)',
   },
   {
     value: 'balanced',
     label: 'Balanced',
     description:
-      'Claude decides which actions are safe; Codex is sandboxed to the worktree (Claude auto, Codex workspace-write)',
+      'Claude decides which actions are safe; Codex is sandboxed to the worktree; Pi has no such guard and acts without asking',
   },
   {
     value: 'autonomous',

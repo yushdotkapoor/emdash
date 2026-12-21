@@ -49,6 +49,7 @@
       "ssh2"
     ],
     "patchedDependencies": {
+      "pi-acp@0.0.36": "patches/pi-acp@0.0.36.patch",
       "ssh2@1.17.0": "patches/ssh2@1.17.0.patch"
     },
     "ignoredOptionalDependencies": [

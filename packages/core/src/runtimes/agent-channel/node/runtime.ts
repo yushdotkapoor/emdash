@@ -102,7 +102,11 @@ export class AgentChannelRuntime {
   }
 
   describe(): ChannelDescription {
-    return { version: 1, toolsets: Object.keys(TOOLSETS) as ToolsetId[] };
+    return {
+      version: 1,
+      toolsets: Object.keys(TOOLSETS) as ToolsetId[],
+      providers: ['claude', 'codex', 'pi'],
+    };
   }
 
   async registerSession(

@@ -49,7 +49,11 @@ export const spawnWorkerInputSchema = z.object({
   tier: tierSchema,
   tierReason: z.string().min(1).max(2_000),
   ruleIds: z.array(z.string().max(200)).max(100),
-  provider: z.string().min(1).optional(),
+  provider: z
+    .string()
+    .min(1)
+    .describe("claude, codex or pi; leave it out for the project's default provider")
+    .optional(),
   targetWorkerId: z.string().min(1).optional(),
   baseRef: z.string().min(1).optional(),
   planItemId: planItemIdSchema.optional(),

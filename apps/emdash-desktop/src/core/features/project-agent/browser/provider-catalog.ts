@@ -2,9 +2,6 @@ import { providerChoices, type ProviderConfigOption } from '@emdash/core/runtime
 
 export type ProviderChoice = { value: string; label: string };
 
-/** The providers a Project Agent or worker may run on (plan: only these two are supported). */
-export const PROJECT_AGENT_PROVIDER_IDS = ['claude', 'codex'] as const;
-
 /**
  * Permission modes offered before the provider has reported its own list (it reports them
  * only once a chat session has run on this host). Values are the providers' documented modes.

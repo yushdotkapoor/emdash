@@ -282,13 +282,16 @@ describe('ToolServer', () => {
     expect(result.text).not.toContain('secret internal detail');
   });
 
-  it("hands the caller's tool-use id to the handler", async () => {
-    const h = await startServer();
-    const manager = await h.connect('manager');
-    await manager.call('list_rules', {}, { 'claudecode/toolUseId': 'toolu_01AbC-xyz' });
-    expect(h.handleCall).toHaveBeenCalledTimes(1);
-    expect(h.handleCall.mock.calls[0]?.[4]).toEqual({ toolUseId: 'toolu_01AbC-xyz' });
-  });
+  it.each(['toolu_01AbC-xyz', 'call_abc|fc_123'])(
+    'hands the tool-use id %s to the handler',
+    async (id) => {
+      const h = await startServer();
+      const manager = await h.connect('manager');
+      await manager.call('list_rules', {}, { 'claudecode/toolUseId': id });
+      expect(h.handleCall).toHaveBeenCalledTimes(1);
+      expect(h.handleCall.mock.calls[0]?.[4]).toEqual({ toolUseId: id });
+    }
+  );
 
   it.each([
     ['no _meta', undefined],

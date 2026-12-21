@@ -370,6 +370,28 @@ describe('spawn_worker', () => {
     expect(light.requestedModel).toBe('haiku');
   });
 
+  it('runs a worker on pi, and has claude review it', async () => {
+    const pi = await spawn({ role: 'implementer', provider: 'pi' });
+    const piStart = startedFor(getWorker(host.store.db, pi.workerId)?.conversationId ?? '');
+    expect(piStart?.providerId).toBe('pi');
+    expect(piStart?.options).toEqual({ mode: 'full' });
+
+    const review = await spawn({ role: 'reviewer', targetWorkerId: pi.workerId });
+    expect(getWorker(host.store.db, review.workerId)?.provider).toBe('claude');
+  });
+
+  it('starts no pi worker on a host whose workspace server cannot give it the tools', async () => {
+    host.channel.providers = undefined;
+    const outcome = await callTool(host, agent.conversationId, 'spawn_worker', {
+      ...BASE,
+      role: 'investigator',
+      provider: 'pi',
+    });
+    expect(outcome).toMatchObject({ ok: false, code: 'host-unsupported' });
+    expect(listWorkers(host.store.db, agent.id)).toEqual([]);
+    await spawn({ role: 'investigator', provider: 'codex' });
+  });
+
   it('rejects a provider the feature does not run on', async () => {
     const outcome = await callTool(host, agent.conversationId, 'spawn_worker', {
       ...BASE,

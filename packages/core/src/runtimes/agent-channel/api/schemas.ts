@@ -17,10 +17,12 @@ export const COORDINATOR_OFFLINE_MESSAGE =
  * Where Claude Code's MCP client puts the id of the tool use in the `params._meta` of the
  * `tools/call` request it sends for it. `claude-agent-acp` reports the same id to the ACP
  * client as the tool call's `toolCallId` (observed with adapter 0.114.0, Claude Code 2.1.337).
+ * Emdash's Pi extension sends Pi's call id the same way.
  */
 export const TOOL_USE_ID_META_KEY = 'claudecode/toolUseId';
 
-const TOOL_USE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+/** `|` joins the two ids Pi keeps for a call of an OpenAI model. */
+const TOOL_USE_ID_PATTERN = /^[A-Za-z0-9_|-]{1,128}$/;
 
 /**
  * The tool-use id in a value a caller supplied, or undefined when it is not shaped like
@@ -71,6 +73,11 @@ export const injectedServerSchema = z.object({
 export const channelDescriptionSchema = z.object({
   version: z.literal(1),
   toolsets: z.array(toolsetIdSchema),
+  /**
+   * The providers whose sessions on this host get the channel's tools. Absent from a daemon
+   * that predates Pi workers: only Claude and Codex do there.
+   */
+  providers: z.array(z.string()).optional(),
 });
 export type ChannelDescription = z.infer<typeof channelDescriptionSchema>;
 

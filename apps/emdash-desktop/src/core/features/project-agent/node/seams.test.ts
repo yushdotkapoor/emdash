@@ -300,12 +300,13 @@ const hooks: Array<[what: string, file: string, needle: string | RegExp]> = [
   [
     'the Pi chat adapter is bundled',
     'packages/plugins/src/agents/adapter-manifest.ts',
-    'piAdapter]',
+    'piAdapter, piSessionExtension]',
   ],
+  ['Pi has a chat mode', 'packages/plugins/src/agents/impl/pi/index.ts', 'connect: connectPi,'],
   [
-    'Pi has a chat mode',
-    'packages/plugins/src/agents/impl/pi/index.ts',
-    'connectStdioAcp(io, toClient, createPiAcpRewriter())',
+    'pi-acp is patched to give Pi the worker tools',
+    'package.json',
+    '"pi-acp@0.0.36": "patches/pi-acp@0.0.36.patch"',
   ],
 ];
 

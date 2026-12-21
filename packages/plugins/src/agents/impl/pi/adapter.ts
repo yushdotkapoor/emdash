@@ -6,3 +6,11 @@ export const piAdapter = defineAdapterAsset({
   entry: 'dist/index.js',
   format: 'esm',
 });
+
+/** Pi reads this file itself, unlike the adapter, which Electron runs. */
+export const piSessionExtension = defineAdapterAsset({
+  name: 'pi-session',
+  package: '@emdash/plugins',
+  entry: 'src/agents/impl/pi/session-extension.ts',
+  format: 'esm',
+});

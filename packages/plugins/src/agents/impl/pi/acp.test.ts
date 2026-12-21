@@ -78,6 +78,7 @@ describe('pi chat mode', () => {
     expect(spawn.env).toEqual({
       ELECTRON_RUN_AS_NODE: '1',
       PI_ACP_PI_COMMAND: '/opt/pi',
+      PI_ACP_EXTENSION: expect.stringMatching(/(pi-session\.mjs|session-extension\.ts)$/),
       PI_SKIP_VERSION_CHECK: '1',
     });
   });

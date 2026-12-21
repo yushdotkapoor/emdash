@@ -19,7 +19,7 @@ describe('moving a team chat to another provider', () => {
   let agent: ProjectAgent;
   const undo: (() => void)[] = [];
 
-  const spawn = async (title: string) => {
+  const spawn = async (title: string, provider?: string) => {
     const result = await callToolOk<{ workerId: string }>(
       host,
       agent.conversationId,
@@ -31,6 +31,7 @@ describe('moving a team chat to another provider', () => {
         tier: 'light',
         tierReason: 'small',
         ruleIds: [],
+        ...(provider ? { provider } : {}),
       }
     );
     const worker = getWorker(host.store.db, result.workerId);
@@ -138,6 +139,26 @@ describe('moving a team chat to another provider', () => {
     expect(
       await providerSwitchHooks.prepare(contextOf({ conversationId: 'other', taskId: 't' }))
     ).toBeNull();
+  });
+
+  it('leaves pi workers where they are when the team moves', async () => {
+    const worker = await spawn('On pi', 'pi');
+    const moved: string[] = [];
+    undo.push(
+      conversationProviderSwitch.set(async (conversationId) => {
+        moved.push(conversationId);
+        return ok({ conversationId: `${conversationId}-codex`, started: true });
+      })
+    );
+
+    const result = await host.service.switchTeamProvider({
+      projectAgentId: agent.id,
+      provider: 'codex',
+    });
+
+    expect(moved).toEqual([agent.conversationId]);
+    expect(moved).not.toContain(worker.conversationId);
+    expect(result).toMatchObject({ success: true, data: { moved: 1, failures: [] } });
   });
 
   it('moves the workers still at work first, then the Project Agent', async () => {

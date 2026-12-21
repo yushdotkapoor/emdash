@@ -13,7 +13,7 @@ import {
   type ProjectAgentError,
 } from '@core/primitives/project-agent/api/errors';
 import { MANAGER_BRIEF } from '@core/primitives/project-agent/api/prompts';
-import { permissionModeFor, teamOptions } from '@core/primitives/project-agent/api/tiers';
+import { isProjectAgentProvider, teamOptions } from '@core/primitives/project-agent/api/tiers';
 import type { ProjectAgent, Worker } from '@core/primitives/project-agent/api/types';
 import { buildWorkspaceConfigFromPreset } from '@core/primitives/workspaces/api';
 import type { CreateProjectAgentInput, HostSupport, TeamProviderSwitch } from '../../api/contract';
@@ -73,11 +73,6 @@ export type HostAttachment = {
   /** The projects whose sessions run on the host, as of the attach. */
   projectIds: Set<string>;
 };
-
-/** The provider of a Project Agent or worker session must be one the feature is tested with. */
-export function isSupportedProvider(provider: string): boolean {
-  return permissionModeFor('balanced', provider) !== null;
-}
 
 /**
  * The Project Agent coordinator in the desktop main process. It holds no state of its own
@@ -551,7 +546,7 @@ export class ProjectAgentOrchestrator {
     const { db } = this.deps.service;
     const agent = getAgent(db, projectAgentId);
     if (!agent) return err(projectAgentError('not-found', 'That Project Agent no longer exists.'));
-    if (!isSupportedProvider(provider)) {
+    if (!isProjectAgentProvider(provider)) {
       return err(projectAgentError('invalid', 'Project Agents run on Claude or Codex.'));
     }
     const failures: string[] = [];
@@ -559,6 +554,7 @@ export class ProjectAgentOrchestrator {
     const workers = listWorkers(db, agent.id).filter(
       (worker) =>
         worker.provider !== provider &&
+        isProjectAgentProvider(worker.provider) &&
         (worker.status === 'running' || worker.status === 'awaiting-input')
     );
     for (const worker of workers) {
@@ -677,7 +673,7 @@ export class ProjectAgentOrchestrator {
     }
     const name = input.name.trim();
     if (!name) return err(projectAgentError('invalid', 'A Project Agent needs a name.'));
-    if (!isSupportedProvider(input.provider)) {
+    if (!isProjectAgentProvider(input.provider)) {
       return err(
         projectAgentError('invalid', 'Project Agents run on Claude or Codex in chat mode.')
       );

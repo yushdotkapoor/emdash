@@ -181,9 +181,16 @@ you select an OrcaRouter model from the OpenCode model picker.
   `pi --mode rpc` with the host's `pi` (`PI_ACP_PI_COMMAND`). `pi-acp` is a third-party package
   written for Zed, so its version is pinned exactly: read the diff before raising it.
   `impl/pi/acp-updates.ts` turns its Zed-only messages into plain ACP (command output, file edits,
-  the startup banner, extension notices). It does not pass MCP servers on to Pi, so a Pi chat has
-  only the tools Pi's own packages add, and Pi cannot be a Project Agent worker. Extension
-  dialogs show as permission requests; text inputs and custom terminal UI are cancelled.
+  the startup banner, extension notices). Extension dialogs show as permission requests; text
+  inputs and custom terminal UI are cancelled.
+- Every Pi chat loads Emdash's own Pi extension, `impl/pi/session-extension.ts`, bundled beside the
+  adapters as `pi-session.mjs`. `patches/pi-acp@<version>.patch` makes `pi-acp` pass it, and the
+  session's MCP servers, to `pi`. The extension registers those servers' tools (only Emdash's own
+  Project Agent server: Pi's plugin reads no MCP config) and asks before every call that is not a
+  plain read. `impl/pi/acp-session.ts` adds the `mode` option Pi lacks and answers those questions:
+  `full` (the default, as Pi in a terminal) allows them, `ask` shows them to the user. If the
+  extension cannot load, Pi exits and the chat does not start. What a Pi subagent does is asked
+  about once, when it is started. After raising `pi-acp`, recreate the patch with `pnpm patch`.
 - IBM Bob runs `bob chat` in terminal mode and its native ACP server (`bob acp`) in chat mode.
   The initial prompt follows `--` because Bob rejects a positional that looks like an option.
   Emdash never passes `--accept-license` or `--trust`; auto-trusted worktrees are recorded in

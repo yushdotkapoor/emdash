@@ -1,5 +1,14 @@
 import type { Autonomy, EffortSlot, ModelTier, ProjectAgentSettings, Worker } from './types';
 
+/** The providers a Project Agent may run on. */
+export const PROJECT_AGENT_PROVIDER_IDS = ['claude', 'codex'] as const;
+/** The providers a worker may run on. */
+export const WORKER_PROVIDER_IDS = [...PROJECT_AGENT_PROVIDER_IDS, 'pi'] as const;
+
+export function isProjectAgentProvider(provider: string): boolean {
+  return (PROJECT_AGENT_PROVIDER_IDS as readonly string[]).includes(provider);
+}
+
 /**
  * Settings a project starts with. Codex tiers are unmapped (the provider default) until the
  * user maps them from the provider's reported model list.
@@ -39,7 +48,11 @@ export function resolveModel(
 }
 
 /** The session option each provider calls its effort. */
-const EFFORT_OPTION_IDS: Record<string, string> = { claude: 'effort', codex: 'reasoning_effort' };
+const EFFORT_OPTION_IDS: Record<string, string> = {
+  claude: 'effort',
+  codex: 'reasoning_effort',
+  pi: 'thought_level',
+};
 
 export function effortOptionId(provider: string): string | null {
   return EFFORT_OPTION_IDS[provider] ?? null;
@@ -97,6 +110,8 @@ const PERMISSION_MODES: Record<string, Record<Autonomy, string>> = {
     balanced: 'agent',
     autonomous: 'agent-full-access',
   },
+  // Pi has no sandbox and does not judge actions itself, so there is nothing between the two.
+  pi: { supervised: 'ask', balanced: 'full', autonomous: 'full' },
 };
 
 /** The provider's `mode` option for a worker autonomy level; `null` for an unknown provider. */
@@ -115,6 +130,6 @@ export function autonomyForMode(provider: string, mode: unknown): Autonomy | nul
 /** The provider a reviewer runs on to check a worker of `provider`; null when there is none. */
 export function otherProvider(provider: string): string | null {
   if (provider === 'claude') return 'codex';
-  if (provider === 'codex') return 'claude';
+  if (provider === 'codex' || provider === 'pi') return 'claude';
   return null;
 }

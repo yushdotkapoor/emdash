@@ -2,14 +2,17 @@ import { formatHostRef, type HostRef } from '@emdash/core/primitives/host/api';
 import { Select } from '@emdash/ui/react/primitives';
 import { reportedModels } from '@core/features/conversations/api/browser/provider-models';
 import { useProviderSettings } from '@core/features/conversations/api/browser/provider-preferences';
-import { effortMapOf } from '@core/primitives/project-agent/api/tiers';
+import {
+  effortMapOf,
+  isProjectAgentProvider,
+  WORKER_PROVIDER_IDS,
+} from '@core/primitives/project-agent/api/tiers';
 import type {
   EffortSlot,
   ModelTier,
   ProjectAgentSettings,
 } from '@core/primitives/project-agent/api/types';
 import { TIER_LABELS } from '../../api/browser/worker-display';
-import { PROJECT_AGENT_PROVIDER_IDS } from '../provider-catalog';
 
 const TIERS: ModelTier[] = ['light', 'standard', 'max'];
 const PROVIDER_DEFAULT = '__provider-default__';
@@ -25,7 +28,11 @@ const EFFORT_SLOTS: Array<{ slot: EffortSlot; who: string; label: string }> = [
   { slot: 'reviewer', who: 'reviewer', label: 'Reviewer effort' },
   { slot: 'projectAgent', who: 'Project Agent', label: 'Project Agent effort' },
 ];
-const PROVIDER_NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex' };
+const PROVIDER_NAMES: Record<string, string> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  pi: 'Pi',
+};
 
 /**
  * Which of a provider's models each tier runs on. The choices are the models the provider
@@ -54,7 +61,7 @@ export function TierMapping({
           how hard it thinks. New chats use a change; running ones keep what they have.
         </p>
       </div>
-      {PROJECT_AGENT_PROVIDER_IDS.map((provider) => (
+      {WORKER_PROVIDER_IDS.map((provider) => (
         <ProviderTiers
           key={provider}
           host={host}
@@ -129,7 +136,9 @@ function ProviderTiers({
         })}
       </div>
       <div className="grid grid-cols-3 gap-2">
-        {EFFORT_SLOTS.map(({ slot, who, label }) => {
+        {EFFORT_SLOTS.filter(
+          ({ slot }) => slot !== 'projectAgent' || isProjectAgentProvider(provider)
+        ).map(({ slot, who, label }) => {
           const stored = efforts[slot] ?? null;
           return (
             <label key={slot} className="flex min-w-0 flex-col gap-1 text-xs text-foreground-muted">

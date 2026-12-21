@@ -8,10 +8,10 @@ import {
   envConfigRoot,
   npmDependency,
 } from '@emdash/core/services/agent-plugins/api/plugins/helpers';
-import { connectStdioAcp } from '../../helpers/acp-stdio';
 import { resolveAdapterAsset } from '../../helpers/adapter-assets';
-import { createPiAcpRewriter, enrichPiUpdate, isPiSessionNotFound } from './acp-updates';
-import { piAdapter } from './adapter';
+import { connectPi } from './acp-session';
+import { enrichPiUpdate, isPiSessionNotFound } from './acp-updates';
+import { piAdapter, piSessionExtension } from './adapter';
 import { PI_EXTENSION_CONTENT } from './plugin-file';
 
 const PI_EXTENSION_PATH = 'extensions/emdash-hook.ts';
@@ -62,11 +62,16 @@ export const provider = registerPluginBehavior(plugin, {
       env: {
         ELECTRON_RUN_AS_NODE: '1',
         PI_ACP_PI_COMMAND: ctx.cli,
+        // Pi is a process of its own and cannot read inside the app's archive.
+        PI_ACP_EXTENSION: resolveAdapterAsset(piSessionExtension).replace(
+          /([\\/]app\.asar)([\\/])/,
+          '$1.unpacked$2'
+        ),
         // The check runs `npm view` before every new chat opens; Emdash reports CLI updates itself.
         PI_SKIP_VERSION_CHECK: '1',
       },
     }),
-    connect: (io, toClient) => connectStdioAcp(io, toClient, createPiAcpRewriter()),
+    connect: connectPi,
     enrich: enrichPiUpdate,
     isSessionNotFound: isPiSessionNotFound,
   },

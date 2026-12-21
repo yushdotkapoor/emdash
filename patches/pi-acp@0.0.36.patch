@@ -1,0 +1,44 @@
+diff --git a/dist/index.js b/dist/index.js
+index fe25fbbd344e746e360bdda7277982a87d4a0e12..8ba2ef8c788f9e015495b71e3a9f8098f55e57f2 100755
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -207,11 +207,13 @@ ${this.stderrTail.join("\n")}` : "";
+     const cmd = getPiCommand(params.piCommand);
+     const args = ["--mode", "rpc", "--no-themes"];
+     if (params.sessionPath) args.push("--session", params.sessionPath);
++    // emdash: load its extension, and hand it the MCP servers of this session.
++    if (process.env.PI_ACP_EXTENSION) args.push("--extension", process.env.PI_ACP_EXTENSION);
+     const start = shouldUseShellForPiCommand(cmd) ? crossSpawn : spawn;
+     const child = start(cmd, args, {
+       cwd: params.cwd,
+       stdio: "pipe",
+-      env: process.env
++      env: { ...process.env, PI_ACP_MCP_SERVERS: JSON.stringify(params.mcpServers ?? []) }
+     });
+     try {
+       await new Promise((resolve3, reject) => {
+@@ -791,6 +793,7 @@ var SessionManager = class {
+     try {
+       proc = await PiRpcProcess.spawn({
+         cwd: params.cwd,
++        mcpServers: params.mcpServers,
+         piCommand: params.piCommand
+       });
+     } catch (e) {
+@@ -2526,6 +2529,7 @@ var PiAcpAgent = class {
+         proc = await PiRpcProcess.spawn({
+           cwd,
+           sessionPath: stored.sessionFile,
++          mcpServers: opts?.mcpServers,
+           piCommand: process.env.PI_ACP_PI_COMMAND
+         });
+       } catch (e) {
+@@ -2572,7 +2576,7 @@ var PiAcpAgent = class {
+       _meta: { steering: { supported: true } },
+       agentCapabilities: {
+         loadSession: true,
+-        mcpCapabilities: { http: false, sse: false },
++        mcpCapabilities: { http: true, sse: false },
+         promptCapabilities: {
+           image: true,
+           audio: false,
