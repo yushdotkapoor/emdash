@@ -59,6 +59,28 @@ describe('ProjectAgentOrchestrator.createProjectAgent', () => {
     expect(host.acp.started).toEqual([]);
   });
 
+  it('starts a Project Agent on the newest model of the family its tier names', async () => {
+    await orchestrator.attachHost(LOCAL_HOST_REF);
+    host.models.set('codex', ['gpt-6.3-astra', 'gpt-6.2-sol']);
+    const settings = host.service.getSettings('p1');
+    host.service.updateSettings({
+      projectId: 'p1',
+      settings: {
+        ...settings,
+        tierMap: { ...settings.tierMap, codex: { standard: 'latest:sol' } },
+      },
+    });
+    const result = await orchestrator.createProjectAgent({
+      ...INPUT,
+      provider: 'codex',
+      mode: 'agent',
+    });
+    if (!result.success) throw new Error(result.error.message);
+    expect(host.conversations.get(result.data.conversationId)?.options).toMatchObject({
+      model: 'gpt-6.2-sol',
+    });
+  });
+
   it('leaves a Project Agent on the provider default when its standard tier is unmapped', async () => {
     await orchestrator.attachHost(LOCAL_HOST_REF);
     // Codex tiers start unmapped.

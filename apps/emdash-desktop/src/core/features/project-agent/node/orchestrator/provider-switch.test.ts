@@ -107,6 +107,16 @@ describe('moving a team chat to another provider', () => {
     expect(orchestrator.identityOf(worker.conversationId)).toBeNull();
   });
 
+  it("sends the newest model of a family the tier names on the new provider's list", async () => {
+    host.models.set('codex', ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-sol']);
+    const worker = await spawn('Look around');
+    const { setup } = await switchChat(contextOf(worker), 'new-chat');
+    expect(setup).toEqual({
+      options: { mode: 'agent', model: 'gpt-6.2-sol', reasoning_effort: 'medium' },
+    });
+    expect(getWorker(host.store.db, worker.id)?.requestedModel).toBe('gpt-6.2-sol');
+  });
+
   it('moves a worker that already reported without starting it', async () => {
     const worker: Worker = await spawn('Look around');
     updateWorker(host.store.db, worker.id, { status: 'reported' });

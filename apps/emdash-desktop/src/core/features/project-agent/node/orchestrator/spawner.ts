@@ -17,7 +17,11 @@ import {
   teamOptions,
 } from '@core/primitives/project-agent/api/tiers';
 import type { ProjectAgent, Worker } from '@core/primitives/project-agent/api/types';
-import { exhaustedWindow, limitNotice } from '@core/primitives/project-agent/api/usage-limits';
+import {
+  exhaustedWindow,
+  limitNotice,
+  unusableReason,
+} from '@core/primitives/project-agent/api/usage-limits';
 import { resolveTaskBranchName } from '@core/primitives/tasks/api';
 import {
   buildWorkspaceConfigFromPreset,
@@ -161,6 +165,12 @@ export function createSpawner(runtime: TeamRuntime, hooks: SpawnHooks) {
           ? concreteModel(entry.model, models)
           : resolveModel(settings, entry.provider, input.tier, models);
       const usage = await readUsage(client, entry.provider);
+      // Starting a harness that is not there costs a task and a worktree, so it is not tried.
+      const unusable = unusableReason(entry.provider, usage, deps.now());
+      if (unusable) {
+        skipped.push(unusable);
+        continue;
+      }
       const full = exhaustedWindow(entry.provider, model, usage, deps.now());
       if (full) {
         skipped.push(limitNotice(entry.provider, full));

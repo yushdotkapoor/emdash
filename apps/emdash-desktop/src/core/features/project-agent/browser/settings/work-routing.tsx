@@ -56,21 +56,6 @@ export function WorkRouting({
       {WORK_KINDS.map((kind) => (
         <KindRanking key={kind} host={host} kind={kind} settings={settings} save={save} />
       ))}
-      <label className="flex cursor-pointer items-start gap-2 text-xs">
-        <Checkbox
-          checked={reviewSkipsWorkHarness(settings)}
-          onCheckedChange={(checked) =>
-            save((current) => withReviewSkip(current, Boolean(checked)))
-          }
-          aria-label="Review on a different harness"
-        />
-        <span className="flex flex-col gap-0.5">
-          <span>Review on a different harness</span>
-          <span className="text-foreground-muted">
-            A review tries the harness the work was done on only after every other one.
-          </span>
-        </span>
-      </label>
     </section>
   );
 }
@@ -93,7 +78,7 @@ function KindRanking({
     : [{ list: 'all', prefix: label }];
 
   return (
-    <div className="flex flex-col gap-2">
+    <div role="group" aria-label={label} className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium">{label}</span>
         <label className="flex cursor-pointer items-center gap-1.5 text-xs text-foreground-muted">
@@ -117,6 +102,23 @@ function KindRanking({
           onChange={(entries) => save((current) => withRoute(current, kind, list, entries))}
         />
       ))}
+      {kind === 'review' ? (
+        <label className="flex cursor-pointer items-start gap-2 text-xs">
+          <Checkbox
+            checked={reviewSkipsWorkHarness(settings)}
+            onCheckedChange={(checked) =>
+              save((current) => withReviewSkip(current, Boolean(checked)))
+            }
+            aria-label="Skip the harness the work was done on"
+          />
+          <span className="flex flex-col gap-0.5">
+            <span>Skip the harness the work was done on</span>
+            <span className="text-foreground-muted">
+              A review tries that harness only after every other one.
+            </span>
+          </span>
+        </label>
+      ) : null}
     </div>
   );
 }

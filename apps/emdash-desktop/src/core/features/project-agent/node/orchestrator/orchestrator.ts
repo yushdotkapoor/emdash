@@ -14,7 +14,11 @@ import {
   type ProjectAgentError,
 } from '@core/primitives/project-agent/api/errors';
 import { MANAGER_BRIEF } from '@core/primitives/project-agent/api/prompts';
-import { isProjectAgentProvider, teamOptions } from '@core/primitives/project-agent/api/tiers';
+import {
+  isProjectAgentProvider,
+  resolveModel,
+  teamOptions,
+} from '@core/primitives/project-agent/api/tiers';
 import type { ProjectAgent, Worker } from '@core/primitives/project-agent/api/types';
 import { buildWorkspaceConfigFromPreset } from '@core/primitives/workspaces/api';
 import type { CreateProjectAgentInput, HostSupport, TeamProviderSwitch } from '../../api/contract';
@@ -703,6 +707,9 @@ export class ProjectAgentOrchestrator {
         projectAgentError('invalid', 'The project is not ready yet. Open it and try again.')
       );
     }
+    const settings = deps.service.getSettings(project.id);
+    // A `latest:` tier picks from the models the provider last reported on this host.
+    const models = await deps.modelsOf(project.host, input.provider).catch(() => []);
     const agent: ProjectAgent = {
       id: deps.newId(),
       projectId: project.id,
@@ -729,10 +736,11 @@ export class ProjectAgentOrchestrator {
               title: name,
               type: 'acp',
               options: teamOptions(
-                deps.service.getSettings(project.id),
+                settings,
                 input.provider,
                 input.mode,
-                'project-agent'
+                'project-agent',
+                resolveModel(settings, input.provider, 'standard', models)
               ),
               // The brief rides the conversation's at-most-once initial queue, so the session
               // opens with it in context before the user's first message.

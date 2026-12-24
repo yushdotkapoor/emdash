@@ -220,4 +220,31 @@ describe('spawn_worker routing', () => {
     expect(host.notifications.map((n) => n.title)).toContain('No harness could start a worker');
     expect(listWorkers(host.store.db, agent.id)).toEqual([]);
   });
+
+  it.each([
+    ['missing-cli', 'codex is not installed on this host'],
+    ['signed-out', 'codex is signed out on this host'],
+  ] as const)('a %s harness is skipped without a start', async (status, reason) => {
+    host.usage.set([readyUsage('codex', host.now(), [], { status })]);
+    const tasksBefore = host.tasks.size;
+    const spawned = await spawn({ role: 'investigator' });
+    expect(providerOf(spawned.workerId)).toBe('claude');
+    expect(spawned.note).toContain(reason);
+    // Only the claude worker's task was made: codex was never tried.
+    expect(host.tasks.size).toBe(tasksBefore + 1);
+    expect(host.acp.started.map((entry) => entry.providerId)).not.toContain('codex');
+  });
+
+  it('a review with every entry on the exhausted work harness fails, one notice per limit', async () => {
+    const work = await spawn({ role: 'implementer' });
+    expect(providerOf(work.workerId)).toBe('claude');
+    rank('review', [{ provider: 'claude' }, { provider: 'claude', model: 'sonnet' }]);
+    host.usage.set([readyUsage('claude', host.now(), [full('five_hour', '5-hour')])]);
+    const outcome = await attempt({ role: 'reviewer', targetWorkerId: work.workerId });
+    expect(outcome).toMatchObject({ ok: false, code: 'no-usable-harness' });
+    expect(JSON.stringify(outcome)).toContain('claude is out of usage (5-hour');
+    const notices = host.notifications.filter((n) => n.dedupeKey !== undefined);
+    expect(new Set(notices.map((n) => n.dedupeKey)).size).toBe(1);
+    expect(host.notifications.map((n) => n.title)).toContain('No harness could start a worker');
+  });
 });

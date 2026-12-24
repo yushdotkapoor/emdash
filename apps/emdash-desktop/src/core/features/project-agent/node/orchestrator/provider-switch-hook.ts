@@ -47,19 +47,28 @@ export function createProviderSwitchHook(ctx: {
     if (!started.success) throw new Error(describeAcpError(started.error));
   }
 
+  /** The models `provider` last reported on the project's host; empty when not known. */
+  async function modelsOn(projectId: string, provider: string): Promise<string[]> {
+    const access = await runtime.access(projectId);
+    if (!access.success) return [];
+    return deps.modelsOf(access.data.project.host, provider).catch(() => []);
+  }
+
   return {
     async prepare(switch_: ProviderSwitchContext) {
       const identity = identify(switch_.conversationId);
       if (!identity) return null;
       const settings = deps.service.getSettings(identity.projectAgent.projectId);
       const to = switch_.toProvider;
+      const models = await modelsOn(identity.projectAgent.projectId, to);
       if (identity.worker) {
         return {
           options: teamOptions(
             settings,
             to,
             permissionModeFor(settings.autonomy, to),
-            identity.worker
+            identity.worker,
+            resolveModel(settings, to, identity.worker.tier, models)
           ),
         };
       }
@@ -67,7 +76,13 @@ export function createProviderSwitchHook(ctx: {
       const autonomy =
         autonomyForMode(switch_.fromProvider, switch_.fromOptions.mode) ?? settings.autonomy;
       return {
-        options: teamOptions(settings, to, permissionModeFor(autonomy, to), 'project-agent'),
+        options: teamOptions(
+          settings,
+          to,
+          permissionModeFor(autonomy, to),
+          'project-agent',
+          resolveModel(settings, to, 'standard', models)
+        ),
         hiddenContext: MANAGER_BRIEF,
       };
     },
@@ -86,7 +101,12 @@ export function createProviderSwitchHook(ctx: {
         moveWorkerConversation(db, worker.id, {
           conversationId: switch_.newConversationId,
           provider: to,
-          requestedModel: resolveModel(deps.service.getSettings(projectId), to, worker.tier),
+          requestedModel: resolveModel(
+            deps.service.getSettings(projectId),
+            to,
+            worker.tier,
+            await modelsOn(projectId, to)
+          ),
         });
         // A worker that is done or stopped stays so; a message from its Project Agent wakes it.
         start = LIVE_STATUSES.has(worker.status);

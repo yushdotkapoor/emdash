@@ -58,6 +58,22 @@ export function exhaustedWindow(
   );
 }
 
+/**
+ * Why `provider` cannot run a worker on the host at all, from a fresh reading: its CLI is not
+ * there, or it has no sign-in. Null when it may run. An API-key login reads as unsupported, not
+ * signed out, so it is never held back here.
+ */
+export function unusableReason(
+  provider: string,
+  usage: ProviderUsage | null | undefined,
+  now: number
+): string | null {
+  if (!usage || usage.checkedAt === null || now - usage.checkedAt > USAGE_STALE_MS) return null;
+  if (usage.status === 'missing-cli') return `${provider} is not installed on this host`;
+  if (usage.status === 'signed-out') return `${provider} is signed out on this host`;
+  return null;
+}
+
 /** "codex is out of usage (Weekly, resets Tue, 4:45 PM)", for notes, notices and reasons. */
 export function limitNotice(provider: string, window: UsageWindow): string {
   const reset =

@@ -451,7 +451,10 @@ it('turns on different per tier', async () => {
 
 it('turns off the review skip', async () => {
   mount();
-  const toggle = page.getByRole('checkbox', { name: 'Review on a different harness' });
+  // It sits on the review row.
+  const toggle = page
+    .getByRole('group', { name: 'Review' })
+    .getByRole('checkbox', { name: 'Skip the harness the work was done on' });
   await expect.element(toggle).toBeChecked();
   await toggle.click();
   await vi.waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1));
