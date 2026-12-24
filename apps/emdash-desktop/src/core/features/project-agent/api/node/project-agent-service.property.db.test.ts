@@ -269,6 +269,10 @@ const commands = [
     .map(([decision, i]) => new Resolve(decision, i)),
 ];
 
+// Every run opens its own SQLite store: 100 runs take about 1 s here and 6 to 8 s on shared CI
+// runners, past vitest's 5 s default.
+const timeoutMs = Math.max(30_000, 300 * (fc.readConfigureGlobal().numRuns ?? 100));
+
 describe('ProjectAgentService rules and proposals (property, real SQLite)', () => {
   it('for any interleaving of edits, proposals, accepts and rejects, no accepted change is lost and revisions only increase', () => {
     fc.assert(
@@ -300,5 +304,5 @@ describe('ProjectAgentService rules and proposals (property, real SQLite)', () =
         }
       })
     );
-  });
+  }, timeoutMs);
 });
