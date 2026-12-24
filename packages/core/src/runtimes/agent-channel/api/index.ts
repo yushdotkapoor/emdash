@@ -33,6 +33,7 @@ export {
   PLAN_TITLE_MAX,
   TOOLSETS,
   escalateWorkerInputSchema,
+  kindSchema,
   planSetInputSchema,
   planUpdateInputSchema,
   proposeRuleChangeInputSchema,

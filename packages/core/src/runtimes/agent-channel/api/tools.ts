@@ -19,6 +19,8 @@ export const toolsetIdSchema = z.enum(['manager', 'worker']);
 
 const roleSchema = z.enum(['investigator', 'implementer', 'reviewer', 'custom']);
 const tierSchema = z.enum(['light', 'standard', 'max']);
+/** What a worker's job is, whatever its role; the project ranks harnesses per kind. */
+export const kindSchema = z.enum(['research', 'implementation', 'review', 'plan', 'other']);
 const effortSchema = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
 const outcomeSchema = z.enum(['done', 'blocked', 'failed', 'needs-decision']);
 const ruleCategorySchema = z.enum(['pre-commit', 'review-before-push', 'general']);
@@ -49,14 +51,25 @@ export const spawnWorkerInputSchema = z.object({
   tier: tierSchema,
   tierReason: z.string().min(1).max(2_000),
   ruleIds: z.array(z.string().max(200)).max(100),
+  kind: kindSchema
+    .describe(
+      'The kind of work, whatever the role: research, implementation, review, plan or other. emdash picks the harness from the project ranking for it. Defaults from the role.'
+    )
+    .optional(),
   provider: z
     .string()
     .min(1)
     .describe(
-      'claude, codex or pi; leave it out for the provider you run on yourself, unless the user asked for another'
+      'claude, codex or pi; leave it out so the project ranking picks one for the kind of work, unless the user asked for a harness'
     )
     .optional(),
-  targetWorkerId: z.string().min(1).optional(),
+  targetWorkerId: z
+    .string()
+    .min(1)
+    .describe(
+      'The worker whose work this checks: required for a reviewer (an implementer), optional for any other review.'
+    )
+    .optional(),
   baseRef: z.string().min(1).optional(),
   planItemId: planItemIdSchema.optional(),
 });
@@ -168,7 +181,7 @@ export const TOOLSETS: Record<ToolsetId, ChannelToolDef[]> = {
     {
       name: 'spawn_worker',
       description:
-        'Start a new worker agent. A new worker reads everything from scratch, so first check list_workers: a follow-up on what a worker already read or did goes to that worker with send_message instead (a reviewer is always new). Choose its role, a short title, a complete brief (the goal and why it matters, what is already known, what to hand back and in what form, the files, tools or sources to use, what is out of scope, and a "Done when" check that proves it), the lowest model tier that fits with the reason for it (light runs the cheapest model and suits lookups, reading and narrow investigations), and the ids of the project rules it will need. A reviewer needs `targetWorkerId` (the implementer to review); unless you name a `provider`, work done on claude is reviewed on codex and the other way round, for an independent view, and the result says when it could not. `baseRef` starts an implementer from another branch. Pass `planItemId` when the worker does the work of one item of your plan: the worker is assigned to that item, and an item that was `planned` becomes `in-progress`. Returns once the worker session has started.',
+        'Start a new worker agent. A new worker reads everything from scratch, so first check list_workers: a follow-up on what a worker already read or did goes to that worker with send_message instead (a reviewer is always new). Choose its role, a short title, a complete brief (the goal and why it matters, what is already known, what to hand back and in what form, the files, tools or sources to use, what is out of scope, and a "Done when" check that proves it), the lowest model tier that fits with the reason for it (light runs the cheapest model and suits lookups, reading and narrow investigations), and the ids of the project rules it will need. A reviewer needs `targetWorkerId` (the implementer to review); Set `kind` to the kind of work whatever the role. Unless you name a `provider`, emdash starts the worker on the first harness the project ranks for that kind and tier that can start it and has usage left, and the result says which and why. `baseRef` starts an implementer from another branch. Pass `planItemId` when the worker does the work of one item of your plan: the worker is assigned to that item, and an item that was `planned` becomes `in-progress`. Returns once the worker session has started.',
       input: spawnWorkerInputSchema,
       delivery: 'wait',
     },

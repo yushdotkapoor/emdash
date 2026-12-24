@@ -136,3 +136,29 @@ describe('tool descriptions', () => {
     expect(tool('manager', 'spawn_worker')?.description).toMatch(/planItemId/);
   });
 });
+
+describe('kind on spawn_worker', () => {
+  const spawn = {
+    role: 'custom',
+    title: 'Check the fix',
+    brief: 'Review it.',
+    tier: 'standard',
+    tierReason: 'A review.',
+    ruleIds: [],
+  };
+
+  it('accepts a kind', () => {
+    expect(spawnWorkerInputSchema.parse({ ...spawn, kind: 'review' }).kind).toBe('review');
+    expect(spawnWorkerInputSchema.parse(spawn).kind).toBeUndefined();
+  });
+
+  it('rejects an unknown kind', () => {
+    expect(spawnWorkerInputSchema.safeParse({ ...spawn, kind: 'design' }).success).toBe(false);
+  });
+
+  it('says the ranking picks the harness for the kind of work', () => {
+    const description = tool('manager', 'spawn_worker')?.description;
+    expect(description).toMatch(/kind of work/);
+    expect(description).not.toMatch(/reviewed on codex/);
+  });
+});

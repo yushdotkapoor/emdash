@@ -1,3 +1,4 @@
+import { kindSchema } from '@emdash/core/runtimes/agent-channel/api';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_ROUTES,
@@ -7,7 +8,7 @@ import {
   withWorkHarnessLast,
 } from './routing';
 import { DEFAULT_SETTINGS } from './tiers';
-import { projectAgentSettingsSchema, type ProjectAgentSettings } from './types';
+import { projectAgentSettingsSchema, workKindSchema, type ProjectAgentSettings } from './types';
 
 describe('routing', () => {
   it('kindOf follows the role unless a kind is given', () => {
@@ -74,6 +75,10 @@ describe('routing', () => {
       { provider: 'claude', model: 'fable' },
       { provider: 'claude', model: 'opus' },
     ]);
+  });
+
+  it("the kinds match the tool's", () => {
+    expect(workKindSchema.options).toEqual(kindSchema.options);
   });
 
   it('a ranked list holds 1 to 20 entries', () => {
