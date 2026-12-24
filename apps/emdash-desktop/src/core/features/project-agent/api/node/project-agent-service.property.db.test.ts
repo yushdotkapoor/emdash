@@ -274,35 +274,39 @@ const commands = [
 const timeoutMs = Math.max(30_000, 300 * (fc.readConfigureGlobal().numRuns ?? 100));
 
 describe('ProjectAgentService rules and proposals (property, real SQLite)', () => {
-  it('for any interleaving of edits, proposals, accepts and rejects, no accepted change is lost and revisions only increase', () => {
-    fc.assert(
-      // `size: 'max'` asks for sequences up to maxCommands. The default size gives about five
-      // commands a run, too few to reach "propose, change the rule, then accept".
-      fc.property(fc.commands(commands, { maxCommands: 40, size: 'max' }), (cmds) => {
-        const store = openTempProjectAgentStore();
-        try {
-          let nextId = 0;
-          const service = new ProjectAgentService({
-            db: store.db,
-            newId: () => `id-${++nextId}`,
-            now: () => 1,
-            logger: noopLogger,
-          });
-          // The rule list starts empty: mark the project seeded, then clear the seed rules.
-          for (const rule of service.listRules(PROJECT)) {
-            service.deleteRule({ id: rule.id, revision: rule.revision });
+  it(
+    'for any interleaving of edits, proposals, accepts and rejects, no accepted change is lost and revisions only increase',
+    () => {
+      fc.assert(
+        // `size: 'max'` asks for sequences up to maxCommands. The default size gives about five
+        // commands a run, too few to reach "propose, change the rule, then accept".
+        fc.property(fc.commands(commands, { maxCommands: 40, size: 'max' }), (cmds) => {
+          const store = openTempProjectAgentStore();
+          try {
+            let nextId = 0;
+            const service = new ProjectAgentService({
+              db: store.db,
+              newId: () => `id-${++nextId}`,
+              now: () => 1,
+              logger: noopLogger,
+            });
+            // The rule list starts empty: mark the project seeded, then clear the seed rules.
+            for (const rule of service.listRules(PROJECT)) {
+              service.deleteRule({ id: rule.id, revision: rule.revision });
+            }
+            const model: Model = {
+              rules: [],
+              proposals: [],
+              highestRevision: new Map(),
+              loadedRevision: new Map(),
+            };
+            fc.modelRun(() => ({ model, real: { service } }), cmds);
+          } finally {
+            store.cleanup();
           }
-          const model: Model = {
-            rules: [],
-            proposals: [],
-            highestRevision: new Map(),
-            loadedRevision: new Map(),
-          };
-          fc.modelRun(() => ({ model, real: { service } }), cmds);
-        } finally {
-          store.cleanup();
-        }
-      })
-    );
-  }, timeoutMs);
+        })
+      );
+    },
+    timeoutMs
+  );
 });
