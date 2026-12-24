@@ -38,6 +38,8 @@ export const DEFAULT_SETTINGS: ProjectAgentSettings = {
       reviewer: 'high',
       projectAgent: 'high',
     },
+    // Pi's thinking levels stand in for the model tiers; it offers off, low, high and xhigh.
+    pi: { light: 'low', standard: 'high', max: 'xhigh', reviewer: 'high', projectAgent: 'high' },
   },
 };
 

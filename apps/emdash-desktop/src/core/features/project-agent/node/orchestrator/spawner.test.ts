@@ -399,7 +399,7 @@ describe('spawn_worker', () => {
     const pi = await spawn({ role: 'implementer', provider: 'pi' });
     const piStart = startedFor(getWorker(host.store.db, pi.workerId)?.conversationId ?? '');
     expect(piStart?.providerId).toBe('pi');
-    expect(piStart?.options).toEqual({ mode: 'full' });
+    expect(piStart?.options).toEqual({ mode: 'full', thought_level: 'high' });
 
     const review = await spawn({ role: 'reviewer', targetWorkerId: pi.workerId });
     expect(getWorker(host.store.db, review.workerId)?.provider).toBe('claude');
