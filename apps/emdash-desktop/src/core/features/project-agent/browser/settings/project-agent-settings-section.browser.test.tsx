@@ -286,10 +286,10 @@ it('changes one tier and sends the settings with only that tier changed', async 
   mount();
   const max = page.getByRole('combobox', { name: 'Claude Code max model' });
   await expect.element(max).toBeVisible();
-  // The stored mapping shows as stored: the light tier defaults to Haiku.
+  // The stored mapping shows as stored: the light tier defaults to Sonnet.
   await expect
     .element(page.getByRole('combobox', { name: 'Claude Code light model' }))
-    .toHaveTextContent('Haiku');
+    .toHaveTextContent('Sonnet');
   await max.click();
   await expect.element(page.getByRole('option', { name: 'Haiku' })).toBeVisible();
   await expect.element(page.getByRole('option', { name: 'Provider default' })).toBeVisible();
@@ -302,7 +302,7 @@ it('changes one tier and sends the settings with only that tier changed', async 
       ...DEFAULT_SETTINGS,
       tierMap: {
         ...DEFAULT_SETTINGS.tierMap,
-        claude: { light: 'haiku', standard: 'opus', max: 'opus' },
+        claude: { light: 'sonnet', standard: 'opus', max: 'opus' },
       },
     },
   });
@@ -316,9 +316,9 @@ it('shows the efforts and saves a changed one, also for settings stored without 
   await expect.element(effort('Claude Code standard')).toHaveTextContent('Medium');
   await expect.element(effort('Claude Code reviewer')).toHaveTextContent('High');
   await expect.element(effort('Claude Code Project Agent')).toHaveTextContent('High');
-  await expect.element(effort('Codex standard')).toHaveTextContent('Provider default');
-  await expect.element(effort('Pi standard')).toHaveTextContent('Provider default');
-  await expect.element(effort('Pi Project Agent')).toHaveTextContent('Provider default');
+  await expect.element(effort('Codex standard')).toHaveTextContent('High');
+  await expect.element(effort('Pi light')).toHaveTextContent('Low');
+  await expect.element(effort('Pi Project Agent')).toHaveTextContent('High');
   await effort('Claude Code standard').click();
   await page.getByRole('option', { name: 'Extra high' }).click();
 
@@ -346,11 +346,15 @@ it('never preselects a Haiku model for an unmapped tier', async () => {
     ],
   ];
   mount();
-  for (const tier of ['light', 'standard', 'max']) {
+  for (const tier of ['standard', 'max']) {
     await expect
       .element(page.getByRole('combobox', { name: `Codex ${tier} model` }))
       .toHaveTextContent('Provider default');
   }
+  // The light default names a family, not a model.
+  await expect
+    .element(page.getByRole('combobox', { name: 'Codex light model' }))
+    .toHaveTextContent('Newest Sol');
   expect(updateSettings).not.toHaveBeenCalled();
 });
 
@@ -376,16 +380,118 @@ it('saves autonomy and a clamped worker limit', async () => {
   ).toBe(12);
 });
 
-it('has reviews on the other provider on by default and saves turning them off', async () => {
+const saved = (call = 0) =>
+  (firstArg(updateSettings, call) as { settings: ProjectAgentSettings }).settings;
+const harness = (prefix: string, n: number) =>
+  page.getByRole('combobox', { name: `${prefix} ${n} harness` });
+
+it('shows the default ranking', async () => {
   mount();
-  const toggle = page.getByRole('checkbox', { name: 'Review on the other provider' });
+  await expect.element(harness('Research', 1)).toHaveTextContent('Codex');
+  await expect.element(harness('Research', 2)).toHaveTextContent('Claude Code');
+  await expect.element(harness('Research', 3)).toHaveTextContent('Pi');
+  await expect.element(harness('Implementation', 1)).toHaveTextContent('Claude Code');
+});
+
+it('moves an entry down', async () => {
+  mount();
+  await page.getByRole('button', { name: 'Move Research 1 down' }).click();
+  await vi.waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1));
+  expect(saved().workerRouting).toEqual({
+    reviewSkipsWorkHarness: true,
+    kinds: { research: { all: [{ provider: 'claude' }, { provider: 'codex' }, { provider: 'pi' }] } },
+  });
+});
+
+it('adds and removes entries', async () => {
+  mount();
+  await page.getByRole('button', { name: 'Remove Plan 3' }).click();
+  await vi.waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1));
+  await page.getByRole('button', { name: 'Remove Plan 2' }).click();
+  await vi.waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(2));
+  expect(saved(1).workerRouting?.kinds.plan).toEqual({ all: [{ provider: 'claude' }] });
+  await expect.element(page.getByRole('button', { name: 'Remove Plan 1' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Add to Plan' }).click();
+  await vi.waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(3));
+  expect(saved(2).workerRouting?.kinds.plan).toEqual({
+    all: [{ provider: 'claude' }, { provider: 'codex' }],
+  });
+});
+
+it('sets an entry model', async () => {
+  mount();
+  const model = page.getByRole('combobox', { name: 'Implementation 1 model' });
+  await expect.element(model).toHaveTextContent("Tier's model");
+  await model.click();
+  await page.getByRole('option', { name: 'Fable', exact: true }).click();
+  await vi.waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1));
+  expect(saved().workerRouting?.kinds.implementation?.all[0]).toEqual({
+    provider: 'claude',
+    model: 'fable',
+  });
+  await expect.element(model).toHaveTextContent('Fable');
+  await model.click();
+  await page.getByRole('option', { name: "Tier's model" }).click();
+  await vi.waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(2));
+  expect(saved(1).workerRouting?.kinds.implementation?.all[0]).toEqual({ provider: 'claude' });
+});
+
+it('turns on different per tier', async () => {
+  mount();
+  await page.getByRole('checkbox', { name: 'Research different per tier' }).click();
+  await vi.waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1));
+  const research = saved().workerRouting?.kinds.research;
+  expect(research?.light).toEqual(research?.all);
+  expect(research?.standard).toEqual(research?.all);
+  expect(research?.max).toEqual(research?.all);
+  await expect.element(harness('Research max', 1)).toHaveTextContent('Codex');
+});
+
+it('turns off the review skip', async () => {
+  mount();
+  const toggle = page.getByRole('checkbox', { name: 'Review on a different harness' });
   await expect.element(toggle).toBeChecked();
   await toggle.click();
   await vi.waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1));
-  expect((firstArg(updateSettings) as { settings: ProjectAgentSettings }).settings).toEqual({
-    ...DEFAULT_SETTINGS,
-    crossProviderReviews: false,
-  });
+  expect(saved().workerRouting).toEqual({ reviewSkipsWorkHarness: false, kinds: {} });
+});
+
+it('shows a saved model the harness no longer reports', async () => {
+  settings = {
+    ...settings,
+    workerRouting: {
+      reviewSkipsWorkHarness: true,
+      kinds: { research: { all: [{ provider: 'claude', model: 'retired-model' }] } },
+    },
+  };
+  mount();
+  await expect
+    .element(page.getByRole('combobox', { name: 'Research 1 model' }))
+    .toHaveTextContent('retired-model');
+});
+
+it('offers the newest of each Codex family in the tier table', async () => {
+  h.catalogs.codex = [
+    [
+      {
+        id: 'model',
+        name: 'Model',
+        category: 'model',
+        type: 'select',
+        currentValue: 'gpt-6.2-sol',
+        options: [
+          { value: 'gpt-6.2-sol', name: 'GPT-6.2 Sol' },
+          { value: 'gpt-6.1-terra', name: 'GPT-6.1 Terra' },
+        ],
+      },
+    ],
+  ];
+  mount();
+  await page.getByRole('combobox', { name: 'Codex standard model' }).click();
+  await expect.element(page.getByRole('option', { name: 'Newest Terra' })).toBeVisible();
+  await page.getByRole('option', { name: 'Newest Sol' }).click();
+  await vi.waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1));
+  expect(saved().tierMap.codex?.standard).toBe('latest:sol');
 });
 
 it('is absent while the Project Agents setting is off', async () => {

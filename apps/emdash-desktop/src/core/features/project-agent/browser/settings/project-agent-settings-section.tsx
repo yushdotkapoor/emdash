@@ -1,5 +1,5 @@
 import type { HostRef } from '@emdash/core/primitives/host/api';
-import { Alert, Checkbox, Input, Select } from '@emdash/ui/react/primitives';
+import { Alert, Input, Select } from '@emdash/ui/react/primitives';
 import { useEffect, useState } from 'react';
 import { effortMapOf } from '@core/primitives/project-agent/api/tiers';
 import {
@@ -14,6 +14,7 @@ import { useProjectAgentsEnabled } from '../../api/browser/use-project-agents-en
 import { ProposalsList } from './proposals-list';
 import { RulesList } from './rules-list';
 import { TierMapping } from './tier-mapping';
+import { WorkRouting } from './work-routing';
 import { useProjectAgentSettings, useRules } from './use-rules';
 
 const AUTONOMY: Array<{ value: Autonomy; label: string; description: string }> = [
@@ -37,8 +38,8 @@ const AUTONOMY: Array<{ value: Autonomy; label: string; description: string }> =
 
 /**
  * The per-project Project Agent settings: rules, proposed rule changes, the model and effort
- * behind each tier, worker autonomy, the worker limit and cross-provider reviews. Absent while the "Project Agents" app
- * setting is off (spec 5.15).
+ * behind each tier, which harness each kind of work runs on, worker autonomy and the worker limit.
+ * Absent while the "Project Agents" app setting is off (spec 5.15).
  */
 export function ProjectAgentSettingsSection({
   projectId,
@@ -123,23 +124,8 @@ export function ProjectAgentSettingsSection({
                 }
               />
             </label>
-            <label className="flex cursor-pointer items-start gap-2 text-xs">
-              <Checkbox
-                checked={settings.crossProviderReviews !== false}
-                onCheckedChange={(checked) =>
-                  void save((current) => ({ ...current, crossProviderReviews: Boolean(checked) }))
-                }
-                aria-label="Review on the other provider"
-              />
-              <span className="flex flex-col gap-0.5">
-                <span>Review on the other provider</span>
-                <span className="text-foreground-muted">
-                  A reviewer runs on Codex when the work was done on Claude, and the other way
-                  round, unless the Project Agent names a provider.
-                </span>
-              </span>
-            </label>
           </section>
+          <WorkRouting host={host} settings={settings} save={(change) => void save(change)} />
         </>
       ) : null}
     </section>

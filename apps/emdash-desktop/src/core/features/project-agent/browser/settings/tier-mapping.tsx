@@ -1,8 +1,16 @@
 import { formatHostRef, type HostRef } from '@emdash/core/primitives/host/api';
 import { Select } from '@emdash/ui/react/primitives';
-import { reportedModels } from '@core/features/conversations/api/reported-models';
+import {
+  modelFamilies,
+  reportedModels,
+  type ProviderModel,
+} from '@core/features/conversations/api/reported-models';
 import { useProviderSettings } from '@core/features/conversations/api/browser/provider-preferences';
-import { effortMapOf, PROJECT_AGENT_PROVIDER_IDS } from '@core/primitives/project-agent/api/tiers';
+import {
+  effortMapOf,
+  LATEST_MODEL_PREFIX,
+  PROJECT_AGENT_PROVIDER_IDS,
+} from '@core/primitives/project-agent/api/tiers';
 import type {
   EffortSlot,
   ModelTier,
@@ -24,15 +32,39 @@ const EFFORT_SLOTS: Array<{ slot: EffortSlot; who: string; label: string }> = [
   { slot: 'reviewer', who: 'reviewer', label: 'Reviewer effort' },
   { slot: 'projectAgent', who: 'Project Agent', label: 'Project Agent effort' },
 ];
-const PROVIDER_NAMES: Record<string, string> = {
+export const PROVIDER_NAMES: Record<string, string> = {
   claude: 'Claude Code',
   codex: 'Codex',
   pi: 'Pi',
 };
 
+const capitalized = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+
+/**
+ * The models a select offers: the newest of each family the provider reported ("Newest Sol"),
+ * then the reported models, then a stored value it no longer reports, which stays as itself.
+ */
+export function modelChoices(
+  reported: readonly ProviderModel[],
+  stored: string | null
+): Array<{ value: string; label: string }> {
+  const choices = [
+    ...modelFamilies(reported).map((family) => ({
+      value: `${LATEST_MODEL_PREFIX}${family}`,
+      label: `Newest ${capitalized(family)}`,
+    })),
+    ...reported.map(({ value, name }) => ({ value, label: name })),
+  ];
+  if (!stored || choices.some((choice) => choice.value === stored)) return choices;
+  const label = stored.startsWith(LATEST_MODEL_PREFIX)
+    ? `Newest ${capitalized(stored.slice(LATEST_MODEL_PREFIX.length))}`
+    : stored;
+  return [...choices, { value: stored, label }];
+}
+
 /**
  * Which of a provider's models each tier runs on. The choices are the models the provider
- * has reported on this host plus "Provider default". Nothing is ever chosen on the user's
+ * has reported on this host, the newest of each of its families, and "Provider default". Nothing is ever chosen on the user's
  * behalf: an unmapped tier stays on the provider default until the user picks a model.
  * Below each model is how hard it thinks; reviewers and the Project Agent have their own.
  */
@@ -88,10 +120,7 @@ function ProviderTiers({
   onEffortChange: (slot: EffortSlot, effort: string | null) => void;
 }) {
   const { settings } = useProviderSettings({ host: formatHostRef(host), providerId: provider });
-  const reported = reportedModels(settings.catalogs).map(({ value, name: label }) => ({
-    value,
-    label,
-  }));
+  const reported = reportedModels(settings.catalogs);
   const name = PROVIDER_NAMES[provider] ?? provider;
 
   return (
@@ -100,11 +129,7 @@ function ProviderTiers({
       <div className="grid grid-cols-3 gap-2">
         {TIERS.map((tier) => {
           const stored = mapping[tier]?.trim() || null;
-          // A stored model the provider has not (yet) reported stays selectable as itself.
-          const choices =
-            stored && !reported.some((choice) => choice.value === stored)
-              ? [...reported, { value: stored, label: stored }]
-              : reported;
+          const choices = modelChoices(reported, stored);
           const label = stored
             ? (choices.find((choice) => choice.value === stored)?.label ?? stored)
             : 'Provider default';
