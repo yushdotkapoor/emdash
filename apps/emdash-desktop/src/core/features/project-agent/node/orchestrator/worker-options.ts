@@ -6,6 +6,7 @@ import { getAgent } from '../repo/agents-repo';
 import { updateWorker } from '../repo/workers-repo';
 import { errorMessage, type Failure, type HostClient, type TeamRuntime } from './ports';
 import type { SessionObserver, StartedSession } from './session-observer';
+import { routedModel } from './routed-model';
 import { describeAcpError } from './spawner';
 
 /**
@@ -60,11 +61,19 @@ export async function fitWorkerToJob(
     const saved = savedOptions[configId];
     const savedModel = typeof saved === 'string' ? saved : undefined;
     const lastActiveAt = worker.lastActiveAt ?? worker.endedAt ?? worker.createdAt;
-    const { tier, model } = planReuse(settings, worker, job.tier, {
-      savedModel,
-      contextTokens: worker.contextTokens,
-      idleMs: atWork || observer.isWorking(worker.id) ? 0 : deps.now() - lastActiveAt,
-    });
+    const routed = await routedModel(runtime, worker, job.tier);
+    if (routed.warning) deps.service.addWarning(worker.projectId, routed.warning);
+    const { tier, model } = planReuse(
+      settings,
+      worker,
+      job.tier,
+      {
+        savedModel,
+        contextTokens: worker.contextTokens,
+        idleMs: atWork || observer.isWorking(worker.id) ? 0 : deps.now() - lastActiveAt,
+      },
+      routed.model
+    );
     const moved =
       model === null
         ? ok<void>(undefined)

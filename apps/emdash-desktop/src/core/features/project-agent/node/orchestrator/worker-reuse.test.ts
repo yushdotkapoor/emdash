@@ -5,6 +5,7 @@ import { DEFAULT_SETTINGS } from '@core/primitives/project-agent/api/tiers';
 import type { ProjectAgent, Worker } from '@core/primitives/project-agent/api/types';
 import { listUndelivered } from '../repo/messages-repo';
 import { getWorker } from '../repo/workers-repo';
+import { readyUsage } from './fake-usage';
 import { ProjectAgentOrchestrator } from './orchestrator';
 import { callTool, callToolOk, createFakeHost, type FakeHost } from './test-support';
 
@@ -132,6 +133,38 @@ describe('giving a worker its next job', () => {
       model: 'fable',
       effort: 'high',
     });
+  });
+
+  it('escalates to the ranked model of its harness, and warns when every one is out', async () => {
+    const worker = await spawn();
+    const settings = host.service.getSettings('p1');
+    const saved = host.service.updateSettings({
+      projectId: 'p1',
+      settings: {
+        ...settings,
+        workerRouting: {
+          reviewSkipsWorkHarness: true,
+          kinds: {
+            implementation: {
+              all: [{ provider: 'claude' }],
+              max: [{ provider: 'claude', model: 'sonnet' }],
+            },
+          },
+        },
+      },
+    });
+    expect(saved.success).toBe(true);
+    await tool('escalate_worker', { workerId: worker.id, tier: 'max', reason: 'Harder.' });
+    expect(fresh(worker.id)).toMatchObject({ tier: 'max', requestedModel: 'sonnet' });
+
+    host.usage.set([
+      readyUsage('claude', host.now(), [
+        { id: 'model:sonnet', label: 'Weekly · Sonnet', usedPercent: 100, resetsAt: null },
+      ]),
+    ]);
+    await tool('escalate_worker', { workerId: worker.id, tier: 'max', reason: 'Again.' });
+    expect(fresh(worker.id).requestedModel).toBe('sonnet');
+    expect(host.service.teamView('p1').warnings.at(-1)).toContain('out of usage');
   });
 
   it('takes the effort it is given', async () => {

@@ -10,11 +10,7 @@ import type {
 } from '@emdash/core/runtimes/agent-channel/api';
 import { err, ok } from '@emdash/shared';
 import { wrapAgentMessage } from '@core/primitives/project-agent/api/prompts';
-import {
-  effortOptionId,
-  resolveEffort,
-  resolveModel,
-} from '@core/primitives/project-agent/api/tiers';
+import { effortOptionId, resolveEffort } from '@core/primitives/project-agent/api/tiers';
 import type { AgentRef, ProjectAgent, Worker } from '@core/primitives/project-agent/api/types';
 import { isTerminalWorkerStatus } from '@core/primitives/project-agent/api/worker-state';
 import { listAgents } from '../repo/agents-repo';
@@ -34,6 +30,7 @@ import {
 import type { SessionObserver } from './session-observer';
 import type { createSpawner } from './spawner';
 import type { WorkerControl } from './worker-control';
+import { routedModel } from './routed-model';
 import { setWorkerOption } from './worker-options';
 
 export type TeamToolParts = {
@@ -206,9 +203,12 @@ export function createTeamTools(parts: TeamToolParts): ToolHandlers {
       const effort =
         input.effort ?? resolveEffort(settings, provider, { role: worker.role, tier: input.tier });
       const effortOnly = input.effort !== undefined && input.tier === worker.tier;
-      const model = effortOnly
-        ? worker.requestedModel
-        : resolveModel(settings, provider, input.tier);
+      let model = worker.requestedModel;
+      if (!effortOnly) {
+        const routed = await routedModel(runtime, worker, input.tier);
+        if (routed.warning) deps.service.addWarning(worker.projectId, routed.warning);
+        model = routed.model;
+      }
       if (model === null && !effortOnly) {
         return err(
           toolFailure(

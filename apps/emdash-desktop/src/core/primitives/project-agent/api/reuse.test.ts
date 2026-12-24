@@ -61,6 +61,15 @@ describe('planReuse', () => {
     expect(plan('light', {}, {}, haiku)).toEqual({ tier: 'light', model: 'haiku' });
   });
 
+  it('planReuse uses the wanted model it is given', () => {
+    const worker = { provider: 'claude', tier: 'standard', requestedModel: 'opus', effectiveModel: null } as const;
+    expect(planReuse(DEFAULT_SETTINGS, worker, 'max', {}, 'opus')).toEqual({ tier: 'max', model: null });
+    expect(planReuse(DEFAULT_SETTINGS, worker, 'max', {}, 'claude-fable-5-2')).toEqual({
+      tier: 'max',
+      model: 'claude-fable-5-2',
+    });
+  });
+
   it('changes nothing when the worker runs on the right model', () => {
     expect(plan('standard')).toEqual({ tier: 'standard', model: null });
   });

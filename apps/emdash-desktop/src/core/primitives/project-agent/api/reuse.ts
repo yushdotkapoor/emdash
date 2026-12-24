@@ -80,7 +80,9 @@ export function planReuse(
   worker: Pick<Worker, 'provider' | 'tier' | 'requestedModel' | 'effectiveModel'>,
   tier: ModelTier,
   /** `savedModel` is the model saved with the chat, which its session starts with. */
-  session: ReusedSession & { savedModel?: string }
+  session: ReusedSession & { savedModel?: string },
+  /** The model the tier calls for, when the caller picked it from the ranking; null = keep. */
+  wanted: string | null = resolveModel(settings, worker.provider, tier)
 ): { tier: ModelTier; model: string | null } {
   const { savedModel } = session;
   const pickedInChat =
@@ -89,7 +91,6 @@ export function planReuse(
     worker.requestedModel !== null &&
     savedModel !== worker.requestedModel;
   if (pickedInChat) return { tier: worker.tier, model: null };
-  const wanted = resolveModel(settings, worker.provider, tier);
   const current = savedModel ?? worker.requestedModel;
   if (wanted === null || wanted === current) return { tier, model: null };
   const needsLess = RANK[tier] < RANK[worker.tier];
