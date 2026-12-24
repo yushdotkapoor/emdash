@@ -21,6 +21,7 @@ import { cell, expose, snapshot, type Cell } from '@emdash/wire/state';
 import { createTestWire } from '@emdash/wire/testing';
 import { sessionMcpServerProviders } from '@core/features/conversations/api/node/session-mcp-servers';
 import type { CreateTaskParams } from '@core/primitives/tasks/api';
+import type { PublishNotification } from '@core/services/notifications/api/schemas';
 import { ProjectAgentService } from '../../api/node/project-agent-service';
 import { openTempProjectAgentStore, type TempProjectAgentStore } from '../store/test-support';
 import type {
@@ -31,6 +32,7 @@ import type {
   OrchestratorTaskType,
   ProjectInfo,
 } from './ports';
+import { createFakeUsage } from './fake-usage';
 
 /**
  * Test double for everything the orchestrator talks to: an in-memory agent channel and ACP
@@ -473,6 +475,10 @@ export function createFakeHost(
 ) {
   const store = options.store ?? openTempProjectAgentStore();
   const acp = createFakeAcp();
+  const usage = createFakeUsage();
+  /** Per provider: the model ids the host reported. */
+  const models = new Map<string, string[]>();
+  const notifications: PublishNotification[] = [];
   const fakeChannel = options.channel ? null : createFakeChannel();
   let channelClient: ChannelClient = options.channel?.client ?? (fakeChannel as FakeChannel).client;
   const { logger, calls: logCalls } = createStubLogger();
@@ -523,6 +529,7 @@ export function createFakeHost(
         return ok({ record: {}, skippedKeys: [] });
       }) as unknown as HostClient['conversations']['patchConfig'],
     },
+    providerUsage: usage.client,
   });
   const deps: OrchestratorDeps = {
     service,
@@ -658,6 +665,10 @@ export function createFakeHost(
     },
     clientFor: async () => (state.online ? ok(hostClient()) : err({ message: 'host offline' })),
     settingsEnabled: async () => state.enabled,
+    modelsOf: async (_host, providerId) => models.get(providerId) ?? [],
+    notify: (notification) => {
+      notifications.push(notification);
+    },
     newId: () => `id-${(counter += 1)}`,
     now: () => clock,
     logger,
@@ -680,6 +691,11 @@ export function createFakeHost(
     conversations,
     projects,
     client: hostClient,
+    /** The host's usage readings; none by default. */
+    usage,
+    models,
+    /** Every notification raised for the user, in order. */
+    notifications,
     setChannelClient(client: ChannelClient): void {
       channelClient = client;
     },
@@ -699,6 +715,7 @@ export function createFakeHost(
     now: () => clock,
     async dispose(): Promise<void> {
       await acp.dispose();
+      await usage.dispose();
       await fakeChannel?.dispose();
       await options.channel?.dispose();
       if (!options.store) store.cleanup();

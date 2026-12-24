@@ -503,6 +503,8 @@ export async function bootServices(
     providerSettings: providerOverrideSettings,
     telemetry: telemetryService,
     logger: log,
+    // Called only once spawns run, after the notification service below exists.
+    notify: (notification) => notificationService.publish(notification),
   });
   appScope.add(() => projectAgentOrchestrator.dispose());
   const searchService = createSearchService({

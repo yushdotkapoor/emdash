@@ -6,6 +6,7 @@ import type { Logger } from '@emdash/shared/logger';
 import type { GitBranchRef } from '@core/primitives/git/api';
 import type { ProjectAgent, Worker } from '@core/primitives/project-agent/api/types';
 import type { CreateTaskParams, DeleteTaskOptions } from '@core/primitives/tasks/api';
+import type { PublishNotification } from '@core/services/notifications/api/schemas';
 import type { ProjectAgentService } from '../../api/node/project-agent-service';
 import type { ChannelLink } from './channel-link';
 
@@ -25,11 +26,15 @@ export type AcpClient = Pick<
   | 'session'
 >;
 
-/** What the orchestrator needs of a host: its agent channel, its ACP runtime, its saved chats. */
+/**
+ * What the orchestrator needs of a host: its agent channel, its ACP runtime, its saved chats,
+ * and the usage readings of its providers.
+ */
 export type HostClient = {
   agentChannel: ChannelClient;
   acp: AcpClient;
   conversations: Pick<HostRuntimesClient['conversations'], 'patchConfig'>;
+  providerUsage: HostRuntimesClient['providerUsage'];
 };
 
 export type AcpStartInput = Parameters<AcpClient['attach']>[0];
@@ -110,6 +115,13 @@ export type OrchestratorDeps = {
   clientFor(host: HostRef): Promise<Result<HostClient, Failure>>;
   /** The "Project Agents" app setting. */
   settingsEnabled(): Promise<boolean>;
+  /**
+   * The model ids of the provider's newest report on the host (another host's while it has
+   * none), most capable first; empty before any report.
+   */
+  modelsOf(host: HostRef, providerId: string): Promise<string[]>;
+  /** Raises an app notification for the user. */
+  notify(notification: PublishNotification): void;
   newId: () => string;
   now: () => number;
   logger: Logger;

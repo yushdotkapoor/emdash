@@ -6,6 +6,7 @@ import type { ProjectAgentService } from '@core/features/project-agent/api/node/
 import { connectProjectAgentTaskLifecycle } from '@core/features/project-agent/api/node/project-agent-task-handler';
 import { createDesktopOrchestratorPorts } from '@core/features/project-agent/node/orchestrator/desktop-ports';
 import { ProjectAgentOrchestrator } from '@core/features/project-agent/node/orchestrator/orchestrator';
+import type { OrchestratorDeps } from '@core/features/project-agent/node/orchestrator/ports';
 import type { ProjectAttachmentManager } from '@core/features/projects/api/node/project-attachment-manager';
 import { projectEvents } from '@core/features/projects/api/node/project-events';
 import { getProjectById, getProjects } from '@core/features/projects/node/operations/getProjects';
@@ -29,6 +30,8 @@ export type BootProjectAgentOrchestratorOptions = {
   providerSettings: ProviderOverrideSettings;
   telemetry: TelemetryService;
   logger: Logger;
+  /** Raises an app notification; the notification service starts after the orchestrator. */
+  notify: OrchestratorDeps['notify'];
 };
 
 /**
@@ -59,6 +62,7 @@ export function bootProjectAgentOrchestrator(
       }),
     getAppBranchPrefix: async () => (await options.appSettings.get('project')).branchPrefix,
     settingsEnabled: async () => (await options.appSettings.get('projectAgents')).enabled,
+    notify: options.notify,
   });
   const orchestrator = new ProjectAgentOrchestrator({
     ...ports,

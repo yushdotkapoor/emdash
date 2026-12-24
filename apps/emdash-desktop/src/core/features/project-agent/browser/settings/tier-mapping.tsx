@@ -1,6 +1,6 @@
 import { formatHostRef, type HostRef } from '@emdash/core/primitives/host/api';
 import { Select } from '@emdash/ui/react/primitives';
-import { reportedModels } from '@core/features/conversations/api/browser/provider-models';
+import { reportedModels } from '@core/features/conversations/api/reported-models';
 import { useProviderSettings } from '@core/features/conversations/api/browser/provider-preferences';
 import { effortMapOf, PROJECT_AGENT_PROVIDER_IDS } from '@core/primitives/project-agent/api/tiers';
 import type {

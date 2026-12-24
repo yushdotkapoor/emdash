@@ -47,6 +47,11 @@ const hooks: Array<[what: string, file: string, needle: string | RegExp]> = [
     'bootProjectAgentOrchestrator(',
   ],
   [
+    'the orchestrator notifies the user through the notification service',
+    `${desktop}/main/bootstrap/boot/phases/services.ts`,
+    'notify: (notification) => notificationService.publish(notification)',
+  ],
+  [
     'the orchestrator follows host attach and detach',
     `${desktop}/main/bootstrap/boot/phases/gateway.ts`,
     'services.projectAgentOrchestrator.attachHost(host)',
