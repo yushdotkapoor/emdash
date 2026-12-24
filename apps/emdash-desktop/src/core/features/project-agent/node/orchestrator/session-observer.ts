@@ -12,6 +12,7 @@ import { observe, remote } from '@emdash/wire/state';
 import type { AgentStatus } from '@core/primitives/agents/api/agent-events';
 import { composeFindingNotice } from '@core/primitives/project-agent/api/prompts';
 import type { Finding, ProjectAgent, Worker } from '@core/primitives/project-agent/api/types';
+import { exhaustedWindow, limitNotice } from '@core/primitives/project-agent/api/usage-limits';
 import { isTerminalWorkerStatus } from '@core/primitives/project-agent/api/worker-state';
 import { getAgent } from '../repo/agents-repo';
 import { insertFinding } from '../repo/findings-repo';
@@ -28,7 +29,9 @@ import {
   type ToolContext,
   type ToolResult,
 } from './ports';
+import { publishUsageNotice } from './routing-notices';
 import { describeAcpError } from './spawner';
+import { readUsage } from './usage-reader';
 import { applyWorkerEvent } from './worker-updates';
 
 export const REMINDER_TEXT =
@@ -389,6 +392,24 @@ export function createSessionObserver(runtime: TeamRuntime) {
     }
   }
 
+  /**
+   * Why a worker's turn failed: its harness's usage limit when a fresh reading shows one full,
+   * so its Project Agent starts the work again elsewhere; otherwise the plain error.
+   */
+  async function turnErrorReason(worker: Worker): Promise<string> {
+    const plain = 'The last turn ended with an error.';
+    const access = await runtime.access(worker.projectId);
+    if (!access.success) return plain;
+    const usage = await readUsage(access.data.client, worker.provider, { force: true });
+    const full =
+      exhaustedWindow(worker.provider, worker.effectiveModel, usage, deps.now()) ??
+      exhaustedWindow(worker.provider, worker.requestedModel, usage, deps.now());
+    if (!full) return plain;
+    const agent = getAgent(db, worker.projectAgentId);
+    if (agent) publishUsageNotice(deps, agent, access.data.project.host, worker.provider, full);
+    return `${limitNotice(worker.provider, full)}. Start the work again: new workers skip ${worker.provider} until then.`;
+  }
+
   async function onAssignedTurnFinished(watch: WorkerWatch): Promise<void> {
     const worker = getWorker(db, watch.workerId);
     if (!worker || isTerminalWorkerStatus(worker.status)) return;
@@ -449,7 +470,7 @@ export function createSessionObserver(runtime: TeamRuntime) {
       return;
     }
     if (state.lastTurnErrored && !isBusy(state)) {
-      if (!done) await failWorker(worker, 'The last turn ended with an error.');
+      if (!done) await failWorker(worker, await turnErrorReason(worker));
       return;
     }
 

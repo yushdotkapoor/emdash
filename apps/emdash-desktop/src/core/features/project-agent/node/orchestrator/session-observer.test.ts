@@ -6,6 +6,7 @@ import { parseEnvelope } from '@core/primitives/project-agent/api/event-envelope
 import type { ProjectAgent, Worker } from '@core/primitives/project-agent/api/types';
 import { listFindings } from '../repo/findings-repo';
 import { getWorker } from '../repo/workers-repo';
+import { readyUsage } from './fake-usage';
 import { ProjectAgentOrchestrator } from './orchestrator';
 import { isTurnFinished, REMINDER_TEXT } from './session-observer';
 import {
@@ -198,6 +199,33 @@ describe('session observer', () => {
     expect(promptsTo(agent.conversationId)[0]?.text).toContain(worker.id);
     expect(promptsTo(agent.conversationId)[0]?.text).toContain('failed');
     expect(promptsTo(worker.conversationId)).toEqual([]);
+  });
+
+  it('a turn that ends on a usage limit says so', async () => {
+    const worker = await spawn();
+    expect(worker.provider).toBe('codex');
+    host.usage.set([
+      readyUsage('codex', host.now(), [
+        { id: 'codex:primary', label: '5-hour', usedPercent: 100, resetsAt: host.now() + 3_600_000 },
+      ]),
+    ]);
+    host.acp.beginTurn(worker.conversationId, 'initial');
+    host.acp.endTurn(worker.conversationId, { errored: true });
+    await waitFor(() => status(worker) === 'failed');
+    await waitFor(() => promptsTo(agent.conversationId).length === 1);
+    expect(fresh(worker.id).statusReason).toContain('codex is out of usage (5-hour');
+    expect(promptsTo(agent.conversationId)[0]?.text).toContain('codex is out of usage');
+    expect(host.usage.refreshes.count).toBe(1);
+    expect(host.notifications).toHaveLength(1);
+  });
+
+  it('an error without a full window keeps the old reason', async () => {
+    const worker = await spawn();
+    host.acp.beginTurn(worker.conversationId, 'initial');
+    host.acp.endTurn(worker.conversationId, { errored: true });
+    await waitFor(() => status(worker) === 'failed');
+    expect(fresh(worker.id).statusReason).toBe('The last turn ended with an error.');
+    expect(host.notifications).toEqual([]);
   });
 
   it('marks a worker failed when its session closes', async () => {
