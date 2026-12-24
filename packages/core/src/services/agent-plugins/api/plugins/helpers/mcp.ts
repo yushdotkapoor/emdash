@@ -136,7 +136,7 @@ export function createMcpAdapter(shape: McpConfigShape) {
       return new Map(
         Object.entries(servers as Record<string, unknown>).map(([name, raw]) => [
           name,
-          shape.fromNative(name, raw as Record<string, unknown>),
+          { ...shape.fromNative(name, raw as Record<string, unknown>), name },
         ])
       );
     } catch {
@@ -228,10 +228,12 @@ export function passthroughMcpAdapter(configPath: string, legacyReadPaths?: stri
     serversKey: 'mcpServers',
     toNative(s) {
       const { name: _n, ...rest } = s;
+      // `oauth: false` is an OpenCode opt-out; Claude skips a server whose oauth is not an object.
+      if (rest.oauth === false) delete rest.oauth;
       return rest as Record<string, unknown>;
     },
     fromNative(name, raw) {
-      return { name, ...raw } as McpServerRegistration;
+      return { ...raw, name } as McpServerRegistration;
     },
   });
 }
@@ -254,7 +256,7 @@ export function cursorMcpAdapter(configPath = '.cursor/mcp.json') {
       if ('url' in entry && !('command' in entry)) {
         (entry as Record<string, unknown>).type = 'http';
       }
-      return { name, ...entry } as McpServerRegistration;
+      return { ...entry, name } as McpServerRegistration;
     },
   });
 }
@@ -316,7 +318,7 @@ export function bobMcpAdapter(configPath = '.bob/settings/mcp.json') {
         entry.type = 'http';
       }
       if (disabled === true) entry.enabled = false;
-      return { name, ...entry } as McpServerRegistration;
+      return { ...entry, name } as McpServerRegistration;
     },
   });
 }
@@ -340,6 +342,8 @@ export function codexMcpAdapter(configPath = '.codex/config.toml') {
       delete entry.name;
       delete entry.transport;
       delete entry.type;
+      // Codex fails to load its whole config when oauth is not a table.
+      if (entry.oauth === false) delete entry.oauth;
 
       if (isHttp && entry.headers && !entry.http_headers) {
         entry.http_headers = entry.headers;
@@ -361,7 +365,7 @@ export function codexMcpAdapter(configPath = '.codex/config.toml') {
         entry.type = 'http';
       }
 
-      return { name, ...entry } as McpServerRegistration;
+      return { ...entry, name } as McpServerRegistration;
     },
   });
 }
@@ -392,7 +396,7 @@ export function grokMcpAdapter(configPath = '.grok/config.toml') {
         entry.transport = 'http';
         entry.type = 'http';
       }
-      return { name, ...entry } as McpServerRegistration;
+      return { ...entry, name } as McpServerRegistration;
     },
   });
 }
@@ -427,9 +431,9 @@ export function geminiMcpAdapter(configPath = '.gemini/settings.json') {
         const { httpUrl, ...rest } = entry;
         const result = { ...rest, type: 'http', url: httpUrl } as Record<string, unknown>;
         stripInjectedHeaders(result);
-        return { name, ...result } as McpServerRegistration;
+        return { ...result, name } as McpServerRegistration;
       }
-      return { name, ...entry } as McpServerRegistration;
+      return { ...entry, name } as McpServerRegistration;
     },
   });
 }
@@ -492,7 +496,7 @@ export function opencodeMcpAdapter(
         const { type: _t, ...rest } = entry;
         const result = { ...rest, type: 'http' } as Record<string, unknown>;
         stripInjectedHeaders(result);
-        return { name, ...result } as McpServerRegistration;
+        return { ...result, name } as McpServerRegistration;
       }
       if (entry.type === 'local' && Array.isArray(entry.command)) {
         const cmdArr = entry.command as string[];
@@ -505,9 +509,9 @@ export function opencodeMcpAdapter(
         if (typeof entry.enabled === 'boolean') result.enabled = entry.enabled;
         if (typeof entry.cwd === 'string') result.cwd = entry.cwd;
         if (typeof entry.timeout === 'number') result.timeout = entry.timeout;
-        return { name, ...result } as McpServerRegistration;
+        return { ...result, name } as McpServerRegistration;
       }
-      return { name, ...entry } as McpServerRegistration;
+      return { ...entry, name } as McpServerRegistration;
     },
   });
 }
@@ -549,7 +553,7 @@ export function copilotMcpAdapter(
       if (Array.isArray(entry.tools) && entry.tools.length === 1 && entry.tools[0] === '*') {
         delete entry.tools;
       }
-      return { name, ...entry } as McpServerRegistration;
+      return { ...entry, name } as McpServerRegistration;
     },
   });
 }
@@ -585,7 +589,7 @@ export function ampMcpAdapter(
       return rest as Record<string, unknown>;
     },
     fromNative(name, raw) {
-      return { name, ...raw } as McpServerRegistration;
+      return { ...raw, name } as McpServerRegistration;
     },
   });
 }
@@ -608,7 +612,7 @@ export function crushMcpAdapter(configPath = '.config/crush/crush.json') {
       return entry;
     },
     fromNative(name, raw) {
-      return { name, ...raw } as McpServerRegistration;
+      return { ...raw, name } as McpServerRegistration;
     },
   });
 }

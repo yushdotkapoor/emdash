@@ -29,6 +29,7 @@ export type InlineText = {
 export type InlineCode = {
   kind: 'code';
   text: string;
+  href?: string;
 };
 
 /** Mention chip — rendered with badge-style chrome (padding + bg). */
@@ -92,6 +93,8 @@ export type ProseBlock = {
   runs: InlineRun[];
   /** Nesting depth (for list items and blockquotes). */
   depth?: number;
+  /** Number (`2.`) or checkbox (`☑`) of a list item, empty for its further paragraphs. Bullet when absent. */
+  marker?: string;
 };
 
 /**
