@@ -11,7 +11,10 @@ import type {
 /** The saved routing, made explicit: the old review switch carried over, no kinds yet. */
 function routingOf(settings: ProjectAgentSettings): WorkerRouting {
   return (
-    settings.workerRouting ?? { kinds: {}, reviewSkipsWorkHarness: reviewSkipsWorkHarness(settings) }
+    settings.workerRouting ?? {
+      kinds: {},
+      reviewSkipsWorkHarness: reviewSkipsWorkHarness(settings),
+    }
   );
 }
 

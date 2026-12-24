@@ -1,10 +1,8 @@
-import { formatHostRef, hostRefEquals } from '@emdash/core/primitives/host/api';
+import { hostRefEquals } from '@emdash/core/primitives/host/api';
 import type { RuntimeBroker } from '@emdash/core/services/runtime-broker/api';
 import { err, ok } from '@emdash/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import { createConversationRegistry } from '@core/features/conversations/api/node/registry';
-import { reportedModels } from '@core/features/conversations/api/reported-models';
-import { getProviderSettingsService } from '@core/features/conversations/node/provider-settings-service';
 import type { ProjectAttachmentManager } from '@core/features/projects/api/node/project-attachment-manager';
 import { resolveProjectEffectiveSettings } from '@core/features/projects/api/node/settings/effective-settings';
 import type { TaskService } from '@core/features/tasks/api/node/task-service';
@@ -35,6 +33,8 @@ export type DesktopOrchestratorPortsOptions = {
   /** The "Project Agents" app setting. */
   settingsEnabled(): Promise<boolean>;
   /** Publishes through the app's notification service. */
+  /** The models a provider last reported on a host, newest list first. */
+  modelsOf: OrchestratorDeps['modelsOf'];
   notify: OrchestratorDeps['notify'];
 };
 
@@ -182,13 +182,7 @@ export function createDesktopOrchestratorPorts(
       return result.success ? ok(result.data) : err({ message: errorMessage(result.error) });
     },
     settingsEnabled: options.settingsEnabled,
-    async modelsOf(host, providerId) {
-      const { catalogs } = await getProviderSettingsService(appDb).read({
-        host: formatHostRef(host),
-        providerId,
-      });
-      return reportedModels(catalogs).map((model) => model.value);
-    },
+    modelsOf: options.modelsOf,
     notify: options.notify,
   };
 }

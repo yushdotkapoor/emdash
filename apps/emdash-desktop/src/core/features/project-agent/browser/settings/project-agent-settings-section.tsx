@@ -14,8 +14,8 @@ import { useProjectAgentsEnabled } from '../../api/browser/use-project-agents-en
 import { ProposalsList } from './proposals-list';
 import { RulesList } from './rules-list';
 import { TierMapping } from './tier-mapping';
-import { WorkRouting } from './work-routing';
 import { useProjectAgentSettings, useRules } from './use-rules';
+import { WorkRouting } from './work-routing';
 
 const AUTONOMY: Array<{ value: Autonomy; label: string; description: string }> = [
   {

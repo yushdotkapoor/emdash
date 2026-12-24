@@ -42,7 +42,13 @@ describe('tiers', () => {
           reviewer: 'high',
           projectAgent: 'high',
         },
-        pi: { light: 'low', standard: 'high', max: 'xhigh', reviewer: 'high', projectAgent: 'high' },
+        pi: {
+          light: 'low',
+          standard: 'high',
+          max: 'xhigh',
+          reviewer: 'high',
+          projectAgent: 'high',
+        },
       },
     });
     expect(projectAgentSettingsSchema.safeParse(DEFAULT_SETTINGS).success).toBe(true);

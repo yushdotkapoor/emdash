@@ -30,6 +30,8 @@ export type BootProjectAgentOrchestratorOptions = {
   providerSettings: ProviderOverrideSettings;
   telemetry: TelemetryService;
   logger: Logger;
+  /** The models a provider last reported on a host, from the stored provider settings. */
+  modelsOf: OrchestratorDeps['modelsOf'];
   /** Raises an app notification; the notification service starts after the orchestrator. */
   notify: OrchestratorDeps['notify'];
 };
@@ -62,6 +64,7 @@ export function bootProjectAgentOrchestrator(
       }),
     getAppBranchPrefix: async () => (await options.appSettings.get('project')).branchPrefix,
     settingsEnabled: async () => (await options.appSettings.get('projectAgents')).enabled,
+    modelsOf: options.modelsOf,
     notify: options.notify,
   });
   const orchestrator = new ProjectAgentOrchestrator({

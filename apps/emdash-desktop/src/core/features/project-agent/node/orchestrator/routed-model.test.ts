@@ -38,7 +38,10 @@ describe('routedModel', () => {
     const settings = host.service.getSettings('p1');
     host.service.updateSettings({
       projectId: 'p1',
-      settings: { ...settings, workerRouting: { reviewSkipsWorkHarness: true, kinds: { [kind]: { all } } } },
+      settings: {
+        ...settings,
+        workerRouting: { reviewSkipsWorkHarness: true, kinds: { [kind]: { all } } },
+      },
     });
   };
   const fableWeekly = () =>

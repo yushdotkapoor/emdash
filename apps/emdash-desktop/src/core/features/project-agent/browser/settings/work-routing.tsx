@@ -1,8 +1,8 @@
 import { formatHostRef, type HostRef } from '@emdash/core/primitives/host/api';
 import { Button, Checkbox, Select } from '@emdash/ui/react/primitives';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
-import { reportedModels } from '@core/features/conversations/api/reported-models';
 import { useProviderSettings } from '@core/features/conversations/api/browser/provider-preferences';
+import { reportedModels } from '@core/features/conversations/api/reported-models';
 import {
   reviewSkipsWorkHarness,
   routeFor,

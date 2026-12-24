@@ -2,13 +2,13 @@ import type { SpawnWorkerInput } from '@emdash/core/runtimes/agent-channel/api';
 import { err, ok } from '@emdash/shared';
 import type { GitBranchRef } from '@core/primitives/git/api';
 import { composeWorkerPrompt } from '@core/primitives/project-agent/api/prompts';
-import { selectRules } from '@core/primitives/project-agent/api/rules';
 import {
   kindOf,
   reviewSkipsWorkHarness,
   routeFor,
   withWorkHarnessLast,
 } from '@core/primitives/project-agent/api/routing';
+import { selectRules } from '@core/primitives/project-agent/api/rules';
 import {
   concreteModel,
   permissionModeFor,
@@ -130,7 +130,11 @@ export function createSpawner(runtime: TeamRuntime, hooks: SpawnHooks) {
     if (input.provider !== undefined) {
       const { provider } = input;
       const models = await modelsOf(provider);
-      return spawnOnce(agent, { ...input, provider }, resolveModel(settings, provider, input.tier, models));
+      return spawnOnce(
+        agent,
+        { ...input, provider },
+        resolveModel(settings, provider, input.tier, models)
+      );
     }
 
     const kind = kindOf(input.role, input.kind);

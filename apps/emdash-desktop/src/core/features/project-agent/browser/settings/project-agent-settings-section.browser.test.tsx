@@ -399,7 +399,9 @@ it('moves an entry down', async () => {
   await vi.waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1));
   expect(saved().workerRouting).toEqual({
     reviewSkipsWorkHarness: true,
-    kinds: { research: { all: [{ provider: 'claude' }, { provider: 'codex' }, { provider: 'pi' }] } },
+    kinds: {
+      research: { all: [{ provider: 'claude' }, { provider: 'codex' }, { provider: 'pi' }] },
+    },
   });
 });
 

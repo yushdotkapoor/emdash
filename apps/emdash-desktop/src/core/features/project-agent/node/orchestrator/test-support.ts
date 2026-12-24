@@ -24,6 +24,7 @@ import type { CreateTaskParams } from '@core/primitives/tasks/api';
 import type { PublishNotification } from '@core/services/notifications/api/schemas';
 import { ProjectAgentService } from '../../api/node/project-agent-service';
 import { openTempProjectAgentStore, type TempProjectAgentStore } from '../store/test-support';
+import { createFakeUsage } from './fake-usage';
 import type {
   AcpStartInput,
   ChannelClient,
@@ -32,7 +33,6 @@ import type {
   OrchestratorTaskType,
   ProjectInfo,
 } from './ports';
-import { createFakeUsage } from './fake-usage';
 
 /**
  * Test double for everything the orchestrator talks to: an in-memory agent channel and ACP

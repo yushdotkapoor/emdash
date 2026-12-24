@@ -81,10 +81,7 @@
       "indexes": {
         "plan_items_agent_idx": {
           "name": "plan_items_agent_idx",
-          "columns": [
-            "project_agent_id",
-            "position"
-          ],
+          "columns": ["project_agent_id", "position"],
           "isUnique": false
         }
       },
@@ -208,23 +205,17 @@
       "indexes": {
         "project_agent_findings_id_unique": {
           "name": "project_agent_findings_id_unique",
-          "columns": [
-            "id"
-          ],
+          "columns": ["id"],
           "isUnique": true
         },
         "project_agent_findings_dedupe_key_unique": {
           "name": "project_agent_findings_dedupe_key_unique",
-          "columns": [
-            "dedupe_key"
-          ],
+          "columns": ["dedupe_key"],
           "isUnique": true
         },
         "project_agent_findings_worker_idx": {
           "name": "project_agent_findings_worker_idx",
-          "columns": [
-            "worker_id"
-          ],
+          "columns": ["worker_id"],
           "isUnique": false
         }
       },
@@ -289,24 +280,17 @@
       "indexes": {
         "project_agent_inbox_id_unique": {
           "name": "project_agent_inbox_id_unique",
-          "columns": [
-            "id"
-          ],
+          "columns": ["id"],
           "isUnique": true
         },
         "project_agent_inbox_agent_idx": {
           "name": "project_agent_inbox_agent_idx",
-          "columns": [
-            "project_agent_id",
-            "seq"
-          ],
+          "columns": ["project_agent_id", "seq"],
           "isUnique": false
         },
         "project_agent_inbox_project_idx": {
           "name": "project_agent_inbox_project_idx",
-          "columns": [
-            "project_id"
-          ],
+          "columns": ["project_id"],
           "isUnique": false
         }
       },
@@ -420,40 +404,27 @@
       "indexes": {
         "project_agent_messages_id_unique": {
           "name": "project_agent_messages_id_unique",
-          "columns": [
-            "id"
-          ],
+          "columns": ["id"],
           "isUnique": true
         },
         "project_agent_messages_team_idx": {
           "name": "project_agent_messages_team_idx",
-          "columns": [
-            "project_agent_id",
-            "created_at"
-          ],
+          "columns": ["project_agent_id", "created_at"],
           "isUnique": false
         },
         "project_agent_messages_to_idx": {
           "name": "project_agent_messages_to_idx",
-          "columns": [
-            "to_kind",
-            "to_id"
-          ],
+          "columns": ["to_kind", "to_id"],
           "isUnique": false
         },
         "project_agent_messages_from_idx": {
           "name": "project_agent_messages_from_idx",
-          "columns": [
-            "from_kind",
-            "from_id"
-          ],
+          "columns": ["from_kind", "from_id"],
           "isUnique": false
         },
         "project_agent_messages_project_idx": {
           "name": "project_agent_messages_project_idx",
-          "columns": [
-            "project_id"
-          ],
+          "columns": ["project_id"],
           "isUnique": false
         }
       },
@@ -546,10 +517,7 @@
       "indexes": {
         "project_agent_rule_proposals_project_idx": {
           "name": "project_agent_rule_proposals_project_idx",
-          "columns": [
-            "project_id",
-            "status"
-          ],
+          "columns": ["project_id", "status"],
           "isUnique": false
         }
       },
@@ -642,10 +610,7 @@
       "indexes": {
         "project_agent_rules_project_idx": {
           "name": "project_agent_rules_project_idx",
-          "columns": [
-            "project_id",
-            "position"
-          ],
+          "columns": ["project_id", "position"],
           "isUnique": false
         }
       },
@@ -867,38 +832,27 @@
       "indexes": {
         "project_agent_workers_conversation_id_unique": {
           "name": "project_agent_workers_conversation_id_unique",
-          "columns": [
-            "conversation_id"
-          ],
+          "columns": ["conversation_id"],
           "isUnique": true
         },
         "project_agent_workers_agent_idx": {
           "name": "project_agent_workers_agent_idx",
-          "columns": [
-            "project_agent_id",
-            "created_at"
-          ],
+          "columns": ["project_agent_id", "created_at"],
           "isUnique": false
         },
         "project_agent_workers_task_idx": {
           "name": "project_agent_workers_task_idx",
-          "columns": [
-            "task_id"
-          ],
+          "columns": ["task_id"],
           "isUnique": false
         },
         "project_agent_workers_project_idx": {
           "name": "project_agent_workers_project_idx",
-          "columns": [
-            "project_id"
-          ],
+          "columns": ["project_id"],
           "isUnique": false
         },
         "project_agent_workers_status_idx": {
           "name": "project_agent_workers_status_idx",
-          "columns": [
-            "status"
-          ],
+          "columns": ["status"],
           "isUnique": false
         }
       },
@@ -963,16 +917,12 @@
       "indexes": {
         "project_agents_task_id_unique": {
           "name": "project_agents_task_id_unique",
-          "columns": [
-            "task_id"
-          ],
+          "columns": ["task_id"],
           "isUnique": true
         },
         "project_agents_project_id_idx": {
           "name": "project_agents_project_id_idx",
-          "columns": [
-            "project_id"
-          ],
+          "columns": ["project_id"],
           "isUnique": false
         }
       },
@@ -1086,18 +1036,12 @@
       "indexes": {
         "tool_call_records_tool_use_unique": {
           "name": "tool_call_records_tool_use_unique",
-          "columns": [
-            "conversation_id",
-            "tool_use_id"
-          ],
+          "columns": ["conversation_id", "tool_use_id"],
           "isUnique": true
         },
         "tool_call_records_agent_idx": {
           "name": "tool_call_records_agent_idx",
-          "columns": [
-            "project_agent_id",
-            "seq"
-          ],
+          "columns": ["project_agent_id", "seq"],
           "isUnique": false
         }
       },

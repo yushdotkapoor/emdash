@@ -1,7 +1,13 @@
 import { LOCAL_HOST_REF } from '@emdash/core/primitives/host/api';
 import type { UsageWindow } from '@emdash/core/primitives/provider-usage/api';
+import { kindSchema } from '@emdash/core/runtimes/agent-channel/api';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { ProjectAgent, RouteEntry, WorkKind } from '@core/primitives/project-agent/api/types';
+import {
+  workKindSchema,
+  type ProjectAgent,
+  type RouteEntry,
+  type WorkKind,
+} from '@core/primitives/project-agent/api/types';
 import { getWorker, listWorkers } from '../repo/workers-repo';
 import { readyUsage } from './fake-usage';
 import { ProjectAgentOrchestrator } from './orchestrator';
@@ -24,6 +30,10 @@ const BASE = {
 const HOUR = 3_600_000;
 
 describe('spawn_worker routing', () => {
+  it("the kinds match the tool's", () => {
+    expect(workKindSchema.options).toEqual(kindSchema.options);
+  });
+
   let host: FakeHost;
   let orchestrator: ProjectAgentOrchestrator;
   let agent: ProjectAgent;
@@ -139,7 +149,10 @@ describe('spawn_worker routing', () => {
 
   it('errors that are not about the harness stop at once', async () => {
     const settings = host.service.getSettings('p1');
-    host.service.updateSettings({ projectId: 'p1', settings: { ...settings, maxConcurrentWorkers: 1 } });
+    host.service.updateSettings({
+      projectId: 'p1',
+      settings: { ...settings, maxConcurrentWorkers: 1 },
+    });
     await spawn({ role: 'investigator' });
     const started = host.acp.started.length;
     expect(await attempt({ role: 'investigator' })).toMatchObject({

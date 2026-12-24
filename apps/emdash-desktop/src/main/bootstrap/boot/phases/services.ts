@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import {
+  formatHostRef,
   hostRef,
   isLocalHostRef,
   LOCAL_HOST_REF,
@@ -21,6 +22,7 @@ import { ProviderTokenDispatcher } from '@core/features/account/node/services/pr
 import { getPluginMetadata } from '@core/features/agents/api/node/plugin-registry';
 import { AutomationsService } from '@core/features/automations/api/node/automations-service';
 import { buildAutomationDeployment } from '@core/features/automations/node/deployment-builder';
+import { reportedModels } from '@core/features/conversations/api/reported-models';
 import { getProviderSettingsService } from '@core/features/conversations/node/provider-settings-service';
 import { createConversationDeletionSweepKind } from '@core/features/conversations/node/sweep/conversation-deletion-sweep';
 import { ConversationBackfillService } from '@core/features/conversations/node/sync/conversation-backfill';
@@ -503,6 +505,13 @@ export async function bootServices(
     providerSettings: providerOverrideSettings,
     telemetry: telemetryService,
     logger: log,
+    modelsOf: async (host, providerId) => {
+      const { catalogs } = await getProviderSettingsService(db).read({
+        host: formatHostRef(host),
+        providerId,
+      });
+      return reportedModels(catalogs).map((model) => model.value);
+    },
     // Called only once spawns run, after the notification service below exists.
     notify: (notification) => notificationService.publish(notification),
   });

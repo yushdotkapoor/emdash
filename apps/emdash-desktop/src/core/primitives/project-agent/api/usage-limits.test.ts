@@ -6,7 +6,8 @@ const now = Date.UTC(2026, 11, 23, 12);
 const HOUR = 3_600_000;
 
 function window(id: string, usedPercent: number | null, resetsAt: number | null = now + HOUR) {
-  const label = id === 'five_hour' ? '5-hour' : id.startsWith('model:') ? 'Weekly · Fable' : 'Weekly';
+  const label =
+    id === 'five_hour' ? '5-hour' : id.startsWith('model:') ? 'Weekly · Fable' : 'Weekly';
   return { id, label, usedPercent, resetsAt } satisfies UsageWindow;
 }
 
@@ -68,7 +69,9 @@ describe('exhaustedWindow', () => {
     expect(exhaustedWindow('claude', 'opus', undefined, now)).toBeNull();
     expect(exhaustedWindow('claude', 'opus', null, now)).toBeNull();
     for (const status of ['loading', 'unavailable', 'signed-out'] as const) {
-      expect(exhaustedWindow('claude', 'opus', reading('claude', full, { status }), now)).toBeNull();
+      expect(
+        exhaustedWindow('claude', 'opus', reading('claude', full, { status }), now)
+      ).toBeNull();
     }
     const stale = reading('claude', full, { checkedAt: now - 11 * 60_000 });
     expect(exhaustedWindow('claude', 'opus', stale, now)).toBeNull();

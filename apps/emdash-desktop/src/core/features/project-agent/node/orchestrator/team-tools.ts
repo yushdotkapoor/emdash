@@ -27,10 +27,10 @@ import {
   type ToolHandlers,
   type ToolResult,
 } from './ports';
+import { routedModel } from './routed-model';
 import type { SessionObserver } from './session-observer';
 import type { createSpawner } from './spawner';
 import type { WorkerControl } from './worker-control';
-import { routedModel } from './routed-model';
 import { setWorkerOption } from './worker-options';
 
 export type TeamToolParts = {

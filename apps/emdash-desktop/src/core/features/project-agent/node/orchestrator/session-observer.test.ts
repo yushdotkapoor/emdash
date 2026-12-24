@@ -206,7 +206,12 @@ describe('session observer', () => {
     expect(worker.provider).toBe('codex');
     host.usage.set([
       readyUsage('codex', host.now(), [
-        { id: 'codex:primary', label: '5-hour', usedPercent: 100, resetsAt: host.now() + 3_600_000 },
+        {
+          id: 'codex:primary',
+          label: '5-hour',
+          usedPercent: 100,
+          resetsAt: host.now() + 3_600_000,
+        },
       ]),
     ]);
     host.acp.beginTurn(worker.conversationId, 'initial');

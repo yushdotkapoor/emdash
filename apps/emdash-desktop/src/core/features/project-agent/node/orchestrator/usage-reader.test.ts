@@ -13,7 +13,10 @@ describe('readUsage', () => {
   it('returns the reading once it is ready', async () => {
     const { usage, client } = fixture();
     usage.set([readyUsage('claude', 1)]);
-    expect(await readUsage(client, 'claude')).toMatchObject({ providerId: 'claude', status: 'ready' });
+    expect(await readUsage(client, 'claude')).toMatchObject({
+      providerId: 'claude',
+      status: 'ready',
+    });
   });
 
   it('waits while the host refreshes', async () => {
@@ -38,7 +41,9 @@ describe('readUsage', () => {
     await readUsage(client, 'codex', { force: true });
     expect(usage.refreshes.count).toBe(1);
     usage.refreshes.fail = true;
-    expect(await readUsage(client, 'codex', { force: true })).toMatchObject({ providerId: 'codex' });
+    expect(await readUsage(client, 'codex', { force: true })).toMatchObject({
+      providerId: 'codex',
+    });
   });
 
   it('gives up after waitMs with the last reading', async () => {

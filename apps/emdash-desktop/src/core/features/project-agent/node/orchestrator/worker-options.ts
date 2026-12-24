@@ -5,8 +5,8 @@ import type { AgentMessage, Worker } from '@core/primitives/project-agent/api/ty
 import { getAgent } from '../repo/agents-repo';
 import { updateWorker } from '../repo/workers-repo';
 import { errorMessage, type Failure, type HostClient, type TeamRuntime } from './ports';
-import type { SessionObserver, StartedSession } from './session-observer';
 import { routedModel } from './routed-model';
+import type { SessionObserver, StartedSession } from './session-observer';
 import { describeAcpError } from './spawner';
 
 /**

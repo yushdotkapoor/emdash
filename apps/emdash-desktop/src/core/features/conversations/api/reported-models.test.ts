@@ -65,7 +65,14 @@ describe('reportedModels', () => {
 
 describe('modelFamilies', () => {
   it('lists each family once', () => {
-    const ids = ['gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna', 'opus[1m]'];
+    const ids = [
+      'gpt-6.3-astra',
+      'gpt-6.2-astra',
+      'gpt-6.2-sol',
+      'gpt-6.1-terra',
+      'gpt-6-luna',
+      'opus[1m]',
+    ];
     expect(modelFamilies(ids.map((value) => ({ value, name: value })))).toEqual([
       'astra',
       'sol',
