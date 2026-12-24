@@ -145,6 +145,7 @@ describe('review regressions', () => {
     host.acp.failStart = 'claude: command not found';
     const result = await callTool(host, agent.conversationId, 'spawn_worker', {
       role: 'implementer',
+      provider: 'claude',
       title: 'Broken',
       brief: 'b',
       tier: 'light',

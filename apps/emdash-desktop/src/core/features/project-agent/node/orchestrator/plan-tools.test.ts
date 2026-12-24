@@ -376,7 +376,8 @@ describe('plan tools', () => {
     it('leaves the item as it was when the worker does not start', async () => {
       const [item] = await plan(agent, [{ title: 'Fix the retry' }]);
       host.acp.failStart = 'claude: command not found';
-      expect(await as(agent, 'spawn_worker', spawnInput({ planItemId: item?.id }))).toMatchObject({
+      const input = spawnInput({ planItemId: item?.id, provider: 'claude' });
+      expect(await as(agent, 'spawn_worker', input)).toMatchObject({
         ok: false,
         code: 'spawn-failed',
       });

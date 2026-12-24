@@ -687,9 +687,9 @@ provider by default.
 - **Codex models come from the host's Codex CLI.** codex-acp runs the `codex` found on the
   host. An old CLI offers old models and may not answer at all (seen with 0.142.5 on
   2026-12-09); upgrading the CLI is the fix.
-- **Cross-provider reviews** (project setting, on by default): a reviewer starts on a
-  provider other than its implementer's. If that provider cannot start on the host, the
-  reviewer runs on the implementer's provider and the Project Agent is told.
+- **Cross-provider reviews**: replaced on 2026-12-23 by per-kind harness rankings, where a
+  review tries the harness of the work it checks last; see
+  `docs/superpowers/specs/2026-12-23-worker-routing-design/README.md`.
 - Not covered: automatic switching, terminal (PTY) chats, providers other than Claude and
   Codex.
 

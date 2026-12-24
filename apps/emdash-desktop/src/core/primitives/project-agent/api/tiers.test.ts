@@ -3,7 +3,6 @@ import {
   autonomyForMode,
   concreteModel,
   DEFAULT_SETTINGS,
-  otherProvider,
   permissionModeFor,
   resolveEffort,
   resolveModel,
@@ -49,16 +48,13 @@ describe('tiers', () => {
     expect(projectAgentSettingsSchema.safeParse(DEFAULT_SETTINGS).success).toBe(true);
   });
 
-  it('reads the autonomy back from a mode and pairs the two providers', () => {
+  it('reads the autonomy back from a mode', () => {
     expect(autonomyForMode('claude', 'bypassPermissions')).toBe('autonomous');
     expect(autonomyForMode('codex', 'read-only')).toBe('supervised');
     expect(autonomyForMode('claude', 'agent')).toBeNull();
     expect(autonomyForMode('pi', 'ask')).toBe('supervised');
     expect(autonomyForMode('gemini', 'auto')).toBeNull();
     expect(autonomyForMode('claude', undefined)).toBeNull();
-    expect(otherProvider('claude')).toBe('codex');
-    expect(otherProvider('codex')).toBe('claude');
-    expect(otherProvider('gemini')).toBeNull();
   });
 
   it('balanced claude is auto, codex is agent', () => {
@@ -66,11 +62,10 @@ describe('tiers', () => {
     expect(permissionModeFor('balanced', 'codex')).toBe('agent');
   });
 
-  it('asks on supervised pi only, and pairs it with no other provider', () => {
+  it('asks on supervised pi only', () => {
     expect(permissionModeFor('supervised', 'pi')).toBe('ask');
     expect(permissionModeFor('balanced', 'pi')).toBe('full');
     expect(permissionModeFor('autonomous', 'pi')).toBe('full');
-    expect(otherProvider('pi')).toBeNull();
   });
 
   it('maps the other autonomy levels and returns null for an unknown provider', () => {

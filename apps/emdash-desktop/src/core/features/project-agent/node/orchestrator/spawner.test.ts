@@ -238,62 +238,6 @@ describe('spawn_worker', () => {
     expect(prompt).toContain(BASE.brief);
   });
 
-  it('runs a reviewer on the other provider unless the project turned that off', async () => {
-    const implementer = await spawn({ role: 'implementer' });
-    const review = {
-      role: 'reviewer',
-      title: 'Review',
-      targetWorkerId: implementer.workerId,
-    };
-
-    const crossed = await callToolOk<SpawnResult & { note?: string }>(
-      host,
-      agent.conversationId,
-      'spawn_worker',
-      { ...BASE, ...review }
-    );
-    expect(getWorker(host.store.db, crossed.workerId)?.provider).toBe('codex');
-    expect(crossed.note).toContain('runs on codex');
-
-    const named = await spawn({ ...review, provider: 'claude' });
-    expect(getWorker(host.store.db, named.workerId)?.provider).toBe('claude');
-
-    const settings = host.service.getSettings('p1');
-    host.service.updateSettings({
-      projectId: 'p1',
-      settings: { ...settings, crossProviderReviews: false },
-    });
-    const same = await spawn(review);
-    expect(getWorker(host.store.db, same.workerId)?.provider).toBe('claude');
-  });
-
-  it('falls back to the implementer provider when the other one cannot start, and says so', async () => {
-    const implementer = await spawn({ role: 'implementer' });
-    host.acp.onStart = (conversationId) => {
-      if (host.conversations.get(conversationId)?.provider === 'codex') {
-        throw new Error('codex is not installed');
-      }
-    };
-    const result = await callToolOk<SpawnResult & { note?: string }>(
-      host,
-      agent.conversationId,
-      'spawn_worker',
-      {
-        ...BASE,
-        role: 'reviewer',
-        title: 'Review',
-        targetWorkerId: implementer.workerId,
-      }
-    );
-    expect(getWorker(host.store.db, result.workerId)?.provider).toBe('claude');
-    expect(result.note).toContain('codex could not start it');
-    expect(result.note).toContain('codex is not installed');
-    // The failed codex reviewer left nothing behind.
-    expect(listWorkers(host.store.db, agent.id).filter((w) => w.role === 'reviewer')).toHaveLength(
-      1
-    );
-  });
-
   it('refuses a read-only worker while the project has no root workspace', async () => {
     const project = host.projects.get('p1');
     if (!project) throw new Error('project setup failed');
@@ -354,7 +298,7 @@ describe('spawn_worker', () => {
   });
 
   it('maps the tier to the provider model and the autonomy to the permission mode', async () => {
-    const claude = await spawn({ role: 'investigator' });
+    const claude = await spawn({ role: 'investigator', provider: 'claude' });
     const claudeStart = startedFor(getWorker(host.store.db, claude.workerId)?.conversationId ?? '');
     expect(claudeStart?.options).toEqual({ mode: 'auto', model: 'opus', effort: 'medium' });
     expect(claude.requestedModel).toBe('opus');
@@ -366,12 +310,12 @@ describe('spawn_worker', () => {
     expect(codexStart?.options).not.toHaveProperty('model');
     expect(codex.requestedModel).toBeNull();
 
-    const light = await spawn({ role: 'investigator', tier: 'light' });
+    const light = await spawn({ role: 'investigator', tier: 'light', provider: 'claude' });
     expect(light.requestedModel).toBe('sonnet');
   });
 
   it.each(['claude', 'codex', 'pi'])(
-    'runs the workers of a %s Project Agent on its own provider',
+    'starts the workers of a %s Project Agent from the ranking, or on the provider it names',
     async (provider) => {
       const created = await orchestrator.createProjectAgent({
         projectId: 'p1',
@@ -385,24 +329,25 @@ describe('spawn_worker', () => {
         ...BASE,
         role: 'investigator',
       });
-      expect(getWorker(host.store.db, started.workerId)?.provider).toBe(provider);
+      // Research goes to codex first whatever the Project Agent runs on.
+      expect(getWorker(host.store.db, started.workerId)?.provider).toBe('codex');
       const named = await callToolOk<SpawnResult>(host, lead, 'spawn_worker', {
         ...BASE,
         role: 'investigator',
-        provider: 'codex',
+        provider,
       });
-      expect(getWorker(host.store.db, named.workerId)?.provider).toBe('codex');
+      expect(getWorker(host.store.db, named.workerId)?.provider).toBe(provider);
     }
   );
 
-  it('runs a worker on pi, and leaves its review to the provider of the Project Agent', async () => {
+  it('runs a worker on pi, and its review on the first other harness of the review ranking', async () => {
     const pi = await spawn({ role: 'implementer', provider: 'pi' });
     const piStart = startedFor(getWorker(host.store.db, pi.workerId)?.conversationId ?? '');
     expect(piStart?.providerId).toBe('pi');
     expect(piStart?.options).toEqual({ mode: 'full', thought_level: 'high' });
 
     const review = await spawn({ role: 'reviewer', targetWorkerId: pi.workerId });
-    expect(getWorker(host.store.db, review.workerId)?.provider).toBe('claude');
+    expect(getWorker(host.store.db, review.workerId)?.provider).toBe('codex');
   });
 
   it('starts no pi worker on a host whose workspace server cannot give it the tools', async () => {
@@ -433,6 +378,7 @@ describe('spawn_worker', () => {
     const outcome = await callTool(host, agent.conversationId, 'spawn_worker', {
       ...BASE,
       role: 'implementer',
+      provider: 'claude',
     });
     expect(outcome).toMatchObject({
       ok: false,
@@ -449,6 +395,7 @@ describe('spawn_worker', () => {
     const outcome = await callTool(host, agent.conversationId, 'spawn_worker', {
       ...BASE,
       role: 'implementer',
+      provider: 'claude',
     });
     expect(outcome).toMatchObject({
       ok: false,

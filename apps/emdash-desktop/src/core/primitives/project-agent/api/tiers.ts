@@ -151,10 +151,3 @@ export function autonomyForMode(provider: string, mode: unknown): Autonomy | nul
   const found = Object.entries(modes).find(([, value]) => value === mode);
   return found ? (found[0] as Autonomy) : null;
 }
-
-/** The provider a reviewer runs on to check a worker of `provider`; null when there is none. */
-export function otherProvider(provider: string): string | null {
-  if (provider === 'claude') return 'codex';
-  if (provider === 'codex') return 'claude';
-  return null;
-}

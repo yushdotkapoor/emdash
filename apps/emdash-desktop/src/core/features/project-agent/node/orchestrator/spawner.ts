@@ -4,13 +4,20 @@ import type { GitBranchRef } from '@core/primitives/git/api';
 import { composeWorkerPrompt } from '@core/primitives/project-agent/api/prompts';
 import { selectRules } from '@core/primitives/project-agent/api/rules';
 import {
-  otherProvider,
+  kindOf,
+  reviewSkipsWorkHarness,
+  routeFor,
+  withWorkHarnessLast,
+} from '@core/primitives/project-agent/api/routing';
+import {
+  concreteModel,
   permissionModeFor,
   PROJECT_AGENT_PROVIDER_IDS,
   resolveModel,
   teamOptions,
 } from '@core/primitives/project-agent/api/tiers';
 import type { ProjectAgent, Worker } from '@core/primitives/project-agent/api/types';
+import { exhaustedWindow, limitNotice } from '@core/primitives/project-agent/api/usage-limits';
 import { resolveTaskBranchName } from '@core/primitives/tasks/api';
 import {
   buildWorkspaceConfigFromPreset,
@@ -27,6 +34,8 @@ import {
   type ToolFailure,
   type ToolResult,
 } from './ports';
+import { publishNoHarness, publishUsageNotice, skipReason, startedNote } from './routing-notices';
+import { readUsage } from './usage-reader';
 import { applyWorkerEvent, isWorkingStatus } from './worker-updates';
 
 export type SpawnResult = {
@@ -38,7 +47,7 @@ export type SpawnResult = {
   taskId: string;
   /** The branch an implementer works on; null for a worker that got no worktree of its own. */
   branch: string | null;
-  /** Said to the Project Agent when the worker runs on another provider than it might expect. */
+  /** Said to the Project Agent when the ranking passed over a harness, and why. */
   note?: string;
 };
 
@@ -75,6 +84,9 @@ function invalidReviewTarget(): ToolFailure {
   );
 }
 
+/** Failures of one harness, after which the next one in the ranking is tried. */
+const FALLS_THROUGH = new Set(['unsupported-provider', 'host-unsupported', 'spawn-failed']);
+
 function formatBranchRef(ref: GitBranchRef): string {
   return ref.type === 'remote' ? `${ref.remote.name}/${ref.branch}` : ref.branch;
 }
@@ -93,42 +105,93 @@ export function createSpawner(runtime: TeamRuntime, hooks: SpawnHooks) {
   const inFlight = new Set<string>();
 
   /**
-   * Spawns a worker, on the Project Agent's own provider when none is named. A reviewer of
-   * Claude or Codex work runs on the other of the two instead, for an independent view, unless
-   * the project turned that off; when that provider cannot start it, it runs on the
-   * implementer's provider and the result says so.
+   * Spawns a worker on the first harness the project ranks for its kind of work and tier that
+   * can start it and has usage left (a named provider is used as it is). A review tries the
+   * harness of the work it checks last. The result says what was passed over, and why.
    */
   async function spawn(
     agent: ProjectAgent,
     input: SpawnWorkerInput
   ): Promise<ToolResult<SpawnResult>> {
-    const target =
-      input.role === 'reviewer' && input.provider === undefined && input.targetWorkerId
-        ? getWorker(deps.service.db, input.targetWorkerId)
-        : null;
-    const crossReview = deps.service.getSettings(agent.projectId).crossProviderReviews !== false;
-    const other = target && crossReview ? otherProvider(target.provider) : null;
-    if (!target || other === null) return spawnOnce(agent, input);
+    const access = await runtime.access(agent.projectId);
+    if (!access.success) return err(access.error);
+    const { project, client } = access.data;
+    const settings = deps.service.getSettings(agent.projectId);
+    const lists = new Map<string, Promise<string[]>>();
+    const modelsOf = (provider: string): Promise<string[]> => {
+      let list = lists.get(provider);
+      if (!list) {
+        list = deps.modelsOf(project.host, provider).catch(() => []);
+        lists.set(provider, list);
+      }
+      return list;
+    };
 
-    const crossed = await spawnOnce(agent, { ...input, provider: other });
-    if (crossed.success) {
-      return ok({
-        ...crossed.data,
-        note: `The reviewer runs on ${other}, not on ${target.provider} like the work it checks, for an independent view.`,
-      });
+    if (input.provider !== undefined) {
+      const { provider } = input;
+      const models = await modelsOf(provider);
+      return spawnOnce(agent, { ...input, provider }, resolveModel(settings, provider, input.tier, models));
     }
-    if (crossed.error.code !== 'spawn-failed') return crossed;
-    const same = await spawnOnce(agent, { ...input, provider: target.provider });
-    if (!same.success) return same;
-    return ok({
-      ...same.data,
-      note: `The reviewer runs on ${target.provider}, the provider of the work it checks: ${other} could not start it. ${crossed.error.message}`,
-    });
+
+    const kind = kindOf(input.role, input.kind);
+    let entries = routeFor(settings, kind, input.tier);
+    const remarks: string[] = [];
+    let workProvider: string | null = null;
+    if (kind === 'review' && reviewSkipsWorkHarness(settings)) {
+      const target = input.targetWorkerId ? getWorker(deps.service.db, input.targetWorkerId) : null;
+      if (target && target.projectAgentId === agent.id) {
+        workProvider = target.provider;
+        entries = withWorkHarnessLast(entries, target.provider);
+      } else {
+        remarks.push(
+          'No targetWorkerId was given, so the harness the work was done on was not skipped.'
+        );
+      }
+    }
+
+    const skipped: string[] = [];
+    for (const entry of entries) {
+      const models = await modelsOf(entry.provider);
+      const model =
+        entry.model !== undefined
+          ? concreteModel(entry.model, models)
+          : resolveModel(settings, entry.provider, input.tier, models);
+      const usage = await readUsage(client, entry.provider);
+      const full = exhaustedWindow(entry.provider, model, usage, deps.now());
+      if (full) {
+        skipped.push(limitNotice(entry.provider, full));
+        publishUsageNotice(deps, agent, project.host, entry.provider, full);
+        continue;
+      }
+      const started = await spawnOnce(agent, { ...input, provider: entry.provider }, model);
+      if (started.success) {
+        if (
+          entry.provider === workProvider &&
+          entries.some((other) => other.provider !== workProvider)
+        ) {
+          remarks.push(
+            `Every other harness was unusable, so the review runs on ${entry.provider}, the harness the work was done on.`
+          );
+        }
+        const note = startedNote(entry.provider, model, skipped, remarks);
+        return ok(note === undefined ? started.data : { ...started.data, note });
+      }
+      if (!FALLS_THROUGH.has(started.error.code)) return started;
+      skipped.push(skipReason(entry.provider, model, started.error.message));
+    }
+    publishNoHarness(deps, agent, skipped);
+    return err(
+      toolFailure(
+        'no-usable-harness',
+        `No harness could start this ${kind} worker. ${skipped.join('; ')}.`
+      )
+    );
   }
 
   async function spawnOnce(
     agent: ProjectAgent,
-    input: SpawnWorkerInput
+    input: SpawnWorkerInput & { provider: string },
+    model: string | null
   ): Promise<ToolResult<SpawnResult>> {
     const { db } = deps.service;
     const settings = deps.service.getSettings(agent.projectId);
@@ -158,7 +221,7 @@ export function createSpawner(runtime: TeamRuntime, hooks: SpawnHooks) {
     const rules = selectRules(deps.service.listRules(agent.projectId), input.role, input.ruleIds);
     if (!rules.success) return err(toolFailure('unknown-rule', rules.error.message));
 
-    const provider = input.provider ?? agent.provider;
+    const { provider } = input;
     const mode = permissionModeFor(settings.autonomy, provider);
     if (mode === null) {
       return err(
@@ -215,7 +278,7 @@ export function createSpawner(runtime: TeamRuntime, hooks: SpawnHooks) {
       }
     }
 
-    const requestedModel = resolveModel(settings, provider, input.tier);
+    const requestedModel = model;
     const worker: Worker = {
       id: deps.newId(),
       projectAgentId: agent.id,
@@ -224,6 +287,7 @@ export function createSpawner(runtime: TeamRuntime, hooks: SpawnHooks) {
       conversationId: deps.newId(),
       ownsTask: true,
       role: input.role,
+      kind: kindOf(input.role, input.kind),
       title: input.title,
       brief: input.brief,
       tier: input.tier,
@@ -264,7 +328,7 @@ export function createSpawner(runtime: TeamRuntime, hooks: SpawnHooks) {
             }
           : {}),
       });
-      const options = teamOptions(settings, provider, mode, input);
+      const options = teamOptions(settings, provider, mode, input, model);
       const initialQueue = [
         {
           text: withEventLabel(

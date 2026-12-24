@@ -241,6 +241,7 @@ describe('session observer', () => {
       effectiveModel: string;
     }>(host, agent.conversationId, 'spawn_worker', {
       role: 'investigator',
+      provider: 'claude',
       title: 'Find the cause',
       brief: 'Find out why.',
       tier: 'standard',

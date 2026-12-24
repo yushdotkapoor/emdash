@@ -163,8 +163,8 @@ describe('moving a team chat to another provider', () => {
   });
 
   it('moves the workers still at work first, then the Project Agent', async () => {
-    const working = await spawn('Working');
-    const reported = await spawn('Done');
+    const working = await spawn('Working', 'claude');
+    const reported = await spawn('Done', 'claude');
     updateWorker(host.store.db, reported.id, { status: 'reported' });
     const moved: string[] = [];
     undo.push(
