@@ -193,7 +193,9 @@ describe('composeFindingNotice', () => {
 });
 
 describe('MANAGER_BRIEF', () => {
-  it('is version 5', () => expect(MANAGER_BRIEF_VERSION).toBe(5));
+  it('is version 6', () => expect(MANAGER_BRIEF_VERSION).toBe(6));
+  it('tells the Project Agent to set kind', () =>
+    expect(MANAGER_BRIEF).toContain('Set kind to the kind of work whatever the role'));
 
   it('asks for the tier of a job a worker is reused for', () =>
     expect(MANAGER_BRIEF).toContain('passing the lowest tier the job needs'));
