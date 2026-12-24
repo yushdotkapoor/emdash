@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   autonomyForMode,
+  concreteModel,
   DEFAULT_SETTINGS,
   otherProvider,
   permissionModeFor,
@@ -11,16 +12,19 @@ import {
 import { projectAgentSettingsSchema } from './types';
 
 describe('tiers', () => {
-  it('maps only the light tier to haiku by default', () => {
+  it('maps only the light tier to sonnet by default', () => {
     const { light, ...rest } = DEFAULT_SETTINGS.tierMap.claude ?? {};
-    expect(light).toBe('haiku');
-    for (const m of Object.values(rest)) expect(m).not.toMatch(/haiku/i);
+    expect(light).toBe('sonnet');
+    for (const m of Object.values(rest)) expect(m).not.toMatch(/sonnet/i);
   });
 
   it('has the pinned defaults and they satisfy the settings schema', () => {
     expect(DEFAULT_SETTINGS).toEqual({
       version: '1',
-      tierMap: { claude: { light: 'haiku', standard: 'opus', max: 'fable' }, codex: {} },
+      tierMap: {
+        claude: { light: 'sonnet', standard: 'opus', max: 'fable' },
+        codex: { light: 'latest:sol' },
+      },
       autonomy: 'balanced',
       maxConcurrentWorkers: 4,
       crossProviderReviews: true,
@@ -32,7 +36,13 @@ describe('tiers', () => {
           reviewer: 'high',
           projectAgent: 'high',
         },
-        codex: {},
+        codex: {
+          light: 'medium',
+          standard: 'high',
+          max: 'xhigh',
+          reviewer: 'high',
+          projectAgent: 'high',
+        },
       },
     });
     expect(projectAgentSettingsSchema.safeParse(DEFAULT_SETTINGS).success).toBe(true);
@@ -76,11 +86,31 @@ describe('tiers', () => {
   });
 
   it('resolves mapped tiers and treats a blank mapping as provider default', () => {
-    expect(resolveModel(DEFAULT_SETTINGS, 'claude', 'light')).toBe('haiku');
+    expect(resolveModel(DEFAULT_SETTINGS, 'claude', 'light')).toBe('sonnet');
     expect(resolveModel(DEFAULT_SETTINGS, 'claude', 'standard')).toBe('opus');
     expect(resolveModel(DEFAULT_SETTINGS, 'claude', 'max')).toBe('fable');
     const blank = { ...DEFAULT_SETTINGS, tierMap: { claude: { light: '  ' } } };
     expect(resolveModel(blank, 'claude', 'light')).toBeNull();
+  });
+
+  it('concreteModel resolves the newest model of a family', () => {
+    const models = ['gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-sol'];
+    expect(concreteModel('latest:sol', models)).toBe('gpt-6.2-sol');
+    expect(concreteModel('latest:sol', [])).toBeNull();
+    expect(concreteModel('latest:sol')).toBeNull();
+    expect(concreteModel('opus', models)).toBe('opus');
+    expect(concreteModel(null, models)).toBeNull();
+    expect(resolveModel(DEFAULT_SETTINGS, 'codex', 'light', models)).toBe('gpt-6.2-sol');
+  });
+
+  it('teamOptions uses a model it is given', () => {
+    const member = { role: 'investigator', tier: 'light' } as const;
+    expect(teamOptions(DEFAULT_SETTINGS, 'claude', 'auto', member, 'fable').model).toBe('fable');
+    expect(teamOptions(DEFAULT_SETTINGS, 'claude', 'auto', member, null)).not.toHaveProperty(
+      'model'
+    );
+    // `latest:sol` without the host's model list is the provider default, never the raw value.
+    expect(teamOptions(DEFAULT_SETTINGS, 'codex', 'agent', member)).not.toHaveProperty('model');
   });
 
   it('takes the effort from the tier, but from the role for reviewers and the Project Agent', () => {

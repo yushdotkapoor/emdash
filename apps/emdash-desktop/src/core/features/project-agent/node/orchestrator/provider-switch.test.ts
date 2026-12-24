@@ -90,8 +90,9 @@ describe('moving a team chat to another provider', () => {
     const worker = await spawn('Look around');
     const { setup, started } = await switchChat(contextOf(worker), 'new-chat');
 
-    // Codex tiers are unmapped by default: the provider's own model, in the team's autonomy.
-    expect(setup).toEqual({ options: { mode: 'agent' } });
+    // Without the host's model list Codex's light tier (its newest Sol) is the provider's own
+    // model, in the team's autonomy.
+    expect(setup).toEqual({ options: { mode: 'agent', reasoning_effort: 'medium' } });
     expect(started).toBe(true);
     expect(getWorker(host.store.db, worker.id)).toMatchObject({
       conversationId: 'new-chat',
@@ -123,7 +124,7 @@ describe('moving a team chat to another provider', () => {
     );
 
     expect(setup).toEqual({
-      options: { mode: 'agent-full-access' },
+      options: { mode: 'agent-full-access', reasoning_effort: 'high' },
       hiddenContext: MANAGER_BRIEF,
     });
     expect(started).toBe(true);

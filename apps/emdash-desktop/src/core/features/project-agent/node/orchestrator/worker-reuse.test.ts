@@ -1,6 +1,7 @@
 import { LOCAL_HOST_REF } from '@emdash/core/primitives/host/api';
 import { waitFor } from '@emdash/shared/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { DEFAULT_SETTINGS } from '@core/primitives/project-agent/api/tiers';
 import type { ProjectAgent, Worker } from '@core/primitives/project-agent/api/types';
 import { listUndelivered } from '../repo/messages-repo';
 import { getWorker } from '../repo/workers-repo';
@@ -84,6 +85,13 @@ describe('giving a worker its next job', () => {
   }
 
   it('runs a small job on the cheaper model, set before the job is sent', async () => {
+    host.service.updateSettings({
+      projectId: 'p1',
+      settings: {
+        ...DEFAULT_SETTINGS,
+        tierMap: { ...DEFAULT_SETTINGS.tierMap, claude: { light: 'haiku', standard: 'opus' } },
+      },
+    });
     const worker = await spawn();
     await finishJob(worker);
     expect(await give(worker, { tier: 'light' })).toEqual(['model=haiku', 'effort=medium']);

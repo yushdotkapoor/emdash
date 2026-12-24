@@ -8,14 +8,14 @@ export function isProjectAgentProvider(provider: string): boolean {
 }
 
 /**
- * Settings a project starts with. Codex tiers are unmapped (the provider default) until the
- * user maps them from the provider's reported model list.
+ * Settings a project starts with. Claude's names are aliases Claude Code moves to each family's
+ * newest model. Codex has none: its light tier takes the newest Sol, the others Codex's default.
  */
 export const DEFAULT_SETTINGS: ProjectAgentSettings = {
   version: '1',
   tierMap: {
-    claude: { light: 'haiku', standard: 'opus', max: 'fable' },
-    codex: {},
+    claude: { light: 'sonnet', standard: 'opus', max: 'fable' },
+    codex: { light: 'latest:sol' },
   },
   autonomy: 'balanced',
   maxConcurrentWorkers: 4,
@@ -30,18 +30,43 @@ export const DEFAULT_SETTINGS: ProjectAgentSettings = {
       reviewer: 'high',
       projectAgent: 'high',
     },
-    codex: {},
+    // Codex gains more from high than Opus does; xhigh only where the work needs the most.
+    codex: {
+      light: 'medium',
+      standard: 'high',
+      max: 'xhigh',
+      reviewer: 'high',
+      projectAgent: 'high',
+    },
   },
 };
 
-/** The provider's model option value for a tier; `null` means the provider's own default. */
+export const LATEST_MODEL_PREFIX = 'latest:';
+
+/**
+ * A model option value as a session takes it. `latest:<family>` stands for the newest model of
+ * that family the host reported: the first id ending in `-<family>`, as lists come most capable
+ * first. `null` (the provider's default) when nothing matches or there is no list.
+ */
+export function concreteModel(model: string | null, models?: readonly string[]): string | null {
+  const value = model?.trim();
+  if (!value) return null;
+  if (!value.startsWith(LATEST_MODEL_PREFIX)) return value;
+  const suffix = `-${value.slice(LATEST_MODEL_PREFIX.length)}`;
+  return models?.find((id) => id.endsWith(suffix)) ?? null;
+}
+
+/**
+ * The provider's model option value for a tier; `null` means the provider's own default.
+ * `models` is what the host reported, to resolve a `latest:` value.
+ */
 export function resolveModel(
   settings: ProjectAgentSettings,
   provider: string,
-  tier: ModelTier
+  tier: ModelTier,
+  models?: readonly string[]
 ): string | null {
-  const model = settings.tierMap[provider]?.[tier]?.trim();
-  return model ? model : null;
+  return concreteModel(settings.tierMap[provider]?.[tier] ?? null, models);
 }
 
 /** The session option each provider calls its effort. */
@@ -83,13 +108,14 @@ export function teamOptions(
   settings: ProjectAgentSettings,
   provider: string,
   mode: string | null,
-  member: Member
-): Record<string, string> {
-  const model = resolveModel(
+  member: Member,
+  /** The model picked for this session, when it was not the tier's (`null` = provider default). */
+  model: string | null = resolveModel(
     settings,
     provider,
     member === 'project-agent' ? 'standard' : member.tier
-  );
+  )
+): Record<string, string> {
   const effort = resolveEffort(settings, provider, member);
   const effortId = effortOptionId(provider);
   return {

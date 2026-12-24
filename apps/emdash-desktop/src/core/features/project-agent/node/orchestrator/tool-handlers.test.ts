@@ -115,7 +115,7 @@ describe('team tools', () => {
           role: 'implementer',
           status: 'running',
           tier: 'light',
-          requestedModel: 'haiku',
+          requestedModel: 'sonnet',
           effectiveModel: 'default',
           planItemId: null,
         }),

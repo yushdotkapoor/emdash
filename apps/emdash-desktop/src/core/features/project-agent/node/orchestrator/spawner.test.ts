@@ -362,12 +362,12 @@ describe('spawn_worker', () => {
     const codex = await spawn({ role: 'investigator', provider: 'codex' });
     const codexStart = startedFor(getWorker(host.store.db, codex.workerId)?.conversationId ?? '');
     expect(codexStart?.providerId).toBe('codex');
-    expect(codexStart?.options).toEqual({ mode: 'agent' });
+    expect(codexStart?.options).toEqual({ mode: 'agent', reasoning_effort: 'high' });
     expect(codexStart?.options).not.toHaveProperty('model');
     expect(codex.requestedModel).toBeNull();
 
     const light = await spawn({ role: 'investigator', tier: 'light' });
-    expect(light.requestedModel).toBe('haiku');
+    expect(light.requestedModel).toBe('sonnet');
   });
 
   it.each(['claude', 'codex', 'pi'])(

@@ -68,7 +68,10 @@ describe('ProjectAgentOrchestrator.createProjectAgent', () => {
       mode: 'agent',
     });
     if (!result.success) throw new Error(result.error.message);
-    expect(host.conversations.get(result.data.conversationId)?.options).toEqual({ mode: 'agent' });
+    expect(host.conversations.get(result.data.conversationId)?.options).toEqual({
+      mode: 'agent',
+      reasoning_effort: 'high',
+    });
   });
 
   it('serves the wire procedure through the service once started', async () => {

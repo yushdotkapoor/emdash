@@ -57,7 +57,8 @@ describe('planReuse', () => {
     const settings = mapped({ light: 'sonnet', standard: 'opus' });
     expect(plan('light', {}, {}, settings)).toEqual({ tier: 'standard', model: null });
     expect(plan('light', {}, cold, settings)).toEqual({ tier: 'light', model: 'sonnet' });
-    expect(plan('light')).toEqual({ tier: 'light', model: 'haiku' });
+    const haiku = mapped({ light: 'haiku', standard: 'opus' });
+    expect(plan('light', {}, {}, haiku)).toEqual({ tier: 'light', model: 'haiku' });
   });
 
   it('changes nothing when the worker runs on the right model', () => {

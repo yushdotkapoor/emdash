@@ -6,6 +6,10 @@ export type WorkerRole = z.infer<typeof workerRoleSchema>;
 export const modelTierSchema = z.enum(['light', 'standard', 'max']);
 export type ModelTier = z.infer<typeof modelTierSchema>;
 
+/** What a worker's job is, whatever its role; the project ranks harnesses per kind. */
+export const workKindSchema = z.enum(['research', 'implementation', 'review', 'plan', 'other']);
+export type WorkKind = z.infer<typeof workKindSchema>;
+
 /** Who an effort setting is for: a tier's workers, or a role that has its own. */
 export type EffortSlot = ModelTier | 'reviewer' | 'projectAgent';
 
@@ -133,6 +137,43 @@ export type RuleProposal = z.infer<typeof ruleProposalSchema>;
 export const MIN_CONCURRENT_WORKERS = 1;
 export const MAX_CONCURRENT_WORKERS = 12;
 
+export const MAX_ROUTE_ENTRIES = 20;
+
+/** A harness to try, with its model; no model = the harness's model for the worker's tier. */
+export const routeEntrySchema = z.object({
+  provider: z.string().min(1),
+  model: z.string().min(1).optional(),
+});
+export type RouteEntry = { provider: string; model?: string };
+
+const routeListSchema = z.array(routeEntrySchema).min(1).max(MAX_ROUTE_ENTRIES);
+
+/** One kind's ranking: `all`, or a list per tier where the user set one. */
+export const kindRouteSchema = z.object({
+  all: routeListSchema,
+  light: routeListSchema.optional(),
+  standard: routeListSchema.optional(),
+  max: routeListSchema.optional(),
+});
+export type KindRoute = { all: RouteEntry[] } & Partial<Record<ModelTier, RouteEntry[]>>;
+
+export const workerRoutingSchema = z.object({
+  /** A missing kind = the default ranking. */
+  kinds: z.object({
+    research: kindRouteSchema.optional(),
+    implementation: kindRouteSchema.optional(),
+    review: kindRouteSchema.optional(),
+    plan: kindRouteSchema.optional(),
+    other: kindRouteSchema.optional(),
+  }),
+  /** A review tries the harness the work was done on only after every other one. */
+  reviewSkipsWorkHarness: z.boolean(),
+});
+export type WorkerRouting = {
+  kinds: Partial<Record<WorkKind, KindRoute>>;
+  reviewSkipsWorkHarness: boolean;
+};
+
 export const projectAgentSettingsSchema = z.object({
   version: z.literal('1'),
   /** Per provider: tier to the provider's model option value. A missing tier = provider default. */
@@ -164,6 +205,8 @@ export const projectAgentSettingsSchema = z.object({
       })
     )
     .optional(),
+  /** Which harness each kind of work runs on, in order. Absent = the defaults. */
+  workerRouting: workerRoutingSchema.optional(),
 });
 export type ProjectAgentSettings = {
   version: '1';
@@ -172,6 +215,7 @@ export type ProjectAgentSettings = {
   maxConcurrentWorkers: number;
   crossProviderReviews?: boolean;
   effortMap?: Record<string, Partial<Record<EffortSlot, string>>>;
+  workerRouting?: WorkerRouting;
 };
 
 // ---------------------------------------------------------------------------
