@@ -111,6 +111,13 @@ describe('agentsRepo', () => {
 });
 
 describe('workersRepo', () => {
+  it("stores a worker's kind and reads old rows without one", () => {
+    insertWorker(db, workerFixture({ id: 'w1', kind: 'review' }));
+    insertWorker(db, workerFixture({ id: 'w2', conversationId: 'conv-w2' }));
+    expect(getWorker(db, 'w1')?.kind).toBe('review');
+    expect(getWorker(db, 'w2')).not.toHaveProperty('kind');
+  });
+
   it('round-trips a worker with its rule snapshot', () => {
     const worker = workerFixture({
       rules: [{ id: 'r1', title: 'T', body: 'Body\nwith lines', category: 'general' }],

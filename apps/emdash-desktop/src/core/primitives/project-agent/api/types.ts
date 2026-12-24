@@ -285,6 +285,8 @@ export const workerSchema = z.object({
   /** How much history its session had read when it last stopped working, and when that was. */
   contextTokens: z.number().optional(),
   lastActiveAt: z.number().optional(),
+  /** The kind of work it was started for; absent on workers from before kinds existed. */
+  kind: workKindSchema.optional(),
 });
 export type Worker = z.infer<typeof workerSchema>;
 

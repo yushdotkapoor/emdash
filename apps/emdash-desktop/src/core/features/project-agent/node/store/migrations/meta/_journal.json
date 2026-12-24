@@ -36,6 +36,13 @@
       "when": 1797462724477,
       "tag": "0004_late_meltdown",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798084390374,
+      "tag": "0005_unique_thunderbird",
+      "breakpoints": true
     }
   ]
 }

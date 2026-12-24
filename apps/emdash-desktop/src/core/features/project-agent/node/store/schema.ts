@@ -65,6 +65,8 @@ export const projectAgentWorkers = sqliteTable(
     effort: text('effort'),
     contextTokens: integer('context_tokens'),
     lastActiveAt: integer('last_active_at'),
+    /** The kind of work it was started for; null on workers from before kinds existed. */
+    kind: text('kind'),
   },
   (table) => [
     uniqueIndex('project_agent_workers_conversation_id_unique').on(table.conversationId),

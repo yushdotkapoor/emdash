@@ -3,6 +3,7 @@ import {
   modelTierSchema,
   workerRoleSchema,
   workerStatusSchema,
+  workKindSchema,
   type Worker,
 } from '@core/primitives/project-agent/api/types';
 import { NON_TERMINAL_WORKER_STATUSES } from '@core/primitives/project-agent/api/worker-state';
@@ -55,6 +56,7 @@ function toWorker(row: WorkerRow): Worker {
     ...(row.effort === null ? {} : { effort: row.effort }),
     ...(row.contextTokens === null ? {} : { contextTokens: row.contextTokens }),
     ...(row.lastActiveAt === null ? {} : { lastActiveAt: row.lastActiveAt }),
+    ...(row.kind === null ? {} : { kind: workKindSchema.catch('other').parse(row.kind) }),
   };
 }
 
